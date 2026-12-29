@@ -8,6 +8,7 @@
 #include <cfgmgr32.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static u_short port_of(const void* a) { return ntohs(static_cast<const sockaddr_in*>(a)->sin_port); }
 static u_long host_of(const void* a) { return ntohl(static_cast<const sockaddr_in*>(a)->sin_addr.s_addr); }
@@ -86,6 +87,24 @@ int main() {
     bool right = all->Ipv6IfIndex || all->IfIndex;
     for (auto* i = all; i; i = i->Next) right &= !i->Ipv6IfIndex || i->ZoneIndices[ScopeLevelLink] == i->Ipv6IfIndex;
     printf("adapters: %lu, zones %d\n", r, right);
+
+    // A network card has an address of its own, and it is the same one whichever function tells of it.
+    MIB_IF_TABLE2* rows = nullptr;
+    r = GetIfTable2(&rows);
+    int cards = 0, six = 0, same = 0, bare = 0;
+    for (auto* i = all; i; i = i->Next) {
+        const BYTE none[6] = {};
+        if (i->IfType == IF_TYPE_SOFTWARE_LOOPBACK) bare += !i->PhysicalAddressLength;
+        if (i->IfType != IF_TYPE_ETHERNET_CSMACD && i->IfType != IF_TYPE_IEEE80211) continue;
+        ++cards;
+        six += i->PhysicalAddressLength == 6 && memcmp(i->PhysicalAddress, none, 6) && !(i->PhysicalAddress[0] & 1);
+        for (ULONG k = 0; !r && k < rows->NumEntries; ++k) {
+            const MIB_IF_ROW2& row = rows->Table[k];
+            if (row.InterfaceLuid.Value != i->Luid.Value) continue;
+            same += row.PhysicalAddressLength == 6 && !memcmp(row.PhysicalAddress, i->PhysicalAddress, 6);
+        }
+    }
+    printf("cards: any %d, with an address %d, the same again %d, loopback without %d\n", cards > 0, six == cards, same == cards, bare);
 
     ULONG length = 0;
     CONFIGRET e = CM_Get_Device_ID_List_SizeW(&length, nullptr, 0);
