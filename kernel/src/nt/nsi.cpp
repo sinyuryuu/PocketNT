@@ -18,6 +18,7 @@
 #include "../boot.hpp"
 #include "../log.hpp"
 #include "../vm.hpp"
+#include "volume.hpp"
 
 namespace pn {
 
@@ -88,6 +89,19 @@ u8 prefix_of(const sockaddr* mask) {
 
 }  // namespace
 
+// An adapter's hardware address. Android keeps the real ones from apps, but on Windows each network card and modem has one, and
+// programs tell cards or computers apart by it. So it is made up of the disk's serial number: another for each adapter and each
+// installed Windows, and the same every time. Its first byte says so: 2 is of an address that no manufacturer gave.
+static void hardware_address(Interface& n) {
+    if (n.type != 6 && n.type != 71 && n.type != 243) return;
+    static const std::string serial = disk_serial();
+    u64 h = 0xCBF29CE484222325ull;  // FNV-1a
+    for (const char c : serial + n.name) h = (h ^ static_cast<u8>(c)) * 0x100000001B3ull;
+    std::memcpy(n.address, &h, sizeof n.address);
+    n.address[0] = static_cast<u8>((n.address[0] & 0xFC) | 2);
+    n.address_length = sizeof n.address;
+}
+
 std::vector<Interface> interfaces() {
     std::vector<Interface> all;
     ifaddrs* list = nullptr;
@@ -114,6 +128,7 @@ std::vector<Interface> interfaces() {
             char t[48];
             std::snprintf(t, sizeof t, "{504E5400-0000-4000-8000-%012X}", n.index);
             n.guid = widen(t);
+            hardware_address(n);
             all.push_back(std::move(n));
             it = all.end() - 1;
         }
@@ -160,12 +175,18 @@ std::u16string shown_name(const Interface& i) {
     }
 }
 
+void put_hardware_address(std::string& s, size_t at, const Interface& i) {  // {USHORT bytes; UCHAR[32]}
+    put<u16>(s, at, i.address_length);
+    put_bytes(s, at + 2, i.address, i.address_length);
+}
+
 void interface_row(const Interface& i, Row& r) {
     put(r.part[0], 0, i.luid());
     std::string& rw = r.part[1];
     rw.resize(0x444);
     put<u32>(rw, 16, 1);  // up, as the administrator has it
     put_counted(rw, 20, shown_name(i));
+    put_hardware_address(rw, 0x218, i);
     std::string& dy = r.part[2];
     dy.resize(0xD8);
     put<u32>(dy, 0, i.up ? 1 : 2);
@@ -184,6 +205,7 @@ void interface_row(const Interface& i, Row& r) {
     put<u32>(st, 532, 1);                      // a dedicated connection
     put_bytes(st, 536, i.guid_bytes, 16);
     put<u16>(st, 552, i.type != 24);
+    put_hardware_address(st, 0x22A, i);  // the one it was made with
     put<u32>(st, 588, i.type != 24);
     put<u32>(st, 592, 0);
     if (i.type == 71) put<u32>(st, 596, 9);  // NdisPhysicalMediumNative802_11
@@ -197,6 +219,8 @@ void adapter_row(const Interface& i, Row& r) {  // the same interface for GetAda
     put_counted(dy, 0x14, shown_name(i));
     put<u32>(dy, 0x218, i.up ? 1 : 2);
     put<u32>(dy, 0x220, i.mtu);
+    put_hardware_address(dy, 0x224, i);
+    put_hardware_address(dy, 0x246, i);  // the one it was made with
     u64 speed = i.type == 24 ? 1073741824ull : 1000000000ull;
     put(dy, 0x270, speed);
     put(dy, 0x278, speed);

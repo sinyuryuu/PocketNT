@@ -324,8 +324,6 @@ NTSTATUS volume_fsctl(Call& c, const std::shared_ptr<File>& f, const Volume& v) 
     return st::INVALID_DEVICE_REQUEST;
 }
 
-namespace {
-
 // The disk's serial number: any, but the same as long as this Windows is installed. Programs know the computer by it.
 std::string disk_serial() {
     char s[17] = {};
@@ -344,6 +342,8 @@ std::string disk_serial() {
     }
     return "0000000000000001";
 }
+
+namespace {
 
 // What an ATA disk says of itself, 512 bytes; its texts have the two letters of each word the other way round.
 void identify(u8* d, u64 bytes) {
