@@ -325,6 +325,8 @@ std::shared_ptr<Object> proxy(Cell* c) {
             p->params = c->params;
             p->main_tid = c->main_tid;
             p->image_path = str(c->nt_path);
+            p->image_dev = c->image_dev;
+            p->image_ino = c->image_ino;
             p->command_line = str(c->command_line);
             p->image = c->info;
             o = p;
@@ -927,6 +929,8 @@ void start() {
         c->params = p.params;
         c->main_tid = p.main_tid;
         c->nt_path = sstr(p.image_path);
+        c->image_dev = p.image_dev;
+        c->image_ino = p.image_ino;
         c->command_line = sstr(p.command_line);
         c->info = p.image;
         c->protection = p.protection;
