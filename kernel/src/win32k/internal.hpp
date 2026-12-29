@@ -45,6 +45,7 @@ constexpr u64 dpiMetrics = 30;
 constexpr u64 argbSystem = 0x11d8;    // COLORREF[31]: GetSysColor
 constexpr u64 ahbrSystem = 0x1258;    // HBRUSH[31]: GetSysColorBrush
 constexpr u64 hbrGray = 0x1350;       // the brush WM_CTLCOLORSCROLLBAR gets by default
+constexpr u64 dwLastInput = 0x1368;   // u32: GetLastInputInfo, which asks nobody
 constexpr u64 dwKeyCache = 0x1b48;    // u32: a thread's copies of the keys count while theirs is the same
 constexpr u64 dwAsyncKeyCache = 0x1b4c;  // u32: the same for GetAsyncKeyState
 constexpr u64 cCaptures = 0x1b50;     // u32: GetCapture asks only if there are any

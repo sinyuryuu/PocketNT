@@ -402,7 +402,6 @@ struct Input {
     u32 click_msg = 0, click_time = 0;
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
-    u64 last_input = 0;  // ms
     u64 over = 0;        // the window the pointer was last on
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key

@@ -35,6 +35,7 @@ std::shared_ptr<Section> open_image_section(const std::u16string& nt_path, NTSTA
 u64 system_time_100ns();
 bool deadline_of(u64 timeout_ptr, std::chrono::steady_clock::time_point& out);  // of an NT timeout; false: none
 u64 interrupt_time_100ns();
+u32 tick_count();
 // What QueryPerformanceCounter tells: the processor's counter, which ntdll reads by itself. Where the firmware has not
 // said how fast that is, it is a clock of 10 MHz, and a system call.
 inline u64 counter_frequency() {
