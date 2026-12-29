@@ -28,6 +28,7 @@ struct Process : Object {
     u8 protection = 0;  // PS_PROTECTION
     u64 image_base = 0;
     std::u16string image_path;  // NT path of the main image
+    u64 image_dev = 0, image_ino = 0;  // which file of the host's that is, whatever it is called by now
     std::atomic<u64> exiting{0};  // the thread that ends the process; the others are stopped
     u32 exit_status = st::PENDING;
     // A child process: another host process running its own kernel (see spawn.hpp).

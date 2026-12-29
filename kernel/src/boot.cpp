@@ -669,6 +669,10 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     }
     proc.image_base = eb;
     proc.image_path = dos_to_nt(image_dos);
+    if (struct stat sb; fstat(exe->fd, &sb) == 0) {
+        proc.image_dev = static_cast<u64>(sb.st_dev);
+        proc.image_ino = static_cast<u64>(sb.st_ino);
+    }
     prepare_accounts(proc.image_path);
 
     // PEB.
