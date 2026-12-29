@@ -1,19 +1,24 @@
 name: A program does not work
-description: A 64-bit Windows program that does not start, crashes, or does something wrong.
-title: "[Program] "
+description: A Windows program that does not start, crashes, or does something wrong.
 labels: [program]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Title:** the program and what goes wrong, for example "Telegram closes after the sign-in".
+        The easiest way to report is from the app: *Help and feedback* → *Report a problem* fills in the version, the phone and the chip.
   - type: input
     id: program
     attributes:
       label: Program, version, and where to get it
-      description: 64-bit programs only, for ARM64 or x64. Say which of the two it is.
+      description: If you know it, say whether it is for ARM64, x64 or x86 (32-bit).
     validations: { required: true }
   - type: input
     id: version
     attributes:
       label: PocketNT version, language of Windows, phone
-      placeholder: 0.2.0, English, Pixel 10 Pro
+      description: The version is in the app under *About*, and in the name of the log file.
+      placeholder: 0.2.9, English, Pixel 10 Pro
     validations: { required: true }
   - type: textarea
     id: steps

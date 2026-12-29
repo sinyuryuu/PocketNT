@@ -210,7 +210,9 @@
     <string name="report_title">Suriin muna, saka ipadala</string>
     <string name="report_github">I-save at buksan ang GitHub</string>
     <string name="report_share">Ibahagi</string>
-    <string name="report_saved">Na-save ang log</string>
+    <string name="report_what">Ano ang problema, sa ilang salita?</string>
+    <string name="report_example">Nagsasara ang Telegram pagkatapos mag-sign in</string>
+    <string name="report_program">Tungkol ito sa isang program</string>
     <string name="report_attach">Isa itong text file sa iyong telepono:\n\n%1$s\n\nPaki-attach ito sa huling field ng form sa GitHub: i-tap ang field, saka ang “Paste, drop, or click to add files”. Inalis na ang mga pangalan ng iyong mga file at ang mga web address; puwede mo itong buksan bago mo ipadala.</string>
     <string name="report_open">Buksan ang GitHub</string>
     <string name="report_copied">Nakopya ang ulat. I-paste ito sa huling field ng form.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Mga pang-araw-araw na tool</string>
     <string name="program_find">Maghanap ng mga file ayon sa pangalan</string>
     <string name="kept_developer">I-disable ang mga paghihigpit sa proseso ng child</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Gusto mo ba ang PocketNT?</string>
+    <string name="star_why">Libre at open source ito. Ang star sa GitHub ay nagbibigay sa amin ng lakas ng loob na magpatuloy.</string>
+    <string name="star_give">Bigyan ng star ang proyekto</string>
+    <string name="star_given">Nabigyan ko na</string>
+    <string name="star_asked">Nabigyan mo na ba ng star?</string>
+    <string name="star_not_yet">Hindi pa</string>
+    <string name="star_thanks">Salamat! Malaking bagay ito sa amin.</string>
+    <string name="about">Tungkol sa PocketNT</string>
+    <string name="about_version">Bersyon %1$s</string>
+    <string name="about_updates">Tingnan kung may bagong bersyon</string>
+    <string name="about_site">Website</string>
+    <string name="about_source">Source code sa GitHub</string>
+    <string name="about_license">Lisensya: GNU GPL 3.0</string>
 </resources>

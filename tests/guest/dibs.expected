@@ -1,0 +1,53 @@
+4 bits, loaded: 5x3, 32 bits, line 20, no pixels, a bitmap
+4 bits, with mapped colours: 5x3, 4 bits, line 4, has pixels, a section
+4 bits, as a section: 5x3, 4 bits, line 4, has pixels, a section
+    copied: 5x3, 32 bits, line 20, no pixels, a bitmap
+    copied as a section: 5x3, 4 bits, line 4, has pixels, a section
+    copied larger: 10x6, 4 bits, line 8, has pixels, a section
+8 bits, loaded: 5x3, 32 bits, line 20, no pixels, a bitmap
+8 bits, with mapped colours: 5x3, 8 bits, line 8, has pixels, a section
+8 bits, as a section: 5x3, 8 bits, line 8, has pixels, a section
+    copied: 5x3, 32 bits, line 20, no pixels, a bitmap
+    copied as a section: 5x3, 8 bits, line 8, has pixels, a section
+    copied larger: 10x6, 8 bits, line 12, has pixels, a section
+24 bits, loaded: 5x3, 32 bits, line 20, no pixels, a bitmap
+24 bits, with mapped colours: 5x3, 24 bits, line 16, has pixels, a section
+    first pixel 111111
+24 bits, as a section: 5x3, 24 bits, line 16, has pixels, a section
+    first pixel 111111
+    copied: 5x3, 32 bits, line 20, no pixels, a bitmap
+    copied as a section: 5x3, 24 bits, line 16, has pixels, a section
+    first pixel 111111
+    copied larger: 10x6, 24 bits, line 32, has pixels, a section
+    first pixel 111111
+32 bits, loaded: 5x3, 32 bits, line 20, no pixels, a bitmap
+32 bits, with mapped colours: 5x3, 32 bits, line 20, has pixels, a section
+    first pixel 111111
+32 bits, as a section: 5x3, 32 bits, line 20, has pixels, a section
+    first pixel 111111
+    copied: 5x3, 32 bits, line 20, no pixels, a bitmap
+    copied as a section: 5x3, 32 bits, line 20, has pixels, a section
+    first pixel 111111
+    copied larger: 10x6, 32 bits, line 40, has pixels, a section
+    first pixel 111111
+compatible: 7x4, 32 bits, line 28, no pixels, a bitmap
+    copied as a section: 7x4, 32 bits, line 28, has pixels, a section
+    first pixel 000000
+one bit: 7x4, 1 bits, line 2, no pixels, a bitmap
+    copied as a section: 7x4, 1 bits, line 4, has pixels, a section
+compatible with an empty memory DC: 7x4, 1 bits, line 2, no pixels, a bitmap
+compatible with a section of 1 bits: 7x4, 1 bits, line 4, has pixels, a section
+    2 colours, the same
+compatible with a section of 4 bits: 7x4, 4 bits, line 4, has pixels, a section
+    16 colours, the same
+compatible with a section of 8 bits: 7x4, 8 bits, line 8, has pixels, a section
+    256 colours, the same
+compatible with a section of 16 bits: 7x4, 16 bits, line 16, has pixels, a section
+    0 colours, the same
+compatible with a section of 24 bits: 7x4, 24 bits, line 24, has pixels, a section
+    first pixel 000000
+    0 colours, the same
+compatible with a section of 32 bits: 7x4, 32 bits, line 28, has pixels, a section
+    first pixel 000000
+    0 colours, the same
+[exit 0]

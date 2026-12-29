@@ -148,7 +148,14 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         fillBar();
         front.addView(rule());
         front.addView(line(R.string.more, R.drawable.ic_menu_more, () -> showMore(true)));
+        View card = card();
+        if (card != null) front.addView(card);
         showMore(false);
+    }
+
+    /** What the bar's first page has at its end, null for nothing. */
+    protected View card() {
+        return null;
     }
 
     private LinearLayout page() {
@@ -1038,7 +1045,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         return t;
     }
 
-    private TextView line(int label, int icon, Runnable r) {
+    protected TextView line(int label, int icon, Runnable r) {
         TextView t = pressed(text(getString(label), 14, getColor(R.color.ink)), r);
         android.graphics.drawable.Drawable d = getDrawable(icon).mutate();
         d.setTint(getColor(R.color.ink));
@@ -1052,7 +1059,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         return t;
     }
 
-    private TextView pressed(TextView t, Runnable r) {
+    protected TextView pressed(TextView t, Runnable r) {
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(Color.WHITE);
         shape.setCornerRadius(dp(8));

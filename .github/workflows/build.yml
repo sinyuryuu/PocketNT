@@ -33,6 +33,7 @@ jobs:
         with:
           fetch-depth: 2  # a pull request is checked out as merged: the first parent is what it goes into
       - run: python3 scripts/check_tree.py
+      - run: python3 scripts/issue_title.py --test
       - run: for f in scripts/*.sh; do bash -n "$f" || exit 1; done
       - run: python3 -m compileall -q scripts
       - name: What has to run

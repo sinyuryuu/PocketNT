@@ -210,7 +210,9 @@
     <string name="report_title">Zkontrolujte a odešlete</string>
     <string name="report_github">Uložit a otevřít GitHub</string>
     <string name="report_share">Sdílet</string>
-    <string name="report_saved">Protokol je uložený</string>
+    <string name="report_what">Co nefunguje, několika slovy?</string>
+    <string name="report_example">Telegram se po přihlášení zavře</string>
+    <string name="report_program">Týká se jednoho programu</string>
     <string name="report_attach">Je to textový soubor ve vašem telefonu:\n\n%1$s\n\nPřiložte ho prosím do posledního pole formuláře na GitHubu: klepněte na pole a potom na „Paste, drop, or click to add files“. Názvy vašich souborů a webové adresy jsou odstraněné; před odesláním si soubor můžete otevřít.</string>
     <string name="report_open">Otevřít GitHub</string>
     <string name="report_copied">Hlášení je zkopírované. Vložte ho do posledního pole formuláře.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Každodenní nástroje</string>
     <string name="program_find">Hledání souborů podle názvu</string>
     <string name="kept_developer">Deaktivace omezení podřízených procesů</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Líbí se vám PocketNT?</string>
+    <string name="star_why">Je zdarma a má otevřený kód. Hvězdička na GitHubu nás povzbudí, abychom pokračovali.</string>
+    <string name="star_give">Dát projektu hvězdičku</string>
+    <string name="star_given">Už jsem ji dal(a)</string>
+    <string name="star_asked">Dostal projekt hvězdičku?</string>
+    <string name="star_not_yet">Ještě ne</string>
+    <string name="star_thanks">Děkujeme! Moc to pro nás znamená.</string>
+    <string name="about">O aplikaci PocketNT</string>
+    <string name="about_version">Verze %1$s</string>
+    <string name="about_updates">Zkontrolovat novou verzi</string>
+    <string name="about_site">Web</string>
+    <string name="about_source">Zdrojový kód na GitHubu</string>
+    <string name="about_license">Licence: GNU GPL 3.0</string>
 </resources>

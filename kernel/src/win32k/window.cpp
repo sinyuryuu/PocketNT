@@ -929,6 +929,14 @@ void thread_gone(u32 tid) {
 
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
+    if (w->maximized_bare && (flags & 0x23) == 0x23 && (w->style() & (WS_MAXIMIZE | WS_CAPTION)) == (WS_MAXIMIZE | WS_CAPTION)) {
+        // It has got its caption since, as Visual Studio's window does: now it leaves the taskbar free.
+        w->maximized_bare = false;
+        const MinMaxInfo mm = min_max_info(c, w);
+        if (w->dead) return false;
+        x = mm.max_pos[0], y = mm.max_pos[1], cx = mm.max_size[0], cy = mm.max_size[1];
+        flags &= ~3u;
+    }
     u64 h = w->hwnd;
     Rect before = w->rect();
     Rect before_client = w->client();
@@ -1095,6 +1103,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
             MinMaxInfo mm = min_max_info(c, w);
             if (w->dead) return was;
             w->style() = (st | WS_MAXIMIZE) & ~WS_MINIMIZE;
+            w->maximized_bare = top && (st & WS_CAPTION) != WS_CAPTION && !w->view_w;
             r = Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
             if (!top && w->parent()) {  // an MDI child fills its parent
                 Rect pc = w->parent()->client();

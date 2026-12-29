@@ -181,7 +181,9 @@
     <string name="report_title">Periksa dulu, lalu kirim</string>
     <string name="report_github">Simpan dan buka GitHub</string>
     <string name="report_share">Bagikan</string>
-    <string name="report_saved">Log telah disimpan</string>
+    <string name="report_what">Apa masalahnya, secara singkat?</string>
+    <string name="report_example">Telegram tertutup setelah masuk</string>
+    <string name="report_program">Ini tentang satu program</string>
     <string name="report_attach">Ini file teks di ponsel Anda:\n\n%1$s\n\nLampirkan file ini ke kolom terakhir formulir di GitHub: ketuk kolomnya, lalu “Paste, drop, or click to add files”. Nama file Anda dan alamat web sudah dihapus dari log; Anda dapat membukanya sebelum mengirim.</string>
     <string name="report_open">Buka GitHub</string>
     <string name="report_copied">Laporan telah disalin. Tempelkan ke kolom terakhir formulir.</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">Alat sehari-hari</string>
     <string name="program_find">Mencari file menurut namanya</string>
     <string name="kept_developer">Nonaktifkan batasan proses turunan</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Suka PocketNT?</string>
+    <string name="star_why">Gratis dan bersumber terbuka. Satu bintang di GitHub menyemangati kami untuk terus maju.</string>
+    <string name="star_give">Beri proyek ini bintang</string>
+    <string name="star_given">Saya sudah memberikannya</string>
+    <string name="star_asked">Sudah memberi bintang?</string>
+    <string name="star_not_yet">Belum</string>
+    <string name="star_thanks">Terima kasih! Ini sangat berarti bagi kami.</string>
+    <string name="about">Tentang PocketNT</string>
+    <string name="about_version">Versi %1$s</string>
+    <string name="about_updates">Periksa versi baru</string>
+    <string name="about_site">Situs web</string>
+    <string name="about_source">Kode sumber di GitHub</string>
+    <string name="about_license">Lisensi: GNU GPL 3.0</string>
 </resources>

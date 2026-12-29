@@ -1,0 +1,16 @@
+before: error 2
+by name: PntNames.One
+by name: 1 of ours, then error 18
+all: PntNames.One
+all: PntNames\Two
+all: 2 of ours, then error 18
+another process: PntNames.One
+another process: 1 of ours, then error 18
+one instance less: PntNames.One
+one instance less: 1 of ours, then error 18
+closed: error 2
+own: \PntNames.Three
+inherited: \PntNames.Three
+a second instance: 1, message mode 1, sent 1, received 1 stop
+child: 0
+[exit 0]

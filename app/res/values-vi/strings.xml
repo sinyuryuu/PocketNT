@@ -181,7 +181,9 @@
     <string name="report_title">Kiểm tra rồi gửi</string>
     <string name="report_github">Lưu và mở GitHub</string>
     <string name="report_share">Chia sẻ</string>
-    <string name="report_saved">Đã lưu nhật ký</string>
+    <string name="report_what">Có gì không ổn, nói ngắn gọn?</string>
+    <string name="report_example">Telegram tự đóng sau khi đăng nhập</string>
+    <string name="report_program">Liên quan đến một chương trình</string>
     <string name="report_attach">Đây là tệp văn bản trên điện thoại của bạn:\n\n%1$s\n\nVui lòng đính kèm tệp vào ô cuối cùng của biểu mẫu trên GitHub: nhấn vào ô đó, rồi nhấn “Paste, drop, or click to add files”. Tên tệp và địa chỉ web của bạn đã được loại bỏ; bạn có thể mở tệp ra xem trước khi gửi.</string>
     <string name="report_open">Mở GitHub</string>
     <string name="report_copied">Đã sao chép báo cáo. Hãy dán vào ô cuối cùng của biểu mẫu.</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">Công cụ hằng ngày</string>
     <string name="program_find">Tìm tệp theo tên</string>
     <string name="kept_developer">Tắt các mục hạn chế đối với tiến trình con</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Bạn có thích PocketNT không?</string>
+    <string name="star_why">Ứng dụng miễn phí và mã nguồn mở. Một ngôi sao trên GitHub là lời động viên để chúng tôi tiếp tục.</string>
+    <string name="star_give">Tặng dự án một ngôi sao</string>
+    <string name="star_given">Tôi đã tặng rồi</string>
+    <string name="star_asked">Bạn đã tặng sao chưa?</string>
+    <string name="star_not_yet">Chưa</string>
+    <string name="star_thanks">Cảm ơn bạn! Điều này rất có ý nghĩa với chúng tôi.</string>
+    <string name="about">Giới thiệu về PocketNT</string>
+    <string name="about_version">Phiên bản %1$s</string>
+    <string name="about_updates">Kiểm tra phiên bản mới</string>
+    <string name="about_site">Trang web</string>
+    <string name="about_source">Mã nguồn trên GitHub</string>
+    <string name="about_license">Giấy phép: GNU GPL 3.0</string>
 </resources>

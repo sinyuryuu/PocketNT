@@ -181,7 +181,9 @@
     <string name="report_title">Verifică, apoi trimite</string>
     <string name="report_github">Salvează și deschide GitHub</string>
     <string name="report_share">Trimite</string>
-    <string name="report_saved">Jurnalul a fost salvat</string>
+    <string name="report_what">Ce nu merge, în câteva cuvinte?</string>
+    <string name="report_example">Telegram se închide după conectare</string>
+    <string name="report_program">Este vorba despre un singur program</string>
     <string name="report_attach">Este un fișier text pe telefonul tău:\n\n%1$s\n\nAtașează-l la ultimul câmp al formularului de pe GitHub: atinge câmpul, apoi „Paste, drop, or click to add files”. Numele fișierelor tale și adresele web au fost eliminate; îl poți deschide înainte să îl trimiți.</string>
     <string name="report_open">Deschide GitHub</string>
     <string name="report_copied">Raportul a fost copiat. Inserează-l în ultimul câmp al formularului.</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">Instrumente de zi cu zi</string>
     <string name="program_find">Găsiți fișiere după nume</string>
     <string name="kept_developer">Dezactivează restricțiile pentru procese secundare</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Vă place PocketNT?</string>
+    <string name="star_why">Este gratuit și open source. O stea pe GitHub ne încurajează să continuăm.</string>
+    <string name="star_give">Dați o stea proiectului</string>
+    <string name="star_given">Am dat deja una</string>
+    <string name="star_asked">Ați dat o stea?</string>
+    <string name="star_not_yet">Încă nu</string>
+    <string name="star_thanks">Mulțumim! Înseamnă mult pentru noi.</string>
+    <string name="about">Despre PocketNT</string>
+    <string name="about_version">Versiunea %1$s</string>
+    <string name="about_updates">Căutați o versiune nouă</string>
+    <string name="about_site">Site web</string>
+    <string name="about_source">Codul sursă pe GitHub</string>
+    <string name="about_license">Licență: GNU GPL 3.0</string>
 </resources>

@@ -1361,7 +1361,8 @@ final class PanelView extends View {
             float travel = (float) Math.hypot(x - mDownX, y - mDownY);
             if (Math.max(spread, travel) < dp(12)) return;
             mMoved = true;
-            if (spread >= travel * 0.7f && spread >= dp(10)) {
+            if (!zoomable && travel < dp(12)) return;
+            if (zoomable && spread >= travel * 0.7f && spread >= dp(10)) {
                 mDoing = M_PINCH;
             } else {
                 mDoing = M_SCROLL;

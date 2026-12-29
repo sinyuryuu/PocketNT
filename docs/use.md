@@ -98,7 +98,7 @@ tiles: programs to install, the keyboard, the mouse, the display, keeping the sc
   Downloads, Pictures, Music and Videos stays; programs and settings go.
 - **Help and feedback** → *Report a problem* shows a report about the phone and the last start of Windows. *Save and open GitHub* puts
   it into a text file in the phone's `Download/PocketNT` folder, together with the whole logs of the last three starts, to attach to an
-  issue; *Share* hands the file to another app. Names of your files and web addresses are taken out, and nothing is sent by itself.
+  issue. It asks in a few words what goes wrong, which becomes the title, and fills in the version, the phone and the language of Windows; *Share* hands the file to another app. Names of your files and web addresses are taken out, and nothing is sent by itself.
 
 ## Programs
 
@@ -178,7 +178,7 @@ Since 0.2.7 it cannot install other apps, not even its own updates.
 ## New versions
 
 Once a day the app asks GitHub whether there is a new PocketNT. GitHub sees that request like a visit to its website; nothing about you or
-the phone is added to it. *Help and feedback* → *Check for a new version* turns it off.
+the phone is added to it. *Help and feedback* → *Check for a new version* turns it off. Which version you have is in the menu under *More* → *About PocketNT*.
 *Update* opens the new version's download in your browser. Open the file when it is there, and Android installs it over the old one. Windows, your programs and files stay.
 
 ## Security

@@ -215,7 +215,9 @@
     <string name="report_title">Check it, then send it</string>
     <string name="report_github">Save and open GitHub</string>
     <string name="report_share">Share</string>
-    <string name="report_saved">The log is saved</string>
+    <string name="report_what">What goes wrong, in a few words?</string>
+    <string name="report_example">Telegram closes after the sign-in</string>
+    <string name="report_program">It is about one program</string>
     <string name="report_attach">It is a text file on your phone:\n\n%1$s\n\nPlease attach it to the last field of the form on GitHub: tap the field, then \"Paste, drop, or click to add files\". Names of your files and web addresses are taken out; you can open it before you send it.</string>
     <string name="report_open">Open GitHub</string>
     <string name="report_copied">The report is copied. Paste it into the last field of the form.</string>
@@ -311,4 +313,20 @@
     <string name="clean_done">%1$s freed</string>
     <string name="display_zoom">Zoom with two fingers</string>
     <string name="kept_developer">Disable child process restrictions</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Do you like PocketNT?</string>
+    <string name="star_why">It is free and open source. A star on GitHub encourages us to go on.</string>
+    <string name="star_give">Give the project a star</string>
+    <string name="star_given">I have given one</string>
+    <string name="star_asked">Did you give it a star?</string>
+    <string name="star_not_yet">Not yet</string>
+    <string name="star_thanks">Thank you! It means a lot to us.</string>
+    <string name="about">About PocketNT</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_updates">Check for a new version</string>
+    <string name="about_site">Website</string>
+    <string name="about_source">Source code on GitHub</string>
+    <string name="about_license">License: GNU GPL 3.0</string>
+    <string name="about_build" translatable="false">%1$s (%2$d)</string>
 </resources>

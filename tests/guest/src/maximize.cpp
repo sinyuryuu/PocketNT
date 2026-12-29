@@ -12,7 +12,26 @@ static void maximize(DWORD style) {
     DestroyWindow(w);
 }
 
+// Maximized without a caption a window covers the taskbar, and no longer once it has got one.
+static void caption_later() {
+    HWND w = CreateWindowExW(0, L"static", L"later", WS_POPUP | WS_SYSMENU, 50, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+    RECT r, like;
+    ShowWindow(w, SW_MAXIMIZE);
+    GetWindowRect(w, &r);
+    printf("without a caption: %s\n", r.left == 0 && r.top == 0 && r.right == GetSystemMetrics(SM_CXSCREEN) && r.bottom == GetSystemMetrics(SM_CYSCREEN) ? "the whole screen" : "less");
+    SetWindowLongW(w, GWL_STYLE, WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_MAXIMIZE);
+    SetWindowPos(w, nullptr, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    GetWindowRect(w, &r);
+    HWND other = CreateWindowExW(0, L"static", L"other", WS_OVERLAPPEDWINDOW, 50, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+    ShowWindow(other, SW_MAXIMIZE);
+    GetWindowRect(other, &like);
+    printf("with one since: %s\n", EqualRect(&r, &like) ? "as others" : "elsewhere");
+    DestroyWindow(other);
+    DestroyWindow(w);
+}
+
 int main() {
     maximize(0);
     maximize(WS_MAXIMIZE);
+    caption_later();
 }

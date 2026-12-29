@@ -108,5 +108,6 @@ NTSTATUS pipe_open(const std::u16string& name, u32 access, u32 options, std::sha
 bool pipe_file_info(File* f, u32 cls, u64 buf, u32 len, u32& written, NTSTATUS& s);
 std::string pipe_encode(const File& f, int& channel);  // for a child that inherits it; what to send in place of the descriptor, or -1
 void pipe_decode(File& f, const std::string& s);
+std::u16string pipe_name(const File& f);  // from the backslash on, which is all that an anonymous one has
 
 }  // namespace pn

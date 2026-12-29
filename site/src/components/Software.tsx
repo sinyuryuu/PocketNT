@@ -10,8 +10,11 @@ type Kind = keyof typeof KINDS;
 
 /** The form for a program, with what is known already filled in. */
 function report(program = '') {
-  const q = new URLSearchParams({template: 'program.yml', title: `[Program] ${program}`});
-  if (program) q.set('program', program);
+  const q = new URLSearchParams({template: 'program.yml'});
+  if (program) {
+    q.set('title', `${program}: `);
+    q.set('program', program);
+  }
   return `${github}/issues/new?${q}`;
 }
 

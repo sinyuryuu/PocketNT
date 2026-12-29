@@ -1,0 +1,4 @@
+ILOnly, Preferred32Bit: 32 bits
+ILOnly: 64 bits
+loaded: ILOnly, Preferred32Bit, True
+[exit 0]

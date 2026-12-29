@@ -210,7 +210,9 @@
     <string name="report_title">Vérifiez-le, puis envoyez-le</string>
     <string name="report_github">Enregistrer et ouvrir GitHub</string>
     <string name="report_share">Partager</string>
-    <string name="report_saved">Le journal est enregistré</string>
+    <string name="report_what">Quel est le problème, en quelques mots ?</string>
+    <string name="report_example">Telegram se ferme après la connexion</string>
+    <string name="report_program">Cela concerne un seul programme</string>
     <string name="report_attach">C\'est un fichier texte sur votre téléphone :\n\n%1$s\n\nVeuillez le joindre au dernier champ du formulaire sur GitHub : touchez le champ, puis « Paste, drop, or click to add files ». Les noms de vos fichiers et les adresses Web en ont été retirés ; vous pouvez l\'ouvrir avant de l\'envoyer.</string>
     <string name="report_open">Ouvrir GitHub</string>
     <string name="report_copied">Le rapport est copié. Collez-le dans le dernier champ du formulaire.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Outils de tous les jours</string>
     <string name="program_find">Trouver des fichiers par leur nom</string>
     <string name="kept_developer">Désactiver les limites pour les processus enfant</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Vous aimez PocketNT ?</string>
+    <string name="star_why">Il est gratuit et open source. Une étoile sur GitHub nous encourage à continuer.</string>
+    <string name="star_give">Donner une étoile au projet</string>
+    <string name="star_given">J’en ai déjà donné une</string>
+    <string name="star_asked">Avez-vous donné une étoile ?</string>
+    <string name="star_not_yet">Pas encore</string>
+    <string name="star_thanks">Merci ! Cela compte beaucoup pour nous.</string>
+    <string name="about">À propos de PocketNT</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_updates">Rechercher une nouvelle version</string>
+    <string name="about_site">Site web</string>
+    <string name="about_source">Code source sur GitHub</string>
+    <string name="about_license">Licence : GNU GPL 3.0</string>
 </resources>

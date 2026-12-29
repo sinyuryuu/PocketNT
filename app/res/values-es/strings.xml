@@ -190,7 +190,9 @@
     <string name="report_title">Revísalo y envíalo</string>
     <string name="report_github">Guardar y abrir GitHub</string>
     <string name="report_share">Compartir</string>
-    <string name="report_saved">El registro se ha guardado</string>
+    <string name="report_what">¿Qué falla, en pocas palabras?</string>
+    <string name="report_example">Telegram se cierra tras iniciar sesión</string>
+    <string name="report_program">Se trata de un solo programa</string>
     <string name="report_attach">Es un archivo de texto en tu móvil:\n\n%1$s\n\nAdjúntalo en el último campo del formulario de GitHub: toca el campo y luego \"Paste, drop, or click to add files\". Se han quitado los nombres de tus archivos y las direcciones web; puedes abrirlo antes de enviarlo.</string>
     <string name="report_open">Abrir GitHub</string>
     <string name="report_copied">Se ha copiado el informe. Pégalo en el último campo del formulario.</string>
@@ -302,4 +304,19 @@
     <string name="programs_everyday">Herramientas de cada día</string>
     <string name="program_find">Buscar archivos por su nombre</string>
     <string name="kept_developer">Inhabilitar restricciones de procesos secundarios</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">¿Te gusta PocketNT?</string>
+    <string name="star_why">Es gratis y de código abierto. Una estrella en GitHub nos anima a seguir.</string>
+    <string name="star_give">Dar una estrella al proyecto</string>
+    <string name="star_given">Ya le he dado una</string>
+    <string name="star_asked">¿Le has dado una estrella?</string>
+    <string name="star_not_yet">Todavía no</string>
+    <string name="star_thanks">¡Gracias! Significa mucho para nosotros.</string>
+    <string name="about">Acerca de PocketNT</string>
+    <string name="about_version">Versión %1$s</string>
+    <string name="about_updates">Buscar una versión nueva</string>
+    <string name="about_site">Sitio web</string>
+    <string name="about_source">Código fuente en GitHub</string>
+    <string name="about_license">Licencia: GNU GPL 3.0</string>
 </resources>

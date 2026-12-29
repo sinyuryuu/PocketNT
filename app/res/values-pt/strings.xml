@@ -181,7 +181,9 @@
     <string name="report_title">Confira e depois envie</string>
     <string name="report_github">Salvar e abrir o GitHub</string>
     <string name="report_share">Compartilhar</string>
-    <string name="report_saved">O registro foi salvo</string>
+    <string name="report_what">O que dá errado, em poucas palavras?</string>
+    <string name="report_example">O Telegram fecha depois do login</string>
+    <string name="report_program">É sobre um único programa</string>
     <string name="report_attach">É um arquivo de texto no seu celular:\n\n%1$s\n\nAnexe-o ao último campo do formulário no GitHub: toque no campo e depois em “Paste, drop, or click to add files”. Os nomes dos seus arquivos e os endereços da Web foram removidos; você pode abrir o arquivo antes de enviar.</string>
     <string name="report_open">Abrir o GitHub</string>
     <string name="report_copied">O relatório foi copiado. Cole-o no último campo do formulário.</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">Ferramentas do dia a dia</string>
     <string name="program_find">Encontrar arquivos pelo nome</string>
     <string name="kept_developer">Desativar restrições de processos filhos</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Gosta do PocketNT?</string>
+    <string name="star_why">Ele é gratuito e de código aberto. Uma estrela no GitHub nos incentiva a continuar.</string>
+    <string name="star_give">Dar uma estrela ao projeto</string>
+    <string name="star_given">Já dei uma</string>
+    <string name="star_asked">Você deu uma estrela?</string>
+    <string name="star_not_yet">Ainda não</string>
+    <string name="star_thanks">Obrigado! Isso significa muito para nós.</string>
+    <string name="about">Sobre o PocketNT</string>
+    <string name="about_version">Versão %1$s</string>
+    <string name="about_updates">Procurar uma nova versão</string>
+    <string name="about_site">Site</string>
+    <string name="about_source">Código-fonte no GitHub</string>
+    <string name="about_license">Licença: GNU GPL 3.0</string>
 </resources>

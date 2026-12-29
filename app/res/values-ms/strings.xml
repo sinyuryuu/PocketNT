@@ -210,7 +210,9 @@
     <string name="report_title">Semak dahulu, kemudian hantar</string>
     <string name="report_github">Simpan dan buka GitHub</string>
     <string name="report_share">Kongsi</string>
-    <string name="report_saved">Log telah disimpan</string>
+    <string name="report_what">Apa masalahnya, secara ringkas?</string>
+    <string name="report_example">Telegram tertutup selepas log masuk</string>
+    <string name="report_program">Ini tentang satu program</string>
     <string name="report_attach">Ini ialah fail teks pada telefon anda:\n\n%1$s\n\nSila lampirkan fail ini pada medan terakhir borang di GitHub: ketik medan itu, kemudian “Paste, drop, or click to add files”. Nama fail anda dan alamat web telah dibuang; anda boleh membukanya sebelum menghantarnya.</string>
     <string name="report_open">Buka GitHub</string>
     <string name="report_copied">Laporan telah disalin. Tampalkannya dalam medan terakhir borang.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Alat harian</string>
     <string name="program_find">Cari fail mengikut nama</string>
     <string name="kept_developer">Lumpuhkan sekatan proses anak</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Suka PocketNT?</string>
+    <string name="star_why">Ia percuma dan bersumber terbuka. Satu bintang di GitHub menggalakkan kami untuk terus maju.</string>
+    <string name="star_give">Beri projek ini bintang</string>
+    <string name="star_given">Saya sudah memberikannya</string>
+    <string name="star_asked">Sudahkah anda memberi bintang?</string>
+    <string name="star_not_yet">Belum lagi</string>
+    <string name="star_thanks">Terima kasih! Ia amat bermakna bagi kami.</string>
+    <string name="about">Perihal PocketNT</string>
+    <string name="about_version">Versi %1$s</string>
+    <string name="about_updates">Semak versi baharu</string>
+    <string name="about_site">Laman web</string>
+    <string name="about_source">Kod sumber di GitHub</string>
+    <string name="about_license">Lesen: GNU GPL 3.0</string>
 </resources>

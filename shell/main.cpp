@@ -286,6 +286,12 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     SetProcessDPIAware();
     if (FAILED(OleInitialize(nullptr))) return 2;
 
+    // Where Explorer keeps the icons of the notification area. Installers made with Squirrel look into it, and fail without it.
+    HKEY icons = nullptr;
+    if (!RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify", 0,
+                         nullptr, 0, KEY_READ, nullptr, &icons, nullptr))
+        RegCloseKey(icons);
+
     using CreateDesktop = HANDLE(WINAPI *)(DeskTray *);
     using DesktopMessageLoop = BOOL(WINAPI *)(HANDLE);
     HMODULE shell = LoadLibraryW(L"shell32.dll");

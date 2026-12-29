@@ -42,7 +42,10 @@ struct ImageInfo {
     bool il_only = false;  // .NET code for any processor
     bool managed = false;  // .NET code and nothing else, perhaps for 32-bit processes alone
     bool wide = true;  // PE32+
-    bool x86() const { return machine == 0x14C && !il_only; }
+    // "Prefer 32-bit", which Visual Studio sets for new programs with the .NET Framework: a program is started as a 32-bit one,
+    // while its code can be loaded into any process.
+    bool prefers_x86 = false;
+    bool x86() const { return machine == 0x14C && (!il_only || prefers_x86); }
     // A file with two views, x64 as it is on disk and ARM64 with these changes made (ARM64X).
     struct Change {
         u32 rva;
@@ -123,8 +126,9 @@ void images_init(const std::string& root, bool tidy);
 // zero_bits: as NtMapViewOfSection has it.
 NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits = 0);
 SectionImageInformation image_information(const ImageInfo& img);
-// Of a process that runs 32-bit code. .NET code for any CPU has the same machine in its header, but runs as ours.
-inline bool runs_x86(const SectionImageInformation& i) { return i.Machine == IMAGE_FILE_MACHINE_I386 && !(i.ImageFlags & 2); }
+// Of a process that runs 32-bit code. .NET code for any CPU has the same machine in its header, but runs as ours; that for 32-bit
+// processes alone does not.
+inline bool runs_x86(const SectionImageInformation& i) { return i.Machine == IMAGE_FILE_MACHINE_I386 && !(i.ImageFlags & 1); }
 
 u64 pe_export(u64 base, const char* name);
 void pe_exports(u64 base, const std::function<void(const char* name, u64 va)>& fn);

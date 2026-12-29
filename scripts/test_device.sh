@@ -78,6 +78,7 @@ if command -v zig >/dev/null; then
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
     guest assemblies
+    guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
     guest hotkeys -luser32
     guest idle -luser32
     guest clip -luser32
@@ -92,6 +93,11 @@ if command -v zig >/dev/null; then
     guest dpi -lgdi32 -luser32
     guest winhooks -luser32
     guest focus -luser32
+    guest ownclass -luser32
+    guest apphive -ladvapi32
+    guest pipenames
+    guest pipewhole
+    guest dibs -luser32 -lgdi32
     guest gpu -ld3d11 -ld3dcompiler_47 -ldxguid
     guest profile -luserenv -ladvapi32
     guest answers -lws2_32 -luser32 -lgdi32 -lpdh -lntdll

@@ -1,0 +1,20 @@
+BUTTON: unicode 0, length 5, sent 5 'first', got 5 'first', wide 5 'first'
+  set 1
+BUTTON: unicode 0, length 6, sent 6 'second', got 6 'second', wide 6 'second'
+EDIT: unicode 0, length 5, sent 5 'first', got 5 'first', wide 5 'first'
+  set 1
+EDIT: unicode 0, length 6, sent 6 'second', got 6 'second', wide 6 'second'
+STATIC: unicode 0, length 5, sent 5 'first', got 5 'first', wide 5 'first'
+  set 1
+STATIC: unicode 0, length 6, sent 6 'second', got 6 'second', wide 6 'second'
+COMBOBOX: unicode 0, length 0, sent 0 '', got 0 '', wide 0 ''
+  set 1
+COMBOBOX: unicode 0, length 6, sent 6 'second', got 6 'second', wide 6 'second'
+LISTBOX: unicode 0, length 5, sent 5 'first', got 5 'first', wide 5 'first'
+  set 1
+LISTBOX: unicode 0, length 6, sent 6 'second', got 6 'second', wide 6 'second'
+  item 0: length 6, got 6, 7 bytes written, the same 1
+  item 1: length 7, got 7, 8 bytes written, the same 1
+  item 2: length 18, got 18, 19 bytes written, the same 1
+dde: 0, ends 1
+[exit 0]

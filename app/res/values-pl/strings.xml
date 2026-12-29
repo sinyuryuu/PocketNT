@@ -210,7 +210,9 @@
     <string name="report_title">Sprawdź i wyślij</string>
     <string name="report_github">Zapisz i otwórz GitHub</string>
     <string name="report_share">Udostępnij</string>
-    <string name="report_saved">Dziennik został zapisany</string>
+    <string name="report_what">Co nie działa, w kilku słowach?</string>
+    <string name="report_example">Telegram zamyka się po zalogowaniu</string>
+    <string name="report_program">Dotyczy jednego programu</string>
     <string name="report_attach">To plik tekstowy na Twoim telefonie:\n\n%1$s\n\nDołącz go do ostatniego pola formularza na GitHub: dotknij pola, a potem „Paste, drop, or click to add files”. Nazwy Twoich plików i adresy internetowe zostały usunięte; przed wysłaniem możesz otworzyć plik.</string>
     <string name="report_open">Otwórz GitHub</string>
     <string name="report_copied">Raport został skopiowany. Wklej go w ostatnim polu formularza.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Narzędzia na co dzień</string>
     <string name="program_find">Wyszukiwanie plików po nazwie</string>
     <string name="kept_developer">Wyłącz ograniczenia procesów podrzędnych aplikacji</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Podoba Ci się PocketNT?</string>
+    <string name="star_why">Jest darmowy i ma otwarty kod. Gwiazdka na GitHubie zachęca nas do dalszej pracy.</string>
+    <string name="star_give">Daj projektowi gwiazdkę</string>
+    <string name="star_given">Gwiazdka już dana</string>
+    <string name="star_asked">Czy projekt dostał gwiazdkę?</string>
+    <string name="star_not_yet">Jeszcze nie</string>
+    <string name="star_thanks">Dziękujemy! To dla nas dużo znaczy.</string>
+    <string name="about">O PocketNT</string>
+    <string name="about_version">Wersja %1$s</string>
+    <string name="about_updates">Sprawdź, czy jest nowa wersja</string>
+    <string name="about_site">Strona internetowa</string>
+    <string name="about_source">Kod źródłowy na GitHubie</string>
+    <string name="about_license">Licencja: GNU GPL 3.0</string>
 </resources>

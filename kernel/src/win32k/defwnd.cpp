@@ -413,7 +413,7 @@ void fill_default_message_maps(u64 sh) {
 namespace {
 // Text in a message between an ANSI caller and a Unicode window, or the other way round.
 struct MessageText {
-    HeapBlock buf;
+    HeapBlock buf, names[2];
     u64 out = 0, room = 0;  // where text the window gives goes, and how many characters fit
     bool to_ansi = false;
     u64 lp;
@@ -427,14 +427,17 @@ struct MessageText {
         case 0x0C: case 0x1A: case 0xC2:                              // WM_SETTEXT, WM_SETTINGCHANGE, EM_REPLACESEL
         case 0x143: case 0x145: case 0x14A: case 0x14C: case 0x14D: case 0x158:  // CB_ with a string
         case 0x180: case 0x181: case 0x18C: case 0x18D: case 0x18F: case 0x196: case 0x1A2: {  // LB_ with one
-            if (from_ansi) {
-                std::u16string s = cp_to_utf16(g_config.acp, std::string(gp<char>(lp0)));
-                buf.alloc((s.size() + 1) * 2);
-                std::memcpy(gp<void>(buf.p), s.c_str(), (s.size() + 1) * 2);
-            } else {
-                std::string s = cp_from_utf16(g_config.acp, std::u16string(gp<char16_t>(lp0)));
-                buf.alloc(s.size() + 1);
-                std::memcpy(gp<void>(buf.p), s.c_str(), s.size() + 1);
+            other_kind(lp0, from_ansi, buf);
+            break;
+        }
+        case 0x01: case 0x81: {  // WM_CREATE, WM_NCCREATE: a CREATESTRUCT, with the window's name and its class's
+            buf.alloc(sizeof(CreateStruct));
+            CreateStruct& cs = *gp<CreateStruct>(buf.p);
+            cs = *gp<CreateStruct>(lp0);
+            u64* const at[2] = {&cs.lpszName, &cs.lpszClass};
+            for (int i = 0; i < 2; ++i) {
+                if (*at[i] < 0x10000 || (*gp<u8>(*at[i]) == 0xFF && (from_ansi || *gp<u16>(*at[i]) == 0xFFFF))) continue;  // a resource
+                *at[i] = other_kind(*at[i], from_ansi, names[i]);
             }
             break;
         }
@@ -453,6 +456,18 @@ struct MessageText {
             to_ansi = from_ansi;
         }
         lp = buf.p;
+    }
+    static u64 other_kind(u64 text, bool from_ansi, HeapBlock& to) {
+        if (from_ansi) {
+            std::u16string s = cp_to_utf16(g_config.acp, std::string(gp<char>(text)));
+            to.alloc((s.size() + 1) * 2);
+            std::memcpy(gp<void>(to.p), s.c_str(), (s.size() + 1) * 2);
+        } else {
+            std::string s = cp_from_utf16(g_config.acp, std::u16string(gp<char16_t>(text)));
+            to.alloc(s.size() + 1);
+            std::memcpy(gp<void>(to.p), s.c_str(), s.size() + 1);
+        }
+        return to.p;
     }
     static u64 text_length(Call& c, Window* w, u32 msg, u64 wp) {
         i32 n = static_cast<i32>(send_message(c, w, msg, wp, 0));

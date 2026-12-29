@@ -210,7 +210,9 @@
     <string name="report_title">Eerst controleren, dan versturen</string>
     <string name="report_github">Opslaan en GitHub openen</string>
     <string name="report_share">Delen</string>
-    <string name="report_saved">Het logboek is opgeslagen</string>
+    <string name="report_what">Wat gaat er mis, in een paar woorden?</string>
+    <string name="report_example">Telegram sluit na het aanmelden</string>
+    <string name="report_program">Het gaat om één programma</string>
     <string name="report_attach">Het is een tekstbestand op je telefoon:\n\n%1$s\n\nVoeg het toe aan het laatste veld van het formulier op GitHub: tik op het veld en dan op ‘Paste, drop, or click to add files’. Namen van je bestanden en webadressen zijn eruit gehaald. Je kunt het bestand openen voordat je het verstuurt.</string>
     <string name="report_open">GitHub openen</string>
     <string name="report_copied">Het rapport is gekopieerd. Plak het in het laatste veld van het formulier.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Voor elke dag</string>
     <string name="program_find">Bestanden op naam zoeken</string>
     <string name="kept_developer">Beperkingen voor onderliggende processen uitzetten</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Vind je PocketNT leuk?</string>
+    <string name="star_why">Het is gratis en open source. Een ster op GitHub moedigt ons aan om door te gaan.</string>
+    <string name="star_give">Geef het project een ster</string>
+    <string name="star_given">Ik heb er al een gegeven</string>
+    <string name="star_asked">Heb je een ster gegeven?</string>
+    <string name="star_not_yet">Nog niet</string>
+    <string name="star_thanks">Bedankt! Dat betekent veel voor ons.</string>
+    <string name="about">Over PocketNT</string>
+    <string name="about_version">Versie %1$s</string>
+    <string name="about_updates">Zoeken naar een nieuwe versie</string>
+    <string name="about_site">Website</string>
+    <string name="about_source">Broncode op GitHub</string>
+    <string name="about_license">Licentie: GNU GPL 3.0</string>
 </resources>

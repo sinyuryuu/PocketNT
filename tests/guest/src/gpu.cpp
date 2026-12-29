@@ -594,6 +594,25 @@ static void buffers(Dev& v, Out&) {  // the three kinds of buffer in a pixel sha
     constants(v);
     v.c->Draw(3, 0);
 }
+static void large_buffer(Dev& v, Out&) {  // more texels than a phone's GPU may see at once: Direct2D's glyphs come from such
+    const UINT count = 240000;
+    u8* p = (u8*)malloc(count);
+    for (UINT i = 0; i < count; ++i) p[i] = u8(i * 7 + (i >> 12) * 31);
+    ID3D11Buffer* b = buffer(v, p, count, D3D11_BIND_SHADER_RESOURCE);
+    free(p);
+    ID3D11ShaderResourceView* s[2] = {};
+    D3D11_SHADER_RESOURCE_VIEW_DESC d = {DXGI_FORMAT_R8_UNORM, D3D11_SRV_DIMENSION_BUFFER};
+    d.Buffer.NumElements = count;
+    CK(v.d->CreateShaderResourceView(b, &d, &s[0]));
+    d.Buffer.FirstElement = 9, d.Buffer.NumElements = 150000;
+    CK(v.d->CreateShaderResourceView(b, &d, &s[1]));
+    v.c->PSSetShaderResources(0, 2, s);
+    shaders(v, "Buffer<float> a : register(t0); Buffer<float> b : register(t1);\n"
+        "float4 x(V i) : SV_Target { uint2 q = (uint2)i.p.xy; uint n = q.y * 2000 + q.x, l, m; a.GetDimensions(l); b.GetDimensions(m);\n"
+        " float near = 0; [loop] for (uint k = 0; k < 3; ++k) near += b[65530 + q.x / 8 + k * 65536] / 3; return float4(a[n], b[n], near, l == 240000 && m == 150000); }", "full", "x");
+    constants(v);
+    v.c->Draw(3, 0);
+}
 static void arithmetic(Dev& v, Out&) {  // what HLSL compiles to many different instructions
     shaders(v, "float4 x(V i) : SV_Target { float2 p = i.t * 8 - 4; uint a = (uint)i.p.x, b = (uint)i.p.y; float s, c; sincos(p.x, s, c); uint q = a * 37 / (b % 13 + 1); int z = (int)a - (int)b;\n"
         " float4 r = float4(s * .5 + .5, frac(exp2(p.y) + sqrt(abs(p.x))), (countbits(q) + firstbithigh(a + 1) + reversebits(b) / 4294967296.0) / 20, 1);\n"
@@ -628,7 +647,7 @@ static const struct {
     {"depth", depth, 2, 60}, {"stencil", stencil, 2, 60}, {"depth read", depth_read, 2, 60}, {"alpha", alpha, 2, 60}, {"factor", factor, 2, 60}, {"subtract", subtract, 2, 60}, {"mask", mask, 2, 60}, {"dual source", dual, 2, 0},
     {"multisample", multisample, 6, 200}, {"instances", instances, 1, 0}, {"raster", raster, 2, 60}, {"strip", strip, 2, 60}, {"geometry", geometry, 1, 60}, {"tessellation", tessellation, 4, 200},
     {"compute", compute, 1, 0}, {"append", append, 1, 0}, {"indirect", indirect, 2, 60}, {"stream output", stream, 2, 60}, {"queries", queries, 1, 0}, {"dynamic", dynamic, 1, 60}, {"copies", copies, 1, 0},
-    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60},
+    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60},
 };
 
 static void run(Dev& v, void (*draw)(Dev&, Out&), Out& o) {

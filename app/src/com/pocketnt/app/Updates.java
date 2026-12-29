@@ -58,6 +58,12 @@ final class Updates {
         return prefs(ctx).getBoolean("look for updates", true);
     }
 
+    /** A newer version that is known of, also one that the user did not want yet; null if there is none. */
+    static String known(Context ctx) {
+        String latest = prefs(ctx).getString("latest version", null);
+        return latest != null && newer(latest, version(ctx)) ? latest : null;
+    }
+
     /** Once a day, and only heard of if there is one. */
     static void look(Activity a) {
         long now = System.currentTimeMillis(), last = prefs(a).getLong("looked for updates", 0);
@@ -122,6 +128,7 @@ final class Updates {
         new Thread(() -> {
             String latest = pretendLatest != null ? pretendLatest : latest(), mine = version(a);
             CharSequence news = latest != null && newer(latest, mine) ? news(latest, mine) : null;
+            if (latest != null) prefs(a).edit().putString("latest version", latest).apply();
             a.runOnUiThread(() -> {
                 if (!a.isDestroyed() && !a.isFinishing()) then.is(latest, news);
             });

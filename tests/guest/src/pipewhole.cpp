@@ -1,0 +1,81 @@
+// What one WriteFile writes to a pipe of bytes is there for one ReadFile, however long it is: who reads a length first and then
+// the rest, as the installers made with WiX do, must not get a part.
+#include <windows.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <initializer_list>
+
+static const DWORD kSizes[] = {20, 3000, 67530, 200000, 700000};
+static const int kRounds = 60;
+static bool g_late;  // overlapped
+
+static BOOL transfer(HANDLE p, bool write, void* data, DWORD size, DWORD* done) {
+    OVERLAPPED o{};
+    if (g_late) o.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    OVERLAPPED* by = g_late ? &o : nullptr;
+    BOOL ok = write ? WriteFile(p, data, size, done, by) : ReadFile(p, data, size, done, by);
+    if (!ok && g_late && GetLastError() == ERROR_IO_PENDING) ok = GetOverlappedResult(p, &o, done, TRUE);
+    if (o.hEvent) CloseHandle(o.hEvent);
+    return ok;
+}
+
+static void write_all(HANDLE p) {
+    char* data = static_cast<char*>(malloc(800000));
+    for (int i = 0; i < kRounds; ++i)
+        for (DWORD size : kSizes) {
+            DWORD head[2] = {7, size}, n;
+            memcpy(data, head, 8);
+            memset(data + 8, i, size);
+            transfer(p, true, data, size + 8, &n);
+        }
+}
+
+// Reads all; how many of the long parts came short.
+static void read_all(HANDLE p, const char* who) {
+    char* data = static_cast<char*>(malloc(800000));
+    int good = 0, cut = 0;
+    for (int i = 0; i < kRounds; ++i)
+        for (DWORD size : kSizes) {
+            DWORD head[2] = {}, n = 0;
+            if (!transfer(p, false, head, 8, &n) || n != 8 || head[1] != size) {
+                printf("%s: round %d, %lu bytes: a head of %lu bytes says %lu\n", who, i, size, n, head[1]);
+                return;
+            }
+            transfer(p, false, data, size, &n);
+            n == size && data[0] == static_cast<char>(i) && data[size - 1] == static_cast<char>(i) ? ++good : ++cut;
+            for (DWORD more; n < size; n += more)
+                if (!transfer(p, false, data, size - n, &more)) return;
+        }
+    printf("%s: %d whole, %d cut\n", who, good, cut);
+}
+
+int main(int argc, char** argv) {
+    const char* name = "\\\\.\\pipe\\pocketnt whole";
+    if (argc > 1) {
+        g_late = argv[1][0] == 'l';
+        HANDLE p = CreateFileA(name, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, g_late ? FILE_FLAG_OVERLAPPED : 0, nullptr);
+        read_all(p, g_late ? "client, overlapped" : "client");
+        fflush(stdout);
+        write_all(p);
+        return 0;
+    }
+    for (bool late : {false, true}) {
+        g_late = late;
+        HANDLE p = CreateNamedPipeA(name, PIPE_ACCESS_DUPLEX | (late ? FILE_FLAG_OVERLAPPED : 0), 0, 1, 65536, 65536, 0, nullptr);
+        char self[MAX_PATH], line[MAX_PATH + 20];
+        GetModuleFileNameA(nullptr, self, MAX_PATH);
+        snprintf(line, sizeof line, "\"%s\" %s", self, late ? "late" : "now");
+        STARTUPINFOA si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        CreateProcessA(nullptr, line, nullptr, nullptr, TRUE, 0, nullptr, nullptr, &si, &pi);
+        OVERLAPPED o{};
+        o.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!ConnectNamedPipe(p, late ? &o : nullptr) && GetLastError() == ERROR_IO_PENDING) WaitForSingleObject(o.hEvent, 10000);
+        write_all(p);
+        read_all(p, late ? "server, overlapped" : "server");
+        fflush(stdout);
+        WaitForSingleObject(pi.hProcess, 10000);
+        CloseHandle(p);
+    }
+}

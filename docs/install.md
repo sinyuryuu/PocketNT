@@ -39,6 +39,15 @@ needs *Install Windows again*.
 
 ## If it does not work
 
+Three things that many reports turn out to be:
+
+- **Slow drawing.** Without the phone's GPU, Windows' own software renderer draws. The first lines of a log say `without the GPU` then, and what
+  the GPU lacks. That Task Manager shows no GPU does not mean that it is not used.
+- **Windows is gone after a while.** Android ended it to get memory back. Close other apps before a browser is opened, and see
+  [When Android ends Windows](use.md#when-android-ends-windows).
+- **An installer fails.** Many installers are 32-bit programs, also those of 64-bit programs. They need PocketNT 0.2.5 or later, and a Windows
+  that was installed with it.
+
 *Help and feedback* → *Report a problem* → *Save and open GitHub* puts a log into the phone's `Download/PocketNT` folder and opens the page for
 a new [issue](https://github.com/everettjf/PocketNT/issues/new/choose): attach the file there. PocketNT is developed on one phone, a Pixel 10 Pro, so reports from others help most.
 Nothing is sent by itself.

@@ -256,13 +256,14 @@ static NTSTATUS parse_headers(int fd, const u8* hdr, ssize_t n, ImageInfo& out, 
     out.wide = wide;
     if (!wide) {
         // Only .NET code that is not for 32-bit processes alone: COMIMAGE_FLAGS_ILONLY 1, 32BITREQUIRED 2,
-        // which together with 32BITPREFERRED 0x20000 is a wish.
+        // which together with 32BITPREFERRED 0x20000 holds for programs, not for libraries.
         u32 flags = 0;
         if (!dir(14) || !read_rva(fd, out, dir(14) + 16, &flags, 4) || !(flags & 1) || ((flags & 2) && !(flags & 0x20000)))
             out.il_only = false;
         else
             out.il_only = true;
         out.managed = flags & 1;
+        out.prefers_x86 = out.il_only && (flags & 0x20002) == 0x20002;
         if (!out.il_only && out.machine != IMAGE_FILE_MACHINE_I386) return st::INVALID_IMAGE_FORMAT;
     }
     if (!out.size_of_image || out.size_of_headers > out.size_of_image) return st::INVALID_IMAGE_FORMAT;
@@ -763,7 +764,8 @@ SectionImageInformation image_information(const ImageInfo& img) {
     i.DllCharacteristics = img.dll_characteristics;
     i.Machine = img.machine;
     i.ImageContainsCode = img.contains_code;
-    i.ImageFlags = img.il_only || img.managed ? 2 : 0;  // ComPlusILOnly
+    // ComPlusNativeReady, for any processor; ComPlusILOnly; ComPlusPrefer32bit
+    i.ImageFlags = (img.il_only && !img.prefers_x86 ? 1 : 0) | (img.il_only || img.managed ? 2 : 0) | (img.prefers_x86 ? 0x20 : 0);
     i.LoaderFlags = img.loader_flags;
     i.ImageFileSize = img.file_size;
     i.CheckSum = img.checksum;

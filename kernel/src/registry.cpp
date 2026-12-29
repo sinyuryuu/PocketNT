@@ -7,7 +7,9 @@
 
 #include <asm/hwcap.h>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -302,6 +304,13 @@ bool within(std::u16string_view path, std::u16string_view key) {
     return path.size() >= key.size() && same_name(path.substr(0, key.size()), key) && (path.size() == key.size() || path[key.size()] == u'\\');
 }
 
+// The hives of programs are below it, each by the mark in its file.
+constexpr std::u16string_view kAppHives = u"\\REGISTRY\\A";
+
+bool is_app_hive(const RegNode& n) {
+    return n.parent && n.parent->parent && !n.parent->parent->parent && upcase(n.parent->name) == u"A";
+}
+
 void replay();
 
 void journal(u32 op, const RegNode& n, const std::u16string& name, u32 type, const u8* data, size_t size) {
@@ -372,7 +381,7 @@ u64 apply_records(u64 from, u64 to, size_t& applied) {
         const bool is_volatile = op & kVolatile;
         if (is_volatile && record < start) continue;
         op &= ~kVolatile;
-        if (!g_later.empty() && op != kLater) {
+        if (!g_later.empty() && (op != kLater || within(path, kAppHives))) {
             // Also a new one waits, if what is before it does.
             auto of = std::find_if(g_later.begin(), g_later.end(), [&](const Later& l) { return within(path, l.key); });
             if (of != g_later.end() && !(path.size() == of->key.size() && (op == kDeleteKey || op == kRenameKey))) {
@@ -387,6 +396,8 @@ u64 apply_records(u64 from, u64 to, size_t& applied) {
         switch (op) {
             case kCreateKey:
                 reg_create(path, is_volatile ? reg::OPTION_VOLATILE : 0, name, n, created);
+                // Only the program whose hive it is looks into it.
+                if (created && n && is_app_hive(*n)) g_later.push_back({path, n});
                 break;
             case kDeleteKey:
                 if (nt_success(reg_open(path, true, n))) reg_delete(*n);
@@ -965,6 +976,12 @@ static void fix_service(RegNode& n) {
         value = disabled.count(name) ? 4 : 3;  // SERVICE_DISABLED, SERVICE_DEMAND_START
         std::memcpy(start->data.data(), &value, 4);
     }
+    // Programs' keys (CNG) are with this one. Windows starts it when somebody looks for its interface, which nobody tells the service
+    // manager here, and no program starts it by name. It runs in lsass.exe, so it costs no process.
+    if (name == u"KEYISO") {
+        value = 2;  // SERVICE_AUTO_START
+        std::memcpy(start->data.data(), &value, 4);
+    }
     if (auto it = chosen_services().find(name); it != chosen_services().end() && !automatic.count(name))
         std::memcpy(start->data.data(), &it->second, 4);
     if (account && (type & 0x30)) {
@@ -1357,6 +1374,98 @@ void leave_temporary_profile(const std::string& root) {
 
 }  // namespace
 
+// ---- hives of programs -------------------------------------------------------------------------
+//
+// A program can keep a registry of its own in a file (RegLoadAppKey). Its keys are in our journal like all others, below
+// \REGISTRY\A, and the file has a mark that says which they are; so they stay with it when it is renamed. What a hive from
+// elsewhere has in it is copied there when it is first loaded.
+
+constexpr char kMark[] = "PocketNT";    // and 16 bytes, in a part of the base block that Windows leaves empty
+constexpr off_t kMarkAt = 0xE00;
+
+// A hive with nothing but its root.
+static std::vector<u8> empty_hive() {
+    std::vector<u8> f(0x2000);
+    auto put = [&](size_t at, auto v) { std::memcpy(&f[at], &v, sizeof v); };
+    const u64 now = system_time_100ns();
+    std::memcpy(&f[0], "regf", 4);
+    put(4, 1u), put(8, 1u), put(12, now);
+    put(20, 1u), put(24, 5u), put(32, 1u);          // version 1.5, loaded directly
+    put(36, 0x20u), put(40, 0x1000u), put(44, 1u);  // the root, the size of the bins
+    u32 sum = 0;
+    for (u32 i = 0; i < 508; i += 4) sum ^= rd<u32>(f.data(), i);
+    put(508, sum);
+    std::memcpy(&f[0x1000], "hbin", 4);
+    put(0x1008, 0x1000u), put(0x1014, now);
+    constexpr u32 kRoot = 0x58;
+    put(0x1020, -static_cast<int32_t>(kRoot));
+    std::memcpy(&f[0x1024], "nk", 2);
+    put(0x1026, u16{0x2C});  // a root that cannot be deleted, with a name in Latin-1
+    put(0x1028, now);
+    for (u32 at : {0x20u, 0x24u, 0x2Cu, 0x30u, 0x34u}) put(0x1020 + at, 0xFFFFFFFFu);  // no lists, security and class
+    put(0x1024 + nk::NameLength, u16{1});
+    f[0x1024 + nk::Name] = 'R';
+    put(0x1020 + kRoot, static_cast<int32_t>(0x1000 - 0x20 - kRoot));
+    return f;
+}
+
+static void copy_keys(RegNode& from, const std::u16string& to) {
+    reg_load(from);
+    std::shared_ptr<RegNode> n;
+    bool created;
+    if (!nt_success(reg_create(to, 0, from.cls, n, created))) return;
+    for (auto& v : from.values) reg_set_value(*n, v.name, v.type, v.data.data(), v.data.size());
+    for (auto& k : from.kids) copy_keys(*k, to + u"\\" + k->name);
+}
+
+NTSTATUS reg_app_hive(const std::string& file, std::shared_ptr<RegNode>& out) {
+    RegistryLock lk;
+    int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return errno == ENOENT || errno == ENOTDIR ? 0xC000003A : st::ACCESS_DENIED;  // OBJECT_PATH_NOT_FOUND
+    struct Closer {
+        int fd;
+        ~Closer() { ::close(fd); }
+    } closer{fd};
+    flock(fd, LOCK_EX);  // another process may be about to mark it
+    struct stat sb;
+    if (fstat(fd, &sb) != 0 || !S_ISREG(sb.st_mode)) return st::ACCESS_DENIED;
+    u8 mark[24] = {};
+    bool marked = pread(fd, mark, sizeof mark, kMarkAt) == sizeof mark && std::memcmp(mark, kMark, 8) == 0;
+    const bool fresh = !marked;
+    if (fresh) {
+        if (sb.st_size == 0) {
+            const std::vector<u8> f = empty_hive();
+            if (pwrite(fd, f.data(), f.size(), 0) != static_cast<ssize_t>(f.size())) {
+                if (ftruncate(fd, 0) != 0) logf("[registry] half a hive stays in %s", file.c_str());
+                return 0xC000007F;  // DISK_FULL
+            }
+        }
+        std::memcpy(mark, kMark, 8);
+        if (getrandom(mark + 8, 16, 0) != 16) return st::ACCESS_DENIED;
+    }
+    char name[33];
+    for (int i = 0; i < 16; ++i) std::snprintf(name + 2 * i, 3, "%02x", mark[8 + i]);
+    const std::u16string path = std::u16string(kAppHives) + u"\\" + widen(name);
+    if (fresh) {
+        if (auto h = Hive::open(file)) {
+            RegNode top;
+            top.hive = h.get();
+            top.nk = h->root();
+            copy_keys(top, path);
+        } else {
+            return 0xC000014C;  // REGISTRY_CORRUPT
+        }
+        if (pwrite(fd, mark, sizeof mark, kMarkAt) != sizeof mark) return 0xC000007F;
+    }
+    bool created;
+    NTSTATUS s = reg_create(path, 0, u"", out, created);
+    if (!nt_success(s)) return s;
+    reg_load(*out);
+    std::erase_if(g_later, [&](const Later& l) { return l.node == out; });  // from now on changes count at once
+    PN_INFO("[registry] a program's hive %s: %s%s", file.c_str(), name, fresh ? ", new" : "");
+    return st::SUCCESS;
+}
+
 bool reg_is_users(const RegNode& n) {
     if (!n.parent || !n.parent->parent || n.parent->parent->parent || upcase(n.parent->name) != u"USER") return false;
     const std::u16string name = upcase(n.name), own = upcase(g_user_sid);
@@ -1369,7 +1478,7 @@ void registry_init(const std::string& root, const std::u16string& user_sid) {
     g_root = make_node(u"REGISTRY", false);
     RegNode& machine = ensure(*g_root, u"MACHINE", false);
     RegNode& user = ensure(*g_root, u"USER", false);
-    ensure(*g_root, u"A", true);
+    ensure(*g_root, u"A", false);  // hives that programs keep to themselves (reg_app_hive)
     const std::string cfg = root + "/Windows/System32/config/";
 
     auto system = mount_hive(machine, u"SYSTEM", cfg + "SYSTEM");

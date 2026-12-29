@@ -210,7 +210,9 @@
     <string name="report_title">Проверьте и отправьте</string>
     <string name="report_github">Сохранить и открыть GitHub</string>
     <string name="report_share">Поделиться</string>
-    <string name="report_saved">Журнал сохранён</string>
+    <string name="report_what">Что не так, в нескольких словах?</string>
+    <string name="report_example">Telegram закрывается после входа</string>
+    <string name="report_program">Это касается одной программы</string>
     <string name="report_attach">Это текстовый файл на вашем телефоне:\n\n%1$s\n\nПрикрепите его к последнему полю формы на GitHub: коснитесь поля, затем «Paste, drop, or click to add files». Имена ваших файлов и веб-адреса удалены; перед отправкой файл можно открыть и посмотреть.</string>
     <string name="report_open">Открыть GitHub</string>
     <string name="report_copied">Отчёт скопирован. Вставьте его в последнее поле формы.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">На каждый день</string>
     <string name="program_find">Поиск файлов по имени</string>
     <string name="kept_developer">Отключить ограничения для дочерних процессов</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Нравится PocketNT?</string>
+    <string name="star_why">Он бесплатный, с открытым кодом. Звезда на GitHub вдохновляет нас продолжать.</string>
+    <string name="star_give">Поставить проекту звезду</string>
+    <string name="star_given">Звезда уже поставлена</string>
+    <string name="star_asked">Вы поставили звезду?</string>
+    <string name="star_not_yet">Ещё нет</string>
+    <string name="star_thanks">Спасибо! Для нас это много значит.</string>
+    <string name="about">О PocketNT</string>
+    <string name="about_version">Версия %1$s</string>
+    <string name="about_updates">Проверить новую версию</string>
+    <string name="about_site">Сайт</string>
+    <string name="about_source">Исходный код на GitHub</string>
+    <string name="about_license">Лицензия: GNU GPL 3.0</string>
 </resources>

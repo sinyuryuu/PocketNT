@@ -45,6 +45,7 @@ namespace pn {
 // nt/pipe.cpp. `completed`: the request's status block, event and so on are taken care of.
 NTSTATUS pipe_read(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len);
 NTSTATUS pipe_write(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len);
+std::vector<std::pair<std::u16string, u32>> pipe_list();  // all there are, and how many instances of each
 NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info,
                     bool& completed);
 
@@ -576,7 +577,7 @@ static NTSTATUS fill_file_info(File* f, u32 cls, u64 buf, u32 len, u32& written)
         case 48:  // FileNormalizedNameInformation (host paths are already canonical)
         {
             const std::u16string dos = f->host_path.empty() ? u"" : host_to_dos(final_path(*f));
-            const std::u16string name_no_drive = dos.size() > 2 ? dos.substr(2) : u"\\";
+            const std::u16string name_no_drive = dos.size() > 2 ? dos.substr(2) : f->dev == Device::Pipe ? pipe_name(*f) : u"\\";
             u32 n = static_cast<u32>(name_no_drive.size() * 2);
             written = 4 + n;
             if (len < 4) return st::INFO_LENGTH_MISMATCH;
@@ -1076,7 +1077,7 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     NTSTATUS s;
     auto f = file_of(h, s);
     if (!f) return s;
-    if (!f->directory) return st::INVALID_PARAMETER;
+    if (!f->directory && !f->pipe_dir) return st::INVALID_PARAMETER;
     if (!dir_entry_size(cls, 0)) {
         PN_INFO("[file] directory class %u not supported", cls);
         return st::INVALID_INFO_CLASS;
@@ -1085,10 +1086,14 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     bool first = !f->listed;
     if (!f->listed || restart) {
         f->entries.clear();
-        DIR* d = opendir(f->host_path.c_str());
-        if (!d) return errno_status(errno);
-        while (dirent* e = readdir(d)) f->entries.emplace_back(e->d_name);
-        closedir(d);
+        if (f->pipe_dir) {
+            for (auto& p : pipe_list()) f->entries.push_back(narrow(p.first));
+        } else {
+            DIR* d = opendir(f->host_path.c_str());
+            if (!d) return errno_status(errno);
+            while (dirent* e = readdir(d)) f->entries.emplace_back(e->d_name);
+            closedir(d);
+        }
         std::sort(f->entries.begin(), f->entries.end(), [](const std::string& a, const std::string& b) {
             auto rank = [](const std::string& n) { return n == "." ? 0 : n == ".." ? 1 : 2; };  // programs count on these coming first
             if (rank(a) != rank(b)) return rank(a) < rank(b);
@@ -1119,8 +1124,9 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
             break;
         }
         struct stat sb {};
-        const std::string entry = f->host_path + "/" + name;
-        if (lstat(entry.c_str(), &sb) == 0 && S_ISLNK(sb.st_mode)) {
+        const std::string entry = f->pipe_dir ? std::string() : f->host_path + "/" + name;
+        if (f->pipe_dir) sb.st_mode = S_IFREG | 0600, sb.st_nlink = 1, sb.st_size = 1;
+        else if (lstat(entry.c_str(), &sb) == 0 && S_ISLNK(sb.st_mode)) {
             if (tag_of(sb, entry)) sb.st_size = 0;
             else stat(entry.c_str(), &sb);
         }
@@ -1530,8 +1536,9 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
         if (upcase(f->nt_path).ends_with(u"\\SYSTEM32\\MSMPEG2VDEC.DLL")) return st::DLL_NOT_FOUND;
         s = read_image_info(sec->fd, sec->img);
         if (!nt_success(s)) return st::INVALID_IMAGE_FORMAT;
-        // SEC_IMAGE_NO_EXECUTE: only for its resources, so it may be for any processor.
-        if ((alloc_attrs & 0x11000000) != 0x11000000 && !sec->img.runs()) {
+        // For its resources alone it may be for any processor: SEC_IMAGE_NO_EXECUTE, or one that has no code, as many DLLs with a
+        // program's texts are.
+        if ((alloc_attrs & 0x11000000) != 0x11000000 && !sec->img.runs() && (sec->img.contains_code || sec->img.managed)) {
             PN_INFO("[section] %s is not ARM64 (machine 0x%x)", narrow(f->nt_path).c_str(), sec->img.machine);
             return st::INVALID_IMAGE_FORMAT;
         }

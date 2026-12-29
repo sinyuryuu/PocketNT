@@ -181,7 +181,9 @@
     <string name="report_title">内容を確認して送信</string>
     <string name="report_github">保存して GitHub を開く</string>
     <string name="report_share">共有</string>
-    <string name="report_saved">ログを保存しました</string>
+    <string name="report_what">何が問題か、短く書いてください</string>
+    <string name="report_example">サインイン後に Telegram が閉じる</string>
+    <string name="report_program">特定のプログラムの問題</string>
     <string name="report_attach">スマートフォンに保存されたテキスト ファイルです:\n\n%1$s\n\nGitHub のフォームの最後の欄に添付してください。欄をタップしてから「Paste, drop, or click to add files」をタップします。ファイル名とウェブアドレスは取り除いてあります。送信前にファイルを開いて確認できます。</string>
     <string name="report_open">GitHub を開く</string>
     <string name="report_copied">レポートをコピーしました。フォームの最後の欄に貼り付けてください。</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">ふだん使うツール</string>
     <string name="program_find">名前でファイルを探す</string>
     <string name="kept_developer">子プロセスの制限を無効化</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">PocketNT は気に入りましたか？</string>
+    <string name="star_why">無料のオープンソースです。GitHub のスターが開発の励みになります。</string>
+    <string name="star_give">プロジェクトにスターを付ける</string>
+    <string name="star_given">もう付けました</string>
+    <string name="star_asked">スターを付けましたか？</string>
+    <string name="star_not_yet">まだです</string>
+    <string name="star_thanks">ありがとうございます！とても励みになります。</string>
+    <string name="about">PocketNT について</string>
+    <string name="about_version">バージョン %1$s</string>
+    <string name="about_updates">新しいバージョンを確認</string>
+    <string name="about_site">ウェブサイト</string>
+    <string name="about_source">GitHub のソースコード</string>
+    <string name="about_license">ライセンス: GNU GPL 3.0</string>
 </resources>

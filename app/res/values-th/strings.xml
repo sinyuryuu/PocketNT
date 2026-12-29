@@ -181,7 +181,9 @@
     <string name="report_title">ตรวจดูก่อน แล้วค่อยส่ง</string>
     <string name="report_github">บันทึกและเปิด GitHub</string>
     <string name="report_share">แชร์</string>
-    <string name="report_saved">เก็บไฟล์บันทึกแล้ว</string>
+    <string name="report_what">มีปัญหาอะไร บอกสั้น ๆ</string>
+    <string name="report_example">Telegram ปิดเองหลังลงชื่อเข้าใช้</string>
+    <string name="report_program">เกี่ยวกับโปรแกรมเดียว</string>
     <string name="report_attach">ไฟล์นี้เป็นไฟล์ข้อความในโทรศัพท์ของคุณ:\n\n%1$s\n\nโปรดแนบไฟล์นี้ในช่องสุดท้ายของแบบฟอร์มบน GitHub โดยแตะที่ช่อง แล้วแตะ “Paste, drop, or click to add files” เรานำชื่อไฟล์ของคุณและที่อยู่เว็บออกแล้ว คุณเปิดดูก่อนส่งได้</string>
     <string name="report_open">เปิด GitHub</string>
     <string name="report_copied">คัดลอกรายงานแล้ว วางลงในช่องสุดท้ายของแบบฟอร์ม</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">เครื่องมือประจำวัน</string>
     <string name="program_find">ค้นหาไฟล์ตามชื่อ</string>
     <string name="kept_developer">ปิดการจำกัดการประมวลผลข้อมูลย่อย</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">ชอบ PocketNT ไหม</string>
+    <string name="star_why">ใช้ฟรีและเป็นโอเพนซอร์ส ดาวหนึ่งดวงบน GitHub เป็นกำลังใจให้เราทำต่อไป</string>
+    <string name="star_give">ให้ดาวโปรเจกต์นี้</string>
+    <string name="star_given">ให้ดาวแล้ว</string>
+    <string name="star_asked">ให้ดาวแล้วหรือยัง</string>
+    <string name="star_not_yet">ยัง</string>
+    <string name="star_thanks">ขอบคุณ! สิ่งนี้มีความหมายกับเรามาก</string>
+    <string name="about">เกี่ยวกับ PocketNT</string>
+    <string name="about_version">เวอร์ชัน %1$s</string>
+    <string name="about_updates">ตรวจหาเวอร์ชันใหม่</string>
+    <string name="about_site">เว็บไซต์</string>
+    <string name="about_source">ซอร์สโค้ดบน GitHub</string>
+    <string name="about_license">สัญญาอนุญาต: GNU GPL 3.0</string>
 </resources>

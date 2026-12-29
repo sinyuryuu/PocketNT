@@ -210,7 +210,9 @@
     <string name="report_title">আগে দেখে নিন, তারপর পাঠান</string>
     <string name="report_github">সেভ করে GitHub খুলুন</string>
     <string name="report_share">শেয়ার করুন</string>
-    <string name="report_saved">লগ সেভ করা হয়েছে</string>
+    <string name="report_what">অল্প কথায়, কী সমস্যা হচ্ছে?</string>
+    <string name="report_example">সাইন ইন করার পরে Telegram বন্ধ হয়ে যায়</string>
+    <string name="report_program">এটি একটি প্রোগ্রাম সম্পর্কে</string>
     <string name="report_attach">এটি আপনার ফোনে থাকা একটি টেক্সট ফাইল:\n\n%1$s\n\nঅনুগ্রহ করে এটি GitHub-এর ফর্মের শেষ ঘরে যোগ করুন: ঘরটিতে ট্যাপ করুন, তারপর “Paste, drop, or click to add files”-এ। আপনার ফাইলের নাম ও ওয়েব ঠিকানা সরিয়ে দেওয়া হয়েছে; পাঠানোর আগে ফাইলটি খুলে দেখতে পারেন।</string>
     <string name="report_open">GitHub খুলুন</string>
     <string name="report_copied">রিপোর্ট কপি করা হয়েছে। ফর্মের শেষ ঘরে পেস্ট করুন।</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">নিত্যদিনের টুল</string>
     <string name="program_find">নাম দিয়ে ফাইল খুঁজুন</string>
     <string name="kept_developer">চাইল্ড প্রসেস সংক্রান্ত বিধিনিষেধ বন্ধ করুন</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">PocketNT কি আপনার ভালো লাগে?</string>
+    <string name="star_why">এটি বিনামূল্যের ও ওপেন সোর্স। GitHub-এ একটি স্টার আমাদের এগিয়ে যেতে উৎসাহ দেয়।</string>
+    <string name="star_give">প্রকল্পটিকে একটি স্টার দিন</string>
+    <string name="star_given">আমি স্টার দিয়েছি</string>
+    <string name="star_asked">আপনি কি স্টার দিয়েছেন?</string>
+    <string name="star_not_yet">এখনও না</string>
+    <string name="star_thanks">ধন্যবাদ! এটি আমাদের কাছে অনেক কিছু।</string>
+    <string name="about">PocketNT সম্পর্কে</string>
+    <string name="about_version">সংস্করণ %1$s</string>
+    <string name="about_updates">নতুন সংস্করণ আছে কি না দেখুন</string>
+    <string name="about_site">ওয়েবসাইট</string>
+    <string name="about_source">GitHub-এ সোর্স কোড</string>
+    <string name="about_license">লাইসেন্স: GNU GPL 3.0</string>
 </resources>

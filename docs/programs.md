@@ -26,6 +26,8 @@ takes the version it knows. Nothing installed this way updates itself: install i
 | [SumatraPDF](https://www.sumatrapdfreader.org/) | 3.6.1 | the ARM64 installer or zip |
 | [VLC](https://www.videolan.org/) | 3.0.24 | the ARM64 7z, with 7-Zip. The installer is an x86 program |
 | [Visual Studio Code](https://code.visualstudio.com/) | 1.151.1 | the ARM64 installer or zip. Its terminal, Git and an extension were tried |
+| [Visual Studio 2026](https://visualstudio.microsoft.com/) Community | 18.13 | its installer, from 0.2.10 on, with *Desktop development with C++*, which takes about 11 GB. A new MFC program was built and started without debugging (Ctrl+F5). **The debugger does not work yet**, and we did not sign in |
+| [Discord](https://discord.com/) | 1.0.67 | the ARM64 installer, from 0.2.10 on. We did not sign in, so voice and video are **not tried** |
 | [Zed](https://zed.dev/) | 1.33.0 | the ARM64 installer. It draws with the GPU |
 | [Anki](https://apps.ankiweb.net/) | 26.11 | the ARM64 MSI |
 | [Prism Launcher](https://prismlauncher.org/) | 12.0.0 | the ARM64 installer. Its window opens. Minecraft needs an account and is **not tried** |
@@ -94,6 +96,7 @@ version where there is one: it starts faster and needs less memory.
 | [Daggerfall Unity](https://www.dfworkshop.net/) | the x64 zip | reaches its menu, drawn by the GPU |
 | [MoreLogin](https://www.morelogin.com/) 2.77.0 | its installer, with 7-Zip | its window opens. We did not log in, so what comes after is **not tried** |
 | [Steam](https://store.steampowered.com/about/) | its installer | installs, updates itself and shows its sign-in. We did not sign in, so games are **not tried** |
+| [Discord](https://discord.com/) 1.0.9275 | its installer | installs and shows its sign-in, since 0.2.10. We did not sign in. The ARM64 one is the better choice |
 | [LINE](https://line.me/) 26.7 | its installer | installs, and shows its sign-in with the QR code, since 0.2.7. We did not sign in, so what comes after is **not tried** |
 | [Visual C++ libraries](https://learn.microsoft.com/cpp/windows/latest-supported-vc-redist) | Microsoft's `vc_redist.x64.exe` | installs |
 | [WinRust](https://github.com/HuhDept/WinRust) 0.9.0 | its installer | a desktop of its own: taskbar, Start and file manager work. Its file search **does not get installed**: it needs the Task Scheduler |
@@ -170,6 +173,7 @@ these libraries has it in `C:\Windows\System32`.
 | --- | --- |
 | [Smooth](https://github.com/fursonek/smooth) 0.6.0 | starts, but draws wrongly: it is made with parts of Windows.UI.Composition that come [later](roadmap.md) |
 | Games and emulators that need OpenGL 3 or later, such as mGBA and Teeworlds | Windows itself brings OpenGL 1.1, the rest comes with a GPU's Windows driver |
+| [PuwBar](https://github.com/erikpuw/puwbar) 1.0.35 | installs, but has nothing to change: it works inside Windows' own taskbar, and PocketNT has [one of its own](use.md#start-and-the-taskbar) |
 | Settings, the Store and other packaged apps | need Windows' package platform and XAML, which come [later](roadmap.md#later) |
 | Remote Desktop Connection | it asks for the password in a window made with XAML |
 | Programs with a driver, such as virtual machines and some VPNs | drivers run in Windows' kernel, and there is none |

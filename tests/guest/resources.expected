@@ -4,5 +4,6 @@ notepad.exe, 0x22: 3 opened, 3 closed
 cmd.exe, 0x2: 3 opened, 3 closed
 cmd.exe, 0x20: 3 opened, 3 closed
 cmd.exe, 0x22: 3 opened, 3 closed
+for another processor: 2 as expected, 2 with code refused
 exit code 0
 [exit 0]

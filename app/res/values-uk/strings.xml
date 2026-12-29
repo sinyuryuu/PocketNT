@@ -210,7 +210,9 @@
     <string name="report_title">Перевірте й надішліть</string>
     <string name="report_github">Зберегти й відкрити GitHub</string>
     <string name="report_share">Поділитися</string>
-    <string name="report_saved">Журнал збережено</string>
+    <string name="report_what">Що не так, кількома словами?</string>
+    <string name="report_example">Telegram закривається після входу</string>
+    <string name="report_program">Це стосується однієї програми</string>
     <string name="report_attach">Це текстовий файл на вашому телефоні:\n\n%1$s\n\nДодайте його до останнього поля форми на GitHub: торкніться поля, а потім «Paste, drop, or click to add files». Імена ваших файлів і вебадреси вилучено; перед надсиланням файл можна відкрити й переглянути.</string>
     <string name="report_open">Відкрити GitHub</string>
     <string name="report_copied">Звіт скопійовано. Вставте його в останнє поле форми.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">На щодень</string>
     <string name="program_find">Пошук файлів за назвою</string>
     <string name="kept_developer">Вимкнути обмеження для дочірніх процесів</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">Подобається PocketNT?</string>
+    <string name="star_why">Він безкоштовний, з відкритим кодом. Зірка на GitHub надихає нас продовжувати.</string>
+    <string name="star_give">Поставити проєкту зірку</string>
+    <string name="star_given">Зірку вже поставлено</string>
+    <string name="star_asked">Ви поставили зірку?</string>
+    <string name="star_not_yet">Ще ні</string>
+    <string name="star_thanks">Дякуємо! Для нас це багато значить.</string>
+    <string name="about">Про PocketNT</string>
+    <string name="about_version">Версія %1$s</string>
+    <string name="about_updates">Перевірити нову версію</string>
+    <string name="about_site">Вебсайт</string>
+    <string name="about_source">Вихідний код на GitHub</string>
+    <string name="about_license">Ліцензія: GNU GPL 3.0</string>
 </resources>

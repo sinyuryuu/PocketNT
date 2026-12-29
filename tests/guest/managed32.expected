@@ -1,0 +1,9 @@
+bits 32
+protocols 0: a greeting went out: True
+protocols 3072: a greeting went out: True
+protocols 12288: a greeting went out: True
+bits 64
+protocols 0: a greeting went out: True
+protocols 3072: a greeting went out: True
+protocols 12288: a greeting went out: True
+[exit 0]

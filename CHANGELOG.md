@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.10
+
+- **About PocketNT**, at the end of the menu's *More* and in *Help and feedback*: which version this is, the website, the source code and the license.
+- **A new version stays in the menu** until you have it, also after *Later* or *Skip this version*, where it was not seen any more. *More* → *Check for a new version* looks at once.
+- **A wish for a star on GitHub**, in the menu once the desktop has started three times. Closed, it is one line at the end of *More*, and it is gone for good once you have given one.
+- **Better reports.** *Report a problem* asks in a few words what goes wrong, for the title on GitHub, and fills in the language of Windows too, beside the version and the phone.
+- **Phones with a Linux older than 4.7**, as the Moto G5S Plus ([#287](https://github.com/everettjf/PocketNT/issues/287)): Windows stopped with "sigaltstack: Invalid argument" now that 0.2.9 brought it past "Illegal instruction". Here, the
+  tests of windows pass with that part of Linux taken away. We have no such phone, so please tell us how far it gets.
+- **Older programs written with Delphi**, and others that build their own controls from Windows' with text that is not Unicode, showed garbled text or crashed. **Dev-C++** opens now ([#396](https://github.com/everettjf/PocketNT/issues/396)).
+- **Programs that use DDE** crashed at their start, also Dev-C++.
+- **32-bit programs with the .NET Framework reach the Internet.** Every HTTPS connection of theirs failed, so installers and programs that load something could not go on.
+- **Keys and signatures of CNG**, Windows' newer way to keep keys, work: programs that make or open one got the error 0x800706d9.
+- **Visual Studio 2026 installs and works**, with the C++ tools and MFC: a new MFC program was made, built and started in it. Starting is *without* debugging (Ctrl+F5) so far: the debugger does not work yet. For this, programs can have a registry
+  file of their own, load libraries of another processor that hold only texts and pictures, and list the named pipes there are.
+- **Programs with the .NET Framework that "prefer 32-bit"** start. Visual Studio sets this for new programs, so it is common, and all of them ended at once, without a word.
+- **Discord** installs and runs, for ARM64 and x64, up to its sign-in ([#342](https://github.com/everettjf/PocketNT/issues/342)). The same helps other programs with this kind of installer, Squirrel, and Electron programs whose crash reporter never ended.
+- **Installers that hung** halfway: a long message through a pipe could arrive in part. The Windows SDK's was one of them, and others made with WiX may be.
+- **Missing letters** in programs that draw their text with Direct2D: with much text in several sizes, part of the letters stayed away on phones with a PowerVR GPU, such as the Pixel 10, and maybe on others.
+- **Programs that bring their COM parts along** without registering them find them now, by their manifests.
+- **Programs with a title bar of their own**, once maximized, no longer reach under the taskbar, and MFC's own look draws its buttons.
+- **Windows without a frame that are partly transparent**, as docks and tips have them, were white blocks where nothing is drawn. One sees through them now.
+- **Two fingers do not zoom** in the trackpad mode either when that is turned off under *Display* ([#396](https://github.com/everettjf/PocketNT/issues/396)).
+
 ## 0.2.9
 
 Many fixes, for what was reported since 0.2.5.

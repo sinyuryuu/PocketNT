@@ -210,7 +210,9 @@
     <string name="report_title">Kontrol edin, sonra gönderin</string>
     <string name="report_github">Kaydet ve GitHub\'ı aç</string>
     <string name="report_share">Paylaş</string>
-    <string name="report_saved">Günlük kaydedildi</string>
+    <string name="report_what">Sorun nedir, birkaç kelimeyle?</string>
+    <string name="report_example">Telegram oturum açtıktan sonra kapanıyor</string>
+    <string name="report_program">Tek bir programla ilgili</string>
     <string name="report_attach">Telefonunuzdaki bir metin dosyasıdır:\n\n%1$s\n\nLütfen bunu GitHub\'daki formun son alanına ekleyin: alana dokunun ve \"Paste, drop, or click to add files\" seçeneğini kullanın. Dosya adlarınız ve web adresleriniz çıkarılır; göndermeden önce açıp inceleyebilirsiniz.</string>
     <string name="report_open">GitHub\'ı aç</string>
     <string name="report_copied">Rapor kopyalandı. Formun son alanına yapıştırın.</string>
@@ -306,4 +308,19 @@
     <string name="programs_everyday">Günlük araçlar</string>
     <string name="program_find">Dosyaları adıyla bulun</string>
     <string name="kept_developer">Alt işlem kısıtlamalarını devre dışı bırak</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">PocketNT’yi beğendiniz mi?</string>
+    <string name="star_why">Ücretsiz ve açık kaynaklı. GitHub’da bir yıldız, devam etmemiz için bizi yüreklendirir.</string>
+    <string name="star_give">Projeye yıldız verin</string>
+    <string name="star_given">Zaten verdim</string>
+    <string name="star_asked">Yıldız verdiniz mi?</string>
+    <string name="star_not_yet">Henüz değil</string>
+    <string name="star_thanks">Teşekkürler! Bizim için çok değerli.</string>
+    <string name="about">PocketNT hakkında</string>
+    <string name="about_version">Sürüm %1$s</string>
+    <string name="about_updates">Yeni sürüm olup olmadığına bak</string>
+    <string name="about_site">Web sitesi</string>
+    <string name="about_source">GitHub’daki kaynak kodu</string>
+    <string name="about_license">Lisans: GNU GPL 3.0</string>
 </resources>

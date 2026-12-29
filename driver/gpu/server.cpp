@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cerrno>
 #include <condition_variable>
 #include <cstdarg>
@@ -97,6 +98,7 @@ VkQueue g_queue;
 VkPhysicalDeviceMemoryProperties g_memory;
 bool g_custom_border = false, g_stream_queries = false;
 VkPhysicalDeviceProperties g_props;
+u32 g_view_bits;  // a view of a typed buffer holds 2 to the power of this texels
 PFN_vkGetMemoryFdKHR p_fd;
 PFN_vkCmdBindTransformFeedbackBuffersEXT p_bind_xfb;
 PFN_vkCmdBeginTransformFeedbackEXT p_begin_xfb;
@@ -198,6 +200,9 @@ void init_device() {
         log("[gpu] %s, Vulkan %u.%u.%u, driver %x", g_props.deviceName, VK_API_VERSION_MAJOR(v), VK_API_VERSION_MINOR(v),
             VK_API_VERSION_PATCH(v), g_props.driverVersion);
     }
+    if (lacks("texels")) g_props.limits.maxTexelBufferElements = 65536;
+    g_view_bits = std::min<u32>(27, u32(std::bit_width(g_props.limits.maxTexelBufferElements)) - 1);
+    dxbc::texels_in_view(g_view_bits);
     if (lacks("align")) g_props.limits.minTexelBufferOffsetAlignment = std::max<VkDeviceSize>(g_props.limits.minTexelBufferOffsetAlignment, 64);
     if (g_props.apiVersion < VK_API_VERSION_1_1) die("Vulkan is older than 1.1", int(g_props.apiVersion));
     const bool new_api = g_props.apiVersion >= VK_API_VERSION_1_3;
@@ -722,9 +727,9 @@ struct Buffer {
 };
 struct View {
     ViewCmd is{};
-    u32 prefix = 0;
+    dxbc::Texels in;
     VkImageView view = {};
-    VkBufferView texels = {};
+    std::vector<VkBufferView> texels;
     Place texels_at;
     VkFormat format = VK_FORMAT_UNDEFINED;
     u32 width = 0, height = 0, samples = 1, type = 0;
@@ -1037,7 +1042,7 @@ Variant* variant(Shader& s, dxbc::Key& key) {
     if (s.failed) return nullptr;
     // What is bound where the shader reads no typed buffer does not make another variant.
     auto only_read = [&](const Variant& v) {
-        std::erase_if(key.prefix, [&](auto& p) {
+        std::erase_if(key.texels, [&](auto& p) {
             return std::none_of(v.info.slots.begin(), v.info.slots.end(), [&](auto& x) { return x.kind == dxbc::Kind::TypedBuffer && x.slot == p.first; });
         });
     };
@@ -1058,13 +1063,13 @@ Variant* variant(Shader& s, dxbc::Key& key) {
         return nullptr;
     }
     only_read(*v);
-    v->key.prefix = key.prefix;
+    v->key.texels = key.texels;
     VkShaderModuleCreateInfo mi{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0, spirv.size() * 4, spirv.data()};
     VK(vkCreateShaderModule(g_dev, &mi, nullptr, &v->module));
     std::sort(v->info.slots.begin(), v->info.slots.end(), [](auto& a, auto& b) { return a.binding < b.binding; });
     std::vector<VkDescriptorSetLayoutBinding> b;
     for (auto& x : v->info.slots) {
-        b.push_back({x.binding, descriptor_type(x.kind), 1, VkShaderStageFlags(kStageBits[int(s.stage)]), nullptr});
+        b.push_back({x.binding, descriptor_type(x.kind), x.count, VkShaderStageFlags(kStageBits[int(s.stage)]), nullptr});
         if (x.kind == dxbc::Kind::Constants) v->constants.push_back(x);
     }
     VkDescriptorSetLayoutCreateInfo li{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, nullptr, 0, u32(b.size()), b.data()};
@@ -1437,7 +1442,7 @@ Pipeline& compute_pipeline(Variant* v) {
 // ---- a Direct3D device's state ----
 
 struct Stage {
-    std::map<u32, u32> prefix;
+    std::map<u32, dxbc::Texels> texels;
     u32 shader = 0;
     u32 constants[16] = {}, textures[128] = {}, samplers[16] = {};
     u32 constants_at[16] = {};         // where in its buffer each begins
@@ -1692,7 +1697,8 @@ void create_view(const ViewCmd& c) {
     // rounds a 32-byte offset down to 0 when minTexelBufferOffsetAlignment is 64.
     if (c.dimension == dxbc::Buffer && c.kind == ViewKind::Texture && f.bytes && !(c.flags & 1)) {
         u32 align = u32(g_props.limits.minTexelBufferOffsetAlignment);
-        v->prefix = c.first % (align / std::gcd(align, u32(f.bytes)));
+        v->in.prefix = c.first % (align / std::gcd(align, u32(f.bytes)));
+        v->in.parts = std::clamp<u32>(u32((u64(c.count) + v->in.prefix + (1u << g_view_bits) - 1) >> g_view_bits), 1, dxbc::kMostParts);
     }
     if (c.dimension != dxbc::Buffer) {
         auto im = g_images[c.resource];
@@ -1706,17 +1712,24 @@ void create_view(const ViewCmd& c) {
     g_views[c.id] = v;
 }
 
-VkBufferView texel_view(View& v) {
+const std::vector<VkBufferView>& texel_views(View& v) {
+    static const std::vector<VkBufferView> none;
     Buffer* b = use_buffer(v.is.resource, v.is.kind == ViewKind::Uav);
-    if (!b || !v.format) return {};
-    if (v.texels && v.texels_at.arena == b->at.arena && v.texels_at.offset == b->at.offset) return v.texels;
-    if (v.texels) later([x = v.texels] { vkDestroyBufferView(g_dev, x, nullptr); });
-    u32 bytes = format_of(v.is.format).bytes;
-    VkBufferViewCreateInfo i{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, nullptr, 0, g_arenas[b->at.arena].buffer, v.format,
-                              b->at.offset + u64(v.is.first - v.prefix) * bytes, (u64(std::max(1u, v.is.count)) + v.prefix) * bytes};
-    if (VkResult r = vkCreateBufferView(g_dev, &i, nullptr, &v.texels)) {
-        log("[gpu] a buffer view of format %u cannot be made (%d)", v.is.format, r);
-        v.texels = {};
+    if (!b || !v.format) return none;
+    if (!v.texels.empty() && v.texels_at.arena == b->at.arena && v.texels_at.offset == b->at.offset) return v.texels;
+    for (VkBufferView x : v.texels)
+        if (x) later([x] { vkDestroyBufferView(g_dev, x, nullptr); });
+    v.texels.assign(v.in.parts, VkBufferView{});
+    const u64 bytes = format_of(v.is.format).bytes, most = 1ull << g_view_bits;
+    u64 at = b->at.offset + u64(v.is.first - v.in.prefix) * bytes, left = u64(std::max(1u, v.is.count)) + v.in.prefix;
+    for (VkBufferView& x : v.texels) {
+        const u64 n = std::min(left, most);
+        VkBufferViewCreateInfo i{VK_STRUCTURE_TYPE_BUFFER_VIEW_CREATE_INFO, nullptr, 0, g_arenas[b->at.arena].buffer, v.format, at, n * bytes};
+        if (VkResult r = vkCreateBufferView(g_dev, &i, nullptr, &x)) {
+            log("[gpu] a buffer view of format %u cannot be made (%d)", v.is.format, r);
+            x = {};
+        }
+        at += n * bytes, left -= n;
     }
     v.texels_at = b->at;
     return v.texels;
@@ -1842,9 +1855,14 @@ void bind_stage(Stage& s, Variant* v, VkPipelineLayout layout, u32 set, VkPipeli
                     break;
                 case dxbc::Kind::TypedBuffer:
                 case dxbc::Kind::ImageBuffer:
-                    tv.push_back(view && view->is.dimension == dxbc::Buffer ? texel_view(*view) : VkBufferView{});
-                    if (!tv.back()) tv.back() = g_nothing[x.kind == dxbc::Kind::ImageBuffer].texels;
-                    d.pTexelBufferView = &tv.back();
+                    for (u32 i = 0; i < x.count; ++i) {
+                        const std::vector<VkBufferView>* views = view && view->is.dimension == dxbc::Buffer ? &texel_views(*view) : nullptr;
+                        tv.push_back(views && i < views->size() ? (*views)[i] : VkBufferView{});
+                        if (!tv.back()) tv.back() = g_nothing[x.kind == dxbc::Kind::ImageBuffer].texels;
+                        d.pTexelBufferView = &tv.back();
+                        d.dstArrayElement = i;
+                        if (i + 1 < x.count) w.push_back(d);
+                    }
                     break;
                 case dxbc::Kind::RawBuffer:
                 case dxbc::Kind::RwBuffer: {
@@ -2011,7 +2029,7 @@ bool prepare_pipeline() {
         g_vs[i] = nullptr;
         if (!sh[i]) continue;
         if (i == 3 && g_vs[1]) key[3].pass = g_vs[1]->info.outputs;
-        key[i].prefix = x.stage[i].prefix;
+        key[i].texels = x.stage[i].texels;
         k.stage[i] = g_vs[i] = variant(*sh[i], key[i]);
         if (!k.stage[i]) return false;
     }
@@ -2253,7 +2271,7 @@ bool before_dispatch() {
     Shader* sh = g_shaders.get(s.shader);
     if (!sh) return false;
     dxbc::Key key;
-    key.prefix = s.prefix;
+    key.texels = s.texels;
     Variant* v = variant(*sh, key);
     if (!v) return false;
     auto& p = compute_pipeline(v);
@@ -2629,7 +2647,7 @@ void run(const Command* c) {
             g_views[id] = nullptr;
             later([v] {
                 if (v->view) vkDestroyImageView(g_dev, v->view, nullptr);
-                if (v->texels) vkDestroyBufferView(g_dev, v->texels, nullptr);
+                for (VkBufferView x : v->texels) vkDestroyBufferView(g_dev, x, nullptr);
                 for (auto& [d, o] : v->other) vkDestroyImageView(g_dev, o, nullptr);
             });
         }
@@ -2796,12 +2814,12 @@ void run(const Command* c) {
         memcpy(s.textures + k.start, &k + 1, k.count * 4);
         for (u32 i = k.start; i < k.start + k.count; ++i) {
             View* v = g_views.get(s.textures[i]);
-            u32 prefix = v ? v->prefix : 0;
-            if (prefix) {
-                auto& old = s.prefix[i];
-                if (old != prefix) g_rec.pipeline_dirty = true;
-                old = prefix;
-            } else if (s.prefix.erase(i)) g_rec.pipeline_dirty = true;
+            const dxbc::Texels in = v ? v->in : dxbc::Texels{};
+            if (in != dxbc::Texels{}) {
+                auto& old = s.texels[i];
+                if (old != in) g_rec.pipeline_dirty = true;
+                old = in;
+            } else if (s.texels.erase(i)) g_rec.pipeline_dirty = true;
         }
         s.dirty = true;
         break;

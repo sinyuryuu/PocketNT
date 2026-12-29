@@ -181,7 +181,9 @@
     <string name="report_title">확인한 후 보내기</string>
     <string name="report_github">저장하고 GitHub 열기</string>
     <string name="report_share">공유</string>
-    <string name="report_saved">로그를 저장했습니다</string>
+    <string name="report_what">무엇이 문제인지 짧게 적어 주세요</string>
+    <string name="report_example">로그인 후 Telegram이 닫힘</string>
+    <string name="report_program">특정 프로그램 하나의 문제</string>
     <string name="report_attach">휴대전화에 저장된 텍스트 파일입니다:\n\n%1$s\n\nGitHub 양식의 마지막 칸에 첨부해 주세요. 칸을 탭한 다음 “Paste, drop, or click to add files”를 탭하면 됩니다. 파일 이름과 웹 주소는 제거되어 있으며, 보내기 전에 파일을 열어 확인할 수 있습니다.</string>
     <string name="report_open">GitHub 열기</string>
     <string name="report_copied">보고서를 복사했습니다. 양식의 마지막 칸에 붙여넣으세요.</string>
@@ -274,4 +276,19 @@
     <string name="programs_everyday">일상 도구</string>
     <string name="program_find">이름으로 파일 찾기</string>
     <string name="kept_developer">하위 프로세스 제한 사용 중지</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">PocketNT가 마음에 드시나요?</string>
+    <string name="star_why">무료 오픈 소스입니다. GitHub의 스타 하나가 저희에게 큰 힘이 됩니다.</string>
+    <string name="star_give">프로젝트에 스타 주기</string>
+    <string name="star_given">이미 줬어요</string>
+    <string name="star_asked">스타를 주셨나요?</string>
+    <string name="star_not_yet">아직이요</string>
+    <string name="star_thanks">감사합니다! 저희에게 큰 의미가 있습니다.</string>
+    <string name="about">PocketNT 정보</string>
+    <string name="about_version">버전 %1$s</string>
+    <string name="about_updates">새 버전 확인</string>
+    <string name="about_site">웹사이트</string>
+    <string name="about_source">GitHub의 소스 코드</string>
+    <string name="about_license">라이선스: GNU GPL 3.0</string>
 </resources>

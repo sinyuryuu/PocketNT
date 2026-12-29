@@ -100,6 +100,8 @@ public final class MainActivity extends PanelActivity {
 
     private void seen() {
         seen = true;
+        Star.countStart(this);
+        matchStar();
         session.kernel.hasDesktop();
         main.postDelayed(this::onSeen, 200);  // it draws itself first
     }
@@ -161,6 +163,7 @@ public final class MainActivity extends PanelActivity {
     protected void onResume() {
         super.onResume();
         if (seen) Updates.look(this);
+        Star.back(this, this::matchStar);
         if (!askedForStorage) return;
         askedForStorage = false;
         if (Older.mayUseFiles(this) && panel != null && session.running() && !session.kernel.hasDriveD())
@@ -243,6 +246,128 @@ public final class MainActivity extends PanelActivity {
         barButton(R.string.bar_clean, R.drawable.ic_menu_clean, () -> Cleanup.show(this));
         barButton(R.string.bar_log, R.drawable.ic_menu_log, this::showLog);
         barButton(R.string.bar_again, R.drawable.ic_menu_again, () -> showSetup(false, true));
+        updateLine = barButton(R.string.about_updates, R.drawable.ic_menu_update, () -> Updates.lookNow(this));
+        barButton(R.string.about, R.drawable.ic_menu_about, () -> About.show(this))
+                .setText(twoLines(getString(R.string.about), About.version(this)));
+        starLine = barButton(R.string.star_give, R.drawable.ic_menu_star, () -> Star.give(this));
+        matchStar();
+        matchUpdate();
+    }
+
+    @Override
+    protected void showBar(boolean on) {
+        if (on) matchUpdate();
+        super.showBar(on);
+    }
+
+    private TextView updateCard, updateLine;
+
+    /** A newer version that is known of stays in the menu until it is installed, whatever was said to the question. */
+    private void matchUpdate() {
+        String latest = Updates.known(this), news = latest == null ? null : getString(R.string.update_title, latest);
+        if (updateLine != null) {
+            String text = getString(R.string.about_updates);
+            updateLine.setText(news == null ? text : twoLines(text, news));
+        }
+        if (updateCard == null) return;
+        updateCard.setText(news);
+        updateCard.setVisibility(news == null ? View.GONE : View.VISIBLE);
+        matchStar();  // one wish at a time
+    }
+
+    private View starCard, starLine;  // at most one of them is seen
+
+    private void matchStar() {
+        if (starCard != null) starCard.setVisibility(Star.asCard(this) && Updates.known(this) == null ? View.VISIBLE : View.GONE);
+        if (starLine != null) starLine.setVisibility(Star.asLine(this) ? View.VISIBLE : View.GONE);
+    }
+
+    /** A newer version, and the wish for a star. */
+    @Override
+    protected View card() {
+        updateCard = line(R.string.about_updates, R.drawable.ic_menu_update, () -> {
+            showBar(false);
+            Updates.lookNow(this);
+        });
+        updateCard.setTextColor(getColor(R.color.on_accent));
+        updateCard.setTypeface(updateCard.getTypeface(), android.graphics.Typeface.BOLD);
+        updateCard.getCompoundDrawablesRelative()[0].setTint(getColor(R.color.on_accent));
+        GradientDrawable blue = new GradientDrawable();
+        blue.setColor(getColor(R.color.accent));
+        blue.setCornerRadius(dp(12));
+        updateCard.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(getColor(R.color.bar_rule)), blue, null));
+        ((LinearLayout.LayoutParams) updateCard.getLayoutParams()).setMargins(dp(4), dp(6), dp(4), dp(2));
+        LinearLayout both = new LinearLayout(this);
+        both.setOrientation(LinearLayout.VERTICAL);
+        both.addView(updateCard);
+        both.addView(starCard());
+        matchUpdate();
+        return both;
+    }
+
+    /** Asks for a star. It can be closed, and then is a line at the end of the other page. */
+    private View starCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable back = new GradientDrawable();
+        back.setColor(getColor(R.color.star_card));
+        back.setCornerRadius(dp(12));
+        card.setBackground(back);
+        card.setPadding(dp(14), dp(2), dp(4), dp(4));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(dp(4), dp(2), dp(4), dp(4));
+        card.setLayoutParams(lp);
+
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text(getString(R.string.star_title), 15, getColor(R.color.ink));
+        title.setTypeface(title.getTypeface(), android.graphics.Typeface.BOLD);
+        android.graphics.drawable.Drawable star = getDrawable(R.drawable.ic_star);
+        star.setBounds(0, 0, dp(22), dp(22));
+        title.setCompoundDrawablesRelative(star, null, null, null);
+        title.setCompoundDrawablePadding(dp(8));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        head.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = pressed(text("\u2715", 15, getColor(R.color.faint)), () -> {
+            Star.closeCard(this);
+            matchStar();
+        });
+        close.setGravity(Gravity.CENTER);
+        close.setContentDescription(getString(R.string.close));
+        head.addView(close, new LinearLayout.LayoutParams(dp(44), dp(38)));
+        card.addView(head);
+
+        TextView why = text(getString(R.string.star_why), 13, getColor(R.color.faint));
+        why.setPadding(0, 0, dp(10), dp(6));
+        card.addView(why);
+
+        TextView give = pressed(text(getString(R.string.star_give), 14, getColor(R.color.star_ink)), () -> {
+            showBar(false);
+            Star.give(this);
+            matchStar();
+        });
+        GradientDrawable gold = new GradientDrawable();
+        gold.setColor(getColor(R.color.star));
+        gold.setCornerRadius(dp(20));
+        give.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(getColor(R.color.bar_rule)), gold, null));
+        give.setTypeface(give.getTypeface(), android.graphics.Typeface.BOLD);
+        TextView given = pressed(text(getString(R.string.star_given), 14, getColor(R.color.ink)), () -> {
+            Star.thank(this);
+            matchStar();
+        });
+        for (TextView t : new TextView[] {give, given}) {
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(40));
+            t.setPadding(dp(12), dp(4), dp(12), dp(4));
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+            p.setMarginEnd(dp(10));
+            card.addView(t, p);
+        }
+        starCard = card;
+        matchStar();
+        return card;
     }
 
     /** Whether Start has an icon among Android's apps. */

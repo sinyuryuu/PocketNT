@@ -194,7 +194,9 @@
     <string name="report_title">请先查看，再发送</string>
     <string name="report_github">保存并打开 GitHub</string>
     <string name="report_share">分享</string>
-    <string name="report_saved">日志已保存</string>
+    <string name="report_what">用几个字说说哪里不对</string>
+    <string name="report_example">Telegram 登录后自动关闭</string>
+    <string name="report_program">只和某一个程序有关</string>
     <string name="report_attach">它是手机上的一个文本文件：\n\n%1$s\n\n请把它附到 GitHub 表单的最后一栏：点一下输入框，再点下方的“Paste, drop, or click to add files”。文件名和网址已经去掉；发送前您可以先打开看看。</string>
     <string name="report_open">打开 GitHub</string>
     <string name="report_copied">报告已复制，请粘贴到表单的最后一栏。</string>
@@ -292,4 +294,19 @@
     <string name="clean_done">已清理 %1$s</string>
     <string name="display_zoom">双指缩放</string>
     <string name="kept_developer">停止限制子进程</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">喜欢 PocketNT 吗？</string>
+    <string name="star_why">它免费、开源。在 GitHub 上点个 Star，就是对开发者最好的鼓励。</string>
+    <string name="star_give">给项目点个 Star</string>
+    <string name="star_given">我已经点过了</string>
+    <string name="star_asked">点过 Star 了吗？</string>
+    <string name="star_not_yet">还没有</string>
+    <string name="star_thanks">谢谢！这对我们很重要。</string>
+    <string name="about">关于 PocketNT</string>
+    <string name="about_version">版本 %1$s</string>
+    <string name="about_updates">检查新版本</string>
+    <string name="about_site">官方网站</string>
+    <string name="about_source">GitHub 上的源代码</string>
+    <string name="about_license">许可证：GNU GPL 3.0</string>
 </resources>

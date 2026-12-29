@@ -222,6 +222,10 @@ void show_glass(Window* w, const Rect& r0) {
 // children have drawn nothing: the desktop's icons are such a layer.
 bool see_through(Window* w) { return (w->exstyle() & 0x200000) && !w->overlays; }
 
+// The same where a tree of visuals is all there is to see: docks, tips and the like have round corners and glass. One with a
+// caption would have a backdrop by DWM (Mica) under its visuals, and has its surface instead.
+bool visuals_alone(Window* w) { return (w->exstyle() & 0x200000) && w->overlays && (w->style() & WS_CAPTION) != WS_CAPTION; }
+
 void blend_window(Window* w, const Rect& r0) {
     const Rect wr = w->rect();
     Rect r = intersect(r0, Rect{wr.left, wr.top, wr.left + w->surf_w, wr.top + w->surf_h});
@@ -418,7 +422,7 @@ void compose(const Rect& dirty) {
             Rects mine = intersect_with(left, w->rect());
             if (mine.empty()) continue;
             if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
-            if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w)) {
+            if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
                 later.push_back({w, mine, {}});
                 continue;
             }
@@ -441,7 +445,7 @@ void compose(const Rect& dirty) {
                 compose_frame(later[i].w, later[i].frame, r);
                 continue;
             }
-            blend_window(later[i].w, r);
+            if (!visuals_alone(later[i].w)) blend_window(later[i].w, r);
             if (later[i].w->overlays) lay_over(later[i].w, r);
         }
     if (ready()) draw_caret(frame_pixels(), g_to.w, g_to.h, dirty);

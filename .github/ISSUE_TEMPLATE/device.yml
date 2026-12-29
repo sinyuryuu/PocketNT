@@ -1,8 +1,12 @@
 name: How it runs on my phone
 description: It works, it half works, or it does not start. All three help.
-title: "[Device] "
 labels: [device]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Title:** say in a few words what goes wrong, for example "The desktop stays black after setup". The phone does not have to be in it.
+        The easiest way to report is from the app: *Help and feedback* → *Report a problem* fills in the version, the phone and the chip.
   - type: input
     id: phone
     attributes:
@@ -18,7 +22,8 @@ body:
     id: version
     attributes:
       label: PocketNT version and language of Windows
-      placeholder: 0.2.0, English
+      description: The version is in the app under *About*, and in the name of the log file.
+      placeholder: 0.2.9, English
     validations: { required: true }
   - type: dropdown
     id: far

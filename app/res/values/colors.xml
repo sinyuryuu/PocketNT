@@ -26,4 +26,7 @@
     <color name="dock_key">#FFFFFF</color>
     <color name="dock_wheel">#EEEEEE</color>
     <color name="dock_ridge">#99000000</color>
+    <color name="star_card">#FFF4CC</color>
+    <color name="star">#FFC73A</color>
+    <color name="star_ink">#3A2A00</color>
 </resources>

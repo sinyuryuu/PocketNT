@@ -188,7 +188,9 @@
     <string name="help_updates">البحث عن إصدار جديد (هذا %1$s)</string>
     <string name="report_title">راجعه ثم أرسله</string>
     <string name="report_github">حفظ وفتح GitHub</string>
-    <string name="report_saved">حُفظ السجل</string>
+    <string name="report_what">ما المشكلة، في بضع كلمات؟</string>
+    <string name="report_example">يُغلق Telegram بعد تسجيل الدخول</string>
+    <string name="report_program">المشكلة في برنامج واحد</string>
     <string name="report_attach">هو ملف نصي على جوالك:\n\n%1$s\n\nأرفقه في الحقل الأخير من النموذج على GitHub: المس الحقل، ثم \"Paste, drop, or click to add files\". أُزيلت منه أسماء ملفاتك وعناوين الويب، ويمكنك فتحه قبل إرساله.</string>
     <string name="report_open">فتح GitHub</string>
     <string name="report_share">مشاركة</string>
@@ -300,4 +302,19 @@
     <string name="clean_done">تم إخلاء %1$s</string>
     <string name="display_zoom">التكبير بإصبعين</string>
     <string name="kept_developer">إيقاف القيود المفروضة على العمليات الثانوية</string>
+
+    <!-- About, and the wish for a star on GitHub -->
+    <string name="star_title">هل يعجبك PocketNT؟</string>
+    <string name="star_why">إنه مجاني ومفتوح المصدر. نجمة على GitHub تشجعنا على الاستمرار.</string>
+    <string name="star_give">امنح المشروع نجمة</string>
+    <string name="star_given">لقد منحته نجمة</string>
+    <string name="star_asked">هل منحته نجمة؟</string>
+    <string name="star_not_yet">ليس بعد</string>
+    <string name="star_thanks">شكراً لك! هذا يعني لنا الكثير.</string>
+    <string name="about">حول PocketNT</string>
+    <string name="about_version">الإصدار %1$s</string>
+    <string name="about_updates">البحث عن إصدار جديد</string>
+    <string name="about_site">الموقع الإلكتروني</string>
+    <string name="about_source">الشيفرة المصدرية على GitHub</string>
+    <string name="about_license">الترخيص: GNU GPL 3.0</string>
 </resources>
