@@ -2,6 +2,7 @@
 #include <poll.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <fcntl.h>
@@ -169,6 +170,10 @@ static NTSTATUS start_child(const BootSpec& spec, std::vector<int> fds, const st
     proc->params = ready.params;
     proc->main_tid = ready.tid;
     proc->image_path = image_nt;
+    if (struct stat sb; fstat(sec.fd, &sb) == 0) {
+        proc->image_dev = static_cast<u64>(sb.st_dev);
+        proc->image_ino = static_cast<u64>(sb.st_ino);
+    }
     proc->command_line = spec.cmdline;
     proc->ctl = ctl;
     proc->image = image_information(sec.img);
