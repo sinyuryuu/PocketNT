@@ -1,5 +1,6 @@
 // Clients of a service that end in the middle of their calls, by themselves or ended by another process. The service has to
 // stay: RPCSS, which most programs need, learns of each one's end while its threads still work on that one's calls.
+// And programs that end while others copy handles to them, as browsers do with those that show their pages.
 //   clients [how many]
 #include <windows.h>
 #include <objbase.h>
@@ -44,6 +45,39 @@ static DWORD WINAPI call(void*) {
         }
         CoRevokeClassObject(cookie);
     }
+}
+
+static LONG g_copies;
+static DWORD WINAPI copy_to(void* other) {
+    HANDLE self = GetCurrentProcess(), own = CreateEventW(nullptr, TRUE, FALSE, nullptr), copy;
+    while (DuplicateHandle(self, own, other, &copy, 0, FALSE, DUPLICATE_SAME_ACCESS)) InterlockedIncrement(&g_copies);
+    return GetLastError();
+}
+
+// Several threads at once, so that some always wait for an answer when the other program ends. Each has to be told so.
+static void others_end() {
+    int back = 0, denied = 0;
+    for (int round = 0; round < 5 && back == round * 6; round++) {
+        wchar_t line[] = L"cmd.exe";
+        STARTUPINFOW s{sizeof s};
+        PROCESS_INFORMATION p{};
+        if (!CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &s, &p)) break;
+        g_copies = 0;
+        HANDLE threads[6];
+        for (HANDLE& t : threads) t = CreateThread(nullptr, 0, copy_to, p.hProcess, 0, nullptr);
+        for (int i = 0; i < 5000 && InterlockedCompareExchange(&g_copies, 0, 0) < 100; i++) Sleep(1);
+        TerminateProcess(p.hProcess, 0);
+        WaitForMultipleObjects(6, threads, TRUE, 20000);
+        for (HANDLE t : threads) {
+            DWORD error = 0;
+            if (WaitForSingleObject(t, 0) == WAIT_OBJECT_0 && GetExitCodeThread(t, &error)) back++;
+            if (error == ERROR_ACCESS_DENIED) denied++;
+            CloseHandle(t);
+        }
+        CloseHandle(p.hThread);
+        CloseHandle(p.hProcess);
+    }
+    printf("copying to programs that end: %d of 30 came back, %d denied\n", back, denied);
 }
 
 int main(int argc, char** argv) {
@@ -91,5 +125,6 @@ int main(int argc, char** argv) {
         Sleep(3);
     }
     printf("after %d clients: %08lx\n", most, add(1, cookie));
+    others_end();
     return 0;
 }

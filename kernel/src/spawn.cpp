@@ -215,6 +215,9 @@ ssize_t recv_fds(int sock, void* data, size_t len, std::vector<int>& fds) {
     ssize_t n;
     do n = recvmsg(sock, &m, MSG_CMSG_CLOEXEC);
     while (n < 0 && errno == EINTR);
+    // An error leaves msg_controllen as it was, and ctl with what the stack had before: with a length of 0 there, the loop
+    // would never end. It happens when the other process ends before it has answered.
+    if (n < 0) return n;
     for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c)) {
         if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
         size_t k = (c->cmsg_len - CMSG_LEN(0)) / sizeof(int);
