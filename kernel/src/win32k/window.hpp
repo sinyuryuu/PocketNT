@@ -374,7 +374,7 @@ void track_scroll_bar(Call& c, Window* w, u32 bar, i32 x, i32 y);
 
 // ---- moving and sizing (sizing.cpp) -------------------------------------------------------
 
-void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard, u64 from);
+void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard);
 struct MinMaxInfo {
     i32 reserved[2], max_size[2], max_pos[2], min_track[2], max_track[2];
 };
