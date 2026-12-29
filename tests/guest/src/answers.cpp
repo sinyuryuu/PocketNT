@@ -293,6 +293,36 @@ void ends() {
     }
 }
 
+// Whether a file is the one that a process runs (ProcessImageFileMapping), as programs ask about who is at the other end of a pipe.
+static void runs() {
+    auto query = (Query)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
+    const WCHAR *one = L"C:\\t\\runs1.exe", *two = L"C:\\t\\runs2.exe", *moved = L"C:\\t\\runs3.exe";
+    WCHAR cmd[MAX_PATH], line[] = L"runs1 /c exit";
+    GetEnvironmentVariableW(L"ComSpec", cmd, MAX_PATH);
+    CopyFileW(cmd, one, FALSE), CopyFileW(cmd, two, FALSE);
+    STARTUPINFOW si = {sizeof si};
+    PROCESS_INFORMATION pi = {};
+    BOOL ok = CreateProcessW(one, line, nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi);
+    auto file = [](const WCHAR* name, DWORD access) {
+        return CreateFileW(name, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    };
+    auto ask = [&](HANDLE process, HANDLE f, ULONG size = sizeof(HANDLE)) { return (ULONG)query(process, 44, &f, size, nullptr); };
+    HANDLE its = file(one, FILE_EXECUTE), other = file(two, FILE_EXECUTE), read = file(one, FILE_READ_DATA);
+    HANDLE by_id = OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pi.dwProcessId), limited = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pi.dwProcessId);
+    printf("started: %d, runs its file: %lx, by id %lx, another with the same content: %lx\n", ok, ask(pi.hProcess, its), ask(by_id, its), ask(by_id, other));
+    printf("rights: to read only %lx, limited %lx; length %lx, no file %lx, a process %lx\n", ask(by_id, read), ask(limited, its), ask(by_id, its, 4),
+           ask(by_id, nullptr), ask(by_id, by_id));
+    ok = MoveFileW(one, moved);
+    CopyFileW(cmd, one, FALSE);
+    HANDLE now = file(moved, FILE_EXECUTE), instead = file(one, FILE_EXECUTE);
+    printf("renamed: %d, runs it %lx, what has its name now %lx; this process: %lx\n", ok, ask(by_id, now), ask(by_id, instead), ask(GetCurrentProcess(), now));
+    TerminateProcess(pi.hProcess, 0);
+    WaitForSingleObject(pi.hProcess, 5000);
+    printf("ended: %lx\n", ask(pi.hProcess, now));
+    for (HANDLE h : {its, other, read, by_id, limited, now, instead, pi.hThread, pi.hProcess}) CloseHandle(h);
+    DeleteFileW(one), DeleteFileW(two), DeleteFileW(moved);
+}
+
 int main() {
     setvbuf(stdout, 0, _IONBF, 0);
     sockets();
@@ -305,5 +335,6 @@ int main() {
     trace();
     processors();
     ends();
+    runs();
     return 0;
 }
