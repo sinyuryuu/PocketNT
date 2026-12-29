@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
+#include <ctime>
 #include <string>
 #include <unordered_map>
 #include <deque>
@@ -160,10 +161,25 @@ static NtTrace nt_trace_mode() {
     return NtTrace::Off;
 }
 
+// For this test build only: SIGPROF has a process trace its calls for the next seconds, whatever the log's limit says.
+static std::atomic<i64> g_trace_until{0};
+static i64 seconds_now() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec;
+}
+void trace_for_a_while() { g_trace_until.store(seconds_now() + 5, std::memory_order_relaxed); }
+static bool traced_now() {
+    const i64 until = g_trace_until.load(std::memory_order_relaxed);
+    return until && seconds_now() < until;
+}
+
 void dispatch_syscall(u32 ssn, Call& c) {
     const Slot& s = g_table[ssn & 0xFFFF];
-    static const NtTrace mode = nt_trace_mode();
-    const bool trace = mode != NtTrace::Off && !(ssn & 0x1000) && log_details();
+    static const NtTrace set = nt_trace_mode();
+    const bool now = traced_now();
+    const NtTrace mode = now ? NtTrace::All : set;
+    const bool trace = mode != NtTrace::Off && !(ssn & 0x1000) && (now || log_details());
     static std::atomic<u64> sequence{0};
     unsigned long long id = 0, tid = 0;
     if (trace) {

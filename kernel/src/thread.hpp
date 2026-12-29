@@ -127,6 +127,7 @@ void context_to_uc(const Context& c, ucontext_t* uc);
 
 // Installs signal handlers and the seccomp filter. Call before mapping any Windows code.
 void trap_init();
+void trace_for_a_while();  // syscall.cpp, on SIGPROF
 void trap_report_init();  // SIGUSR2 makes a thread log where it is
 // Per-thread setup: alternate signal stack and host x18 area.
 void trap_thread_init(Thread* th);

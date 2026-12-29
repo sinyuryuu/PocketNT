@@ -1012,6 +1012,12 @@ void trap_report_init() {
         errno = e;
     };
     sigaction(SIGUSR2, &sa, nullptr);
+    sa.sa_sigaction = [](int, siginfo_t*, void*) {
+        int e = errno;
+        trace_for_a_while();
+        errno = e;
+    };
+    sigaction(SIGPROF, &sa, nullptr);
 }
 
 void trap_init() {
