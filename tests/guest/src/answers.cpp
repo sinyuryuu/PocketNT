@@ -314,6 +314,8 @@ static void runs() {
     const WCHAR *one = L"C:\\t\\runs1.exe", *two = L"C:\\t\\runs2.exe", *moved = L"C:\\t\\runs3.exe";
     WCHAR cmd[MAX_PATH], line[] = L"runs1 /c exit";
     GetEnvironmentVariableW(L"ComSpec", cmd, MAX_PATH);
+    // What is left of a run before this one: nothing is renamed to a name that is taken.
+    for (const WCHAR* name : {one, two, moved}) DeleteFileW(name);
     CopyFileW(cmd, one, FALSE), CopyFileW(cmd, two, FALSE);
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi = {};
