@@ -47,7 +47,7 @@ first time, a maintainer has to allow the run.
 A fix comes with a test where that is possible: a script in `tests/guest` with its expected output, which must not depend on
 the language of Windows. Follow the style of the code around yours. Comments say why, not what.
 
-By contributing you agree that your work is under the project's license, [GPL-3.0](LICENSE).
+By contributing you agree that your work is under the project's license, [GPL-3.0](LICENSE), with its [additional terms](ADDITIONAL-TERMS.md) for the name and the icon.
 
 ## Being together
 

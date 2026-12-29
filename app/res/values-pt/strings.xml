@@ -79,6 +79,7 @@
     <string name="error_no_chooser">Este celular não tem um app para escolher arquivos.</string>
     <string name="error_no_browser">Não há navegador. O endereço da página é %1$s</string>
     <string name="error_setup">A instalação foi interrompida: %1$s</string>
+    <string name="setup_killed">O Android encerrou a instalação na etapa “%1$s”, provavelmente para liberar memória. Feche outros apps, conecte o celular ao carregador, deixe o PocketNT em primeiro plano e inicie a instalação de novo. O que foi baixado continua guardado.</string>
     <string name="bar_handle">Mostrar ou ocultar o menu</string>
     <string name="bar_hint">Toque aqui para abrir o menu: teclado, programas e mais</string>
     <string name="bar_awake">Manter a tela ligada</string>

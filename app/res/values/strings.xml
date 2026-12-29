@@ -98,6 +98,7 @@
     <string name="error_no_chooser">This phone has no app to choose files with.</string>
     <string name="error_no_browser">There is no browser. The page is %1$s</string>
     <string name="error_setup">Setup stopped: %1$s</string>
+    <string name="setup_killed">Android ended Setup at the step “%1$s”, most likely to free memory. Close other apps, plug the phone in, keep PocketNT in front and start Setup again. What was downloaded is kept.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Show or hide the menu</string>

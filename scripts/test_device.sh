@@ -72,7 +72,6 @@ if command -v zig >/dev/null; then
     guest pictures -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
-    guest idle -luser32
     guest layered -lgdi32 -luser32
     guest messages -luser32
     guest threads -lgdi32 -luser32
@@ -80,7 +79,9 @@ if command -v zig >/dev/null; then
     guest sharing
     guest assemblies
     guest hotkeys -luser32
+    guest idle -luser32
     guest clip -luser32
+    guest icons -luser32 -lgdi32
     guest maximize -luser32
     guest mirrored -luser32 -lgdi32
     guest links -luser32

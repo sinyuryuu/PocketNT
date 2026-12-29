@@ -8,6 +8,7 @@
 //
 // `pntgpu --probe` only finds out whether the driver has what this takes, and draws a little to be sure. It prints
 // what it is, and in the end "ok" or "no" and the reason; a driver that crashes ends it before that.
+#include <android/hardware_buffer.h>
 #include <fcntl.h>
 #include <linux/futex.h>
 #include <pthread.h>
@@ -19,6 +20,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
+#include <vulkan/vulkan_android.h>
 
 #include <algorithm>
 #include <atomic>
@@ -106,6 +108,7 @@ bool g_divisor = false, g_null = false;
 bool g_old = false;
 bool g_dma_buf = false;
 PFN_vkGetMemoryFdPropertiesKHR p_fd_types;
+PFN_vkGetAndroidHardwareBufferPropertiesANDROID p_android;
 VkPhysicalDeviceFeatures g_can;
 
 // These are of Vulkan 1.2 and 1.3: an older driver may have them as extensions.
@@ -224,6 +227,7 @@ void init_device() {
         return false;
     };
     if (want("VK_KHR_external_memory_fd")) g_dma_buf = want("VK_EXT_external_memory_dma_buf");
+    if (want("VK_ANDROID_external_memory_android_hardware_buffer")) want("VK_EXT_queue_family_foreign");
     if (g_verbose) log("[gpu] %s, %u vertex bindings", g_props.deviceName, g_props.limits.maxVertexInputBindings);
     VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
     VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &v13};
@@ -303,7 +307,8 @@ void init_device() {
         proc(p_end_xfb, "vkCmdEndTransformFeedbackEXT");
         if (draws_streamed) proc(p_draw_xfb, "vkCmdDrawIndirectByteCountEXT");
     }
-    if (!p_fd) die("no vkGetMemoryFdKHR");
+    proc(p_android, "vkGetAndroidHardwareBufferPropertiesANDROID");
+    if (!p_fd && !p_android) die("no vkGetMemoryFdKHR");
     proc(p_fd_types, "vkGetMemoryFdPropertiesKHR");
 
     auto missing = [](std::initializer_list<VkFormat> formats, VkFormatFeatureFlags need) {
@@ -403,24 +408,64 @@ int linux_memory(u64 size, bool& cached) {
     return int(r.fd);
 }
 
+// Android's own memory, which every driver has to take. Its file comes out where Android passes such memory to another process.
+int android_memory(u64 size, AHardwareBuffer*& b) {
+    AHardwareBuffer_Desc d{};
+    d.width = u32(size);
+    d.height = d.layers = 1;
+    d.format = AHARDWAREBUFFER_FORMAT_BLOB;
+    d.usage = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN | AHARDWAREBUFFER_USAGE_GPU_DATA_BUFFER;
+    if (size > INT32_MAX || AHardwareBuffer_allocate(&d, &b)) return b = nullptr, -1;
+    int ends[2], fd = -1;
+    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends)) return -1;
+    if (AHardwareBuffer_sendHandleToUnixSocket(b, ends[0]) == 0) {
+        std::vector<u8> bytes(1 << 16);
+        alignas(cmsghdr) char ctl[CMSG_SPACE(64 * sizeof(int))];
+        iovec io{bytes.data(), bytes.size()};
+        msghdr m{};
+        m.msg_iov = &io;
+        m.msg_iovlen = 1;
+        m.msg_control = ctl;
+        m.msg_controllen = sizeof ctl;
+        if (recvmsg(ends[1], &m, MSG_CMSG_CLOEXEC | MSG_DONTWAIT) >= 0)
+            for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c)) {
+                if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+                for (size_t i = 0; i < (c->cmsg_len - CMSG_LEN(0)) / sizeof(int); ++i) {
+                    int f;
+                    memcpy(&f, CMSG_DATA(c) + i * sizeof f, sizeof f);
+                    // Others are what the allocator notes about it.
+                    const off_t room = fd < 0 ? lseek(f, 0, SEEK_END) : -1;
+                    if (room >= off_t(size)) fd = f;
+                    else close(f);
+                }
+            }
+    }
+    close(ends[0]);
+    close(ends[1]);
+    return fd;
+}
+
 // How memory comes to be both the GPU's and the program's. No way works with every driver.
 enum Way : u32 {
     Exported,  // what Vulkan has for this
     Plain,     // the same, but the buffer is not told: Xclipse has only memory out of the processor's reach for one that is
     DmaBuf,    // exported as what Linux' drivers share among themselves
     Imported,  // the other way round: Linux' memory, given to the driver
+    Android,   // the same with Android's memory
     kWays
 };
-constexpr const char* kWayNames[] = {"exported", "plain", "dmabuf", "imported"};
+constexpr const char* kWayNames[] = {"exported", "plain", "dmabuf", "imported", "android"};
 
 int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
-    const auto handle = way >= DmaBuf ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    const auto handle = way == Android ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_ANDROID_HARDWARE_BUFFER_BIT_ANDROID : way >= DmaBuf ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
     a = {};
     a.size = q.size;
     a.cached = q.kind == Readback;
     int fd = -1;
+    AHardwareBuffer* theirs = nullptr;
     auto fail = [&](const char* reason) {
         why = reason;
+        if (theirs) AHardwareBuffer_release(theirs);
         if (a.map) munmap(a.map, q.size);
         if (a.buffer) vkDestroyBuffer(g_dev, a.buffer, nullptr);
         if (a.memory) vkFreeMemory(g_dev, a.memory, nullptr);  // and what is mapped of it
@@ -428,7 +473,8 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
         a = {};
         return -1;
     };
-    if (way >= DmaBuf && !g_dma_buf) return fail("no VK_EXT_external_memory_dma_buf");
+    if (way == Android ? !p_android : !p_fd) return fail("the driver has no such way");
+    if ((way == DmaBuf || way == Imported) && !g_dma_buf) return fail("no VK_EXT_external_memory_dma_buf");
     if (way == Imported && !p_fd_types) return fail("no vkGetMemoryFdPropertiesKHR");
 
     VkExternalMemoryBufferCreateInfo xb{VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, nullptr, VkExternalMemoryHandleTypeFlags(handle)};
@@ -459,12 +505,25 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
         if (p_fd_types(g_dev, handle, fd, &fp)) return fail("the driver does not know Linux' memory");
         r.memoryTypeBits &= fp.memoryTypeBits;
     }
+    VkImportAndroidHardwareBufferInfoANDROID ai{VK_STRUCTURE_TYPE_IMPORT_ANDROID_HARDWARE_BUFFER_INFO_ANDROID, nullptr, nullptr};
+    if (way == Android) {
+        a.cached = false;  // CacheRanges sees to it: Vulkan may not map this
+        fd = android_memory(std::max<u64>(r.size, q.size), theirs);
+        if (fd < 0) return fail("Android gives no memory");
+        VkAndroidHardwareBufferPropertiesANDROID ap{VK_STRUCTURE_TYPE_ANDROID_HARDWARE_BUFFER_PROPERTIES_ANDROID};
+        if (p_android(g_dev, theirs, &ap)) return fail("the driver does not know Android's memory");
+        r.memoryTypeBits &= ap.memoryTypeBits;
+        ma.allocationSize = ap.allocationSize;
+        ai.buffer = theirs;
+        ma.pNext = &ai;
+    }
     // Cached memory is quicker to read back, when there is any for the buffer (Adreno has none).
     constexpr u32 kSeen = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, kSame = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, kCached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
     u32 t = ~0u;
     if (a.cached) t = find_memory(r.memoryTypeBits, kSeen | kCached);
     if (t == ~0u) t = find_memory(r.memoryTypeBits, kSeen | kSame, kCached);
     if (t == ~0u && way == Imported && !snooped) t = find_memory(r.memoryTypeBits, kSeen);
+    if (t == ~0u && way == Android) t = find_memory(r.memoryTypeBits, 0);
     if (t == ~0u) return fail("no memory that the processor sees");
     if (g_memory.memoryTypes[t].propertyFlags & kSame) a.cached = false;
     ma.memoryTypeIndex = t;
@@ -477,15 +536,19 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     }
     if (vkBindBufferMemory(g_dev, a.buffer, a.memory, 0)) return fail("the memory does not fit the buffer");
     void* m = nullptr;
-    if (way != Imported) {
+    const bool given = way == Imported || way == Android;
+    if (!given) {
         VkMemoryGetFdInfoKHR gi{VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR, nullptr, a.memory, handle};
         if (p_fd(g_dev, &gi, &fd)) return fd = -1, fail("the memory has no file");
     }
     // Flushing is Vulkan's, and only for memory that it has mapped. Otherwise the file is mapped, as in the program.
-    if ((way != Imported || a.cached) && vkMapMemory(g_dev, a.memory, 0, VK_WHOLE_SIZE, 0, &m)) return fail("the memory cannot be mapped");
+    if ((!given || a.cached) && vkMapMemory(g_dev, a.memory, 0, VK_WHOLE_SIZE, 0, &m)) return fail("the memory cannot be mapped");
     void* other = mmap(nullptr, q.size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
     if (other == MAP_FAILED) return fail("the file cannot be mapped");
+    // The processor's cache is between the two: some drivers do not look into it although they say so.
+    a.sync_cache = way == Android || snooped;
     if (!m) {
+        if (theirs) AHardwareBuffer_release(theirs);  // Vulkan has its own hold on it
         a.map = static_cast<u8*>(other);
         return fd;
     }
@@ -520,8 +583,8 @@ int make_arena(const ArenaRequest& q) {
         if (fd < 0) log("[gpu] no memory of %llu bytes: %s", static_cast<unsigned long long>(q.size), why);
     } else {
         const char* wanted = getenv("POCKETNT_GPU_MEMORY");
-        static constexpr Way kXclipseOrder[kWays] = {Plain, Exported, DmaBuf, Imported};
-        static constexpr Way kDefaultOrder[kWays] = {Exported, Plain, DmaBuf, Imported};
+        static constexpr Way kXclipseOrder[kWays] = {Plain, Exported, DmaBuf, Imported, Android};
+        static constexpr Way kDefaultOrder[kWays] = {Exported, Plain, DmaBuf, Imported, Android};
         const Way* order = g_xclipse ? kXclipseOrder : kDefaultOrder;
         for (u32 i = 0; i < kWays && fd < 0; ++i) {
             const Way w = order[i];
@@ -541,7 +604,7 @@ int make_arena(const ArenaRequest& q) {
     }
     // On an Adreno 610, the program's mapping and the GPU can see stale data in either direction even though Vulkan
     // reports HOST_COHERENT: seen with the drivers 0x8026705d and 0x80267068 (#382), so no driver of it is trusted.
-    a.sync_cache = way == Exported && g_props.vendorID == 0x5143 && g_props.deviceID >> 16 == 0x0601;
+    a.sync_cache |= way == Exported && g_props.vendorID == 0x5143 && g_props.deviceID >> 16 == 0x0601;
     g_arenas[n + 1] = a;  // number 0 is none
     g_arena_count = n + 1;
     return fd;

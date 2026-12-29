@@ -293,6 +293,21 @@ void ends() {
     }
 }
 
+// An address where the program has no memory: an answer, and not the end of the program.
+static void addresses() {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    using Luid = NTSTATUS(NTAPI*)(LUID*);
+    using Locale = NTSTATUS(NTAPI*)(BOOLEAN, LCID*);
+    using Open = NTSTATUS(NTAPI*)(HANDLE*, ACCESS_MASK, void*);
+    auto luid = (Luid)(void*)GetProcAddress(nt, "NtAllocateLocallyUniqueId");
+    auto locale = (Locale)(void*)GetProcAddress(nt, "NtQueryDefaultLocale");
+    auto open = (Open)(void*)GetProcAddress(nt, "NtOpenEvent");
+    HANDLE h = nullptr;
+    LUID id = {};
+    NTSTATUS none = luid(nullptr), far_away = locale(FALSE, (LCID*)0x45a34de0), name = open(&h, EVENT_ALL_ACCESS, (void*)0x45a34de0);
+    printf("no memory there: %lx %lx %lx, then %lx\n", (ULONG)none, (ULONG)far_away, (ULONG)name, (ULONG)luid(&id));
+}
+
 // Whether a file is the one that a process runs (ProcessImageFileMapping), as programs ask about who is at the other end of a pipe.
 static void runs() {
     auto query = (Query)(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationProcess");
@@ -335,6 +350,7 @@ int main() {
     trace();
     processors();
     ends();
+    addresses();
     runs();
     return 0;
 }

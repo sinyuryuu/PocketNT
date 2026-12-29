@@ -15,9 +15,8 @@
 #include <cstdlib>
 #include <chrono>
 #include <cstring>
-#include <ctime>
-#include <memory>
-#include <mutex>
+#include <exception>
+#include <utility>
 #include <string>
 #include <unordered_map>
 #include <deque>
@@ -26,8 +25,6 @@
 #include "boot.hpp"
 #include "image.hpp"
 #include "log.hpp"
-#include "nt/afd.hpp"
-#include "object.hpp"
 
 namespace pn {
 
@@ -165,188 +162,17 @@ static NtTrace nt_trace_mode() {
     return NtTrace::Off;
 }
 
-// For this test build only: SIGPROF has a process trace its calls for the next seconds, whatever the log's limit says.
-static std::atomic<i64> g_trace_until{0};
-static i64 seconds_now() {
-    timespec t{};
-    clock_gettime(CLOCK_MONOTONIC, &t);
-    return t.tv_sec;
-}
-void trace_for_a_while() { g_trace_until.store(seconds_now() + 5, std::memory_order_relaxed); }
-static bool traced_now() {
-    const i64 until = g_trace_until.load(std::memory_order_relaxed);
-    return until && seconds_now() < until;
-}
-
-// What a traced call is about: kinds of objects, limits of time, numbers of messages. Nothing of a program's data.
-static bool begins(const char* name, const char* with) { return std::strncmp(name, with, std::strlen(with)) == 0; }
-
-static std::string object_text(u64 handle) {
-    char b[32];
-    std::snprintf(b, sizeof b, " %llx=", static_cast<unsigned long long>(handle));
-    auto o = handles().get(handle);
-    std::string out = std::string(b) + (o ? type_name(o->type) : "?");
-    if (!o) return out;
-    if (o->type == ObjType::File) {
-        auto f = std::static_pointer_cast<File>(o);
-        return f->sock ? out + ":" + afd_peer(*f) : out;  // not its name: what files a program has open is its own business
-    }
-    if (o->type != ObjType::Key && !o->name.empty()) {
-        const std::string name = narrow(o->name);
-        out += ":" + (name.size() > 60 ? name.substr(name.size() - 60) : name);
-    }
-    return out;
-}
-
-// Milliseconds; -1 without a limit.
-static i64 limit_of(u64 at) {
-    if (!at || !AddressSpace::get().readable(at, 8)) return -1;
-    const i64 v = *gp<i64>(at);
-    return v <= 0 ? -v / 10000 : 0;
-}
-
-static bool traced_window_call(const char* name) {
-    for (const char* n : {"NtUserPostMessage", "NtUserPostThreadMessage", "NtUserMessageCall", "NtUserSetTimer", "NtUserKillTimer",
-                          "NtUserMsgWaitForMultipleObjectsEx", "NtUserGetMessage", "NtUserPeekMessage", "NtUserWaitMessage"})
-        if (std::strcmp(name, n) == 0) return true;
-    return false;
-}
-
-// The images that are mapped, by address, once for each trace.
-struct TracedImages {
-    i64 of = 0;
-    std::vector<std::pair<u64, u64>> code;
-};
-static std::shared_ptr<const TracedImages> traced_images() {
-    static std::mutex mu;
-    static std::shared_ptr<const TracedImages> last;
-    const i64 now = g_trace_until.load(std::memory_order_relaxed);
-    std::lock_guard g(mu);
-    if (last && last->of == now) return last;
-    auto n = std::make_shared<TracedImages>();
-    n->of = now;
-    MemInfo m;
-    u64 base = 0;
-    for (u64 at = 0x10000; at < AddressSpace::get().limit() && AddressSpace::get().query(at, m) && m.RegionSize; at = m.BaseAddress + m.RegionSize) {
-        if (m.Type != 0x1000000 /*MEM_IMAGE*/) continue;
-        if (m.AllocationBase != base) {
-            base = m.AllocationBase;
-            auto sec = AddressSpace::get().section_at(base);
-            std::string name = sec ? narrow(sec->nt_path) : "";
-            if (const size_t cut = name.rfind('\\'); cut != std::string::npos) name.erase(0, cut + 1);
-            logf("[nt1m] %d %llx %s", getpid(), static_cast<unsigned long long>(base), name.c_str());
-        }
-        if (m.Protect & 0xF0) n->code.emplace_back(m.BaseAddress, m.BaseAddress + m.RegionSize);
-    }
-    last = n;
-    return last;
-}
-
-// What may be return addresses on the stack of a thread that waits: a program of x64 code has no frame pointers to follow.
-static void log_waiter(u64 tid, Call& c) {
-    static thread_local u64 said[16];
-    static thread_local u32 at = 0;
-    const auto images = traced_images();
-    const u64 sp = c.sp() & ~7ull;
-    std::string out;
-    u64 hash = 1469598103934665603ull;
-    int found = 0;
-    for (u32 i = 0; i < 1024 && found < 40; ++i) {
-        const u64 where = sp + i * 8ull;
-        if ((!i || !(where & 0xFFF)) && !AddressSpace::get().readable(where, 8)) break;
-        const u64 v = *gp<u64>(where);
-        auto it = std::upper_bound(images->code.begin(), images->code.end(), std::pair<u64, u64>(v, ~0ull));
-        if (it == images->code.begin() || v >= (--it)->second) continue;
-        char b[24];
-        std::snprintf(b, sizeof b, " %llx", static_cast<unsigned long long>(v));
-        out += b;
-        hash = (hash ^ v) * 1099511628211ull;
-        ++found;
-    }
-    for (u64 h : said) if (h == hash) return;
-    said[at++ % 16] = hash;
-    logf("[nt1s] %d %llu%s", getpid(), static_cast<unsigned long long>(tid), out.c_str());
-}
-
-static std::string call_details(const char* name, Call& c, i64& wait) {
-    wait = 0;
-    char b[96];
-    std::string out;
-    auto ms = [&](i64 v) {
-        wait = v;
-        std::snprintf(b, sizeof b, v < 0 ? " forever" : " %lld ms", static_cast<long long>(v));
-        out += b;
-    };
-    if (std::strcmp(name, "NtWaitForSingleObject") == 0) {
-        out = object_text(c.arg(0));
-        ms(limit_of(c.arg(2)));
-    } else if (std::strcmp(name, "NtWaitForMultipleObjects") == 0) {
-        const u32 n = c.arg32(0);
-        if (AddressSpace::get().readable(c.arg(1), n * 8ull))
-            for (u32 i = 0; i < n && i < 8; ++i) out += object_text(gp<u64>(c.arg(1))[i]);
-        out += c.arg32(2) ? " any" : " all";
-        ms(limit_of(c.arg(4)));
-    } else if (std::strcmp(name, "NtWaitForAlertByThreadId") == 0) {
-        ms(limit_of(c.arg(1)));
-    } else if (begins(name, "NtAlertThreadByThreadId")) {
-        std::snprintf(b, sizeof b, " to %u", c.arg32(0));
-        out = b;
-    } else if (std::strcmp(name, "NtRemoveIoCompletion") == 0 || std::strcmp(name, "NtRemoveIoCompletionEx") == 0) {
-        out = object_text(c.arg(0));
-        ms(limit_of(c.arg(4)));
-    } else if (begins(name, "NtSetEvent") || begins(name, "NtReleaseSemaphore") || begins(name, "NtSetIoCompletion")) {
-        out = object_text(c.arg(0));
-    } else if (std::strcmp(name, "NtDeviceIoControlFile") == 0) {
-        out = object_text(c.arg(0));
-        std::snprintf(b, sizeof b, " code %x", c.arg32(5));
-        out += b;
-    } else if (std::strcmp(name, "NtUserMsgWaitForMultipleObjectsEx") == 0) {
-        const u32 n = c.arg32(0);
-        if (n && AddressSpace::get().readable(c.arg(1), n * 8ull))
-            for (u32 i = 0; i < n && i < 8; ++i) out += object_text(gp<u64>(c.arg(1))[i]);
-        ms(c.arg32(2) == 0xFFFFFFFF ? -1 : static_cast<i64>(c.arg32(2)));
-    } else if (std::strcmp(name, "NtUserGetMessage") == 0 || std::strcmp(name, "NtUserWaitMessage") == 0) {
-        wait = -1;
-    } else if (begins(name, "NtUser")) {  // a window or a thread, and the number of the message or timer
-        std::snprintf(b, sizeof b, " %llx %x", static_cast<unsigned long long>(c.arg(0)), c.arg32(1));
-        out = b;
-    }
-    return out;
-}
-
 void dispatch_syscall(u32 ssn, Call& c) {
     const Slot& s = g_table[ssn & 0xFFFF];
-    static const NtTrace set = nt_trace_mode();
-    const bool now = traced_now();
-    const NtTrace mode = now ? NtTrace::All : set;
-    // Windows' translator changes what it may write to and flushes for every piece of code: that would be nearly all of the trace.
-    const char* const called = now ? syscall_name(ssn) : "";
-    const bool noise = now && (std::strcmp(called, "NtFlushInstructionCache") == 0 ||
-                               (std::strcmp(called, "NtSetInformationThread") == 0 && c.arg32(1) == 0x30));
-    const bool trace = mode != NtTrace::Off && !noise && (!(ssn & 0x1000) || (now && traced_window_call(called))) && (now || log_details());
+    static const NtTrace mode = nt_trace_mode();
+    const bool trace = mode != NtTrace::Off && !(ssn & 0x1000) && log_details();
     static std::atomic<u64> sequence{0};
     unsigned long long id = 0, tid = 0;
     if (trace) {
         id = sequence.fetch_add(1, std::memory_order_relaxed) + 1;
         tid = c.th ? c.th->tid : 0;
-        if (now) {
-            static thread_local i64 told = 0;
-            if (const i64 until = g_trace_until.load(std::memory_order_relaxed); c.th && told != until) {
-                told = until;
-                std::u16string name;
-                {
-                    std::lock_guard g(wait_mutex());
-                    name = c.th->name;
-                }
-                logf("[nt1n] %d %llu %s", getpid(), tid, narrow(name).c_str());
-            }
-            i64 wait = 0;
-            const std::string details = call_details(called, c, wait);
-            logf("[nt1] %d %llu %llu %04x %s enter%s", getpid(), tid, id, ssn, called, details.c_str());
-            if (wait < 0 || wait >= 5000) log_waiter(tid, c);
-        } else if (mode == NtTrace::All) {
+        if (mode == NtTrace::All)
             logf("[nt1] %d %llu %llu %04x %s enter", getpid(), tid, id, ssn, syscall_name(ssn));
-        }
     }
     u64 r;
     // A thread becomes a GUI thread on its first win32k call.
@@ -385,7 +211,17 @@ void dispatch_syscall(u32 ssn, Call& c) {
             for (int i = 0; i < 4; ++i) args[i] = c.x(i);
             began = std::chrono::steady_clock::now();
         }
-        r = s.fn(c);
+        const u32 bad_before = c.th ? std::exchange(c.th->bad_pointer, 0) : 0;  // of the service that called back to here
+        try {
+            r = s.fn(c);
+        } catch (const std::exception& e) {  // a length that cannot be
+            PN_INFO("[syscall] %s: %s", s.name, e.what());
+            r = (ssn & 0x1000) ? 0 : st::ACCESS_VIOLATION;
+        }
+        if (c.th && std::exchange(c.th->bad_pointer, bad_before) && !c.replaced) {
+            PN_INFO("[syscall] %s: access violation", s.name);
+            r = (ssn & 0x1000) ? 0 : st::ACCESS_VIOLATION;
+        }
         if (count) count_call(ssn, (std::chrono::steady_clock::now() - began).count());
         if (slow) {
             auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();

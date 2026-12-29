@@ -12,7 +12,9 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -453,6 +455,7 @@ constexpr char kOriginMagic[8] = {'P', 'N', 'T', 'I', 'M', 'G', '0', '1'};
 constexpr char kOriginMagicPieces[8] = {'P', 'N', 'T', 'I', 'M', 'P', '0', '1'};  // made where atomics are replaced
 // Where they go: above what programs usually get, and the session (win32k::g_session_base).
 constexpr u64 kSharedLow = 0x2000000000, kSharedHigh = 0x2F00000000;
+constexpr u64 kSharedLimit = 1ull << 30;  // Keep the on-disk image cache below 1 GiB.
 
 std::string g_images;  // the directory; empty: none
 std::vector<std::string> g_installed;  // the directories whose images are kept
@@ -473,10 +476,10 @@ bool same_origin(const Origin& a, const Origin& b) {
            a.changed_s == b.changed_s && a.changed_ns == b.changed_ns && a.path_len == b.path_len;
 }
 
-std::string shared_name(const std::string& path) {
+std::string shared_name(const std::string& path, bool ec = g_ec) {
     u64 h = 0xCBF29CE484222325;
     for (unsigned char c : path) h = (h ^ c) * 0x100000001B3;
-    if (g_ec) h = ~h;  // the view for x64 programs is a file of its own
+    if (ec) h = ~h;  // the view for x64 programs is a file of its own
     char name[24];
     std::snprintf(name, sizeof name, "/%016llx", static_cast<unsigned long long>(h));
     return g_images + name;
@@ -559,9 +562,15 @@ int shared_image(const Section& sec, Origin& o) {
         struct stat sb;
         if (fstat(fd, &sb) == 0 && sb.st_size >= static_cast<off_t>(align_up(sec.img.size_of_image, kPage) + kPage) &&
             pread(fd, &there, sizeof there, sb.st_size - static_cast<off_t>(kPage)) == sizeof there &&
-            same_origin(o, there) && there.image_size == sec.img.size_of_image) {
-            o = there;
-            return fd;
+            there.path_len <= kPage - sizeof there && same_origin(o, there) && there.image_size == sec.img.size_of_image) {
+            std::string from(there.path_len, '\0');
+            if (pread(fd, from.data(), from.size(), sb.st_size - static_cast<off_t>(kPage) + sizeof there) ==
+                    static_cast<ssize_t>(from.size()) && from == sec.host_path) {
+                timespec used[2] = {{0, UTIME_OMIT}, {time(nullptr), 0}};
+                futimens(fd, used);
+                o = there;
+                return fd;
+            }
         }
         ::close(fd);
     }
@@ -615,7 +624,7 @@ NTSTATUS map_shared_image(const std::shared_ptr<Section>& sec, int fd, u64 made_
     return st::SUCCESS;
 }
 
-// Once a day: what was made from files that are gone or have changed.
+// Once a day: discard stale images and keep the cache bounded.
 void tidy_shared_images() {
     const std::string mark = g_images + "/tidied";
     struct stat sb;
@@ -626,6 +635,9 @@ void tidy_shared_images() {
     ::close(m);
     DIR* d = opendir(g_images.c_str());
     if (!d) return;
+    struct Cached { std::string path; u64 size; time_t used; };
+    std::vector<Cached> cached;
+    u64 total = 0;
     while (dirent* e = readdir(d)) {
         const std::string name = e->d_name, path = g_images + "/" + name;
         if (name.compare(0, 4, "new.") == 0) {
@@ -638,16 +650,31 @@ void tidy_shared_images() {
         char tail[kPage + 1] = {};
         bool good = fstat(fd, &sb) == 0 && sb.st_size > static_cast<off_t>(kPage) &&
                     pread(fd, tail, kPage, sb.st_size - static_cast<off_t>(kPage)) == static_cast<ssize_t>(kPage);
+        const u64 size = good ? static_cast<u64>(sb.st_size) : 0;
+        const time_t used = good ? sb.st_mtime : 0;
         ::close(fd);
         Origin was, is;
         std::memcpy(&was, tail, sizeof was);
-        const std::string from = tail + sizeof was;
+        good = good && was.path_len <= kPage - sizeof was;
+        const std::string from(tail + sizeof was, good ? was.path_len : 0);
         int src = good ? ::open(from.c_str(), O_RDONLY | O_CLOEXEC) : -1;
-        good = src >= 0 && origin_of(src, from, is) && same_origin(was, is);
+        good = src >= 0 && (shared_name(from, false) == path || shared_name(from, true) == path) &&
+               origin_of(src, from, is) && same_origin(was, is);
         if (src >= 0) ::close(src);
         if (!good) unlink(path.c_str());
+        else {
+            cached.push_back({path, size, used});
+            total += size;
+        }
     }
     closedir(d);
+    if (total > kSharedLimit) {
+        std::sort(cached.begin(), cached.end(), [](const Cached& a, const Cached& b) { return a.used < b.used; });
+        for (const auto& image : cached) {
+            if (total <= kSharedLimit) break;
+            if (unlink(image.path.c_str()) == 0) total -= image.size;
+        }
+    }
 }
 
 }  // namespace
@@ -656,12 +683,13 @@ void images_init(const std::string& root, bool tidy) {
     if (const char* e = std::getenv("POCKETNT_SHARED_IMAGES"); e && *e == '0') return;
     g_images = root + (old_cpu() ? ".images-old-cpu" : ".images");
     if (mkdir(g_images.c_str(), 0700) != 0 && errno != EEXIST) return g_images.clear();
-    for (const char* d : {"/Windows/", "/Program Files/", "/Program Files (x86)/", "/Program Files (Arm)/"})
+    for (const char* d : {"/Windows/", "/Program Files/", "/Program Files (x86)/", "/Program Files (Arm)/",
+                          "/Users/user/AppData/Local/Programs/", "/Users/user/AppData/Local/Apps/2.0/"})
         g_installed.push_back(root + d);
     if (tidy) tidy_shared_images();
 }
 
-NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
+static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
     const ImageInfo& img = sec->img;
     // A 32-bit program that looks into a 64-bit file has to get it where its pointers reach.
     const u64 below = img.wide ? zero_bits : 0;
@@ -710,6 +738,15 @@ NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits
     base = at;
     if (g_ec) ec_mark_image(at);
     return st::SUCCESS;
+}
+
+NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
+    if (g_verbose < 1 || !log_details()) return map_image_impl(sec, base, zero_bits);
+    const auto began = std::chrono::steady_clock::now();
+    const NTSTATUS status = map_image_impl(sec, base, zero_bits);
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
+    logf("[image] map %s: %lld us (0x%x)", sec->host_path.c_str(), static_cast<long long>(us), status);
+    return status;
 }
 
 SectionImageInformation image_information(const ImageInfo& img) {

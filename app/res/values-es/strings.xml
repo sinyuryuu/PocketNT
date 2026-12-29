@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Este móvil no tiene ninguna aplicación para elegir archivos.</string>
     <string name="error_no_browser">No hay ningún navegador. La página es %1$s</string>
     <string name="error_setup">La instalación se ha detenido: %1$s</string>
+    <string name="setup_killed">Android ha cerrado la instalación en el paso «%1$s», probablemente para liberar memoria. Cierra otras aplicaciones, conecta el teléfono al cargador, deja PocketNT en primer plano e inicia la instalación de nuevo. Lo descargado se conserva.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Mostrar u ocultar el menú</string>

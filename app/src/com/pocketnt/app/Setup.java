@@ -100,7 +100,14 @@ final class Setup {
         scroll.setFitsSystemWindows(true);
         // After an interrupted download the user has been through the first pages.
         boolean goOn = back == null && prefs.getBoolean("terms accepted", false) && image.part(activity) > 0;
-        show(goOn ? Page.GET : Page.LANGUAGE);
+        int ended = prefs.getInt("setup step", -1);
+        if (ended >= 0 && prefs.getBoolean("terms accepted", false)) {
+            // A step without an end: the app was gone before it.
+            story(-1, "ended by Android " + prefs.getString("setup story", ""));
+            fail(string(R.string.setup_killed, string(STEPS[Math.min(ended, 2)])), false);
+        } else {
+            show(goOn ? Page.GET : Page.LANGUAGE);
+        }
         return scroll;
     }
 
@@ -264,7 +271,7 @@ final class Setup {
     private void work() {
         title(R.string.work_title);
         about(string(R.string.work_about));
-        int[] names = {R.string.work_download, R.string.work_check, R.string.work_install};
+        int[] names = STEPS;
         LinearLayout card = card();
         for (int i = 0; i < 3; i++) {
             LinearLayout line = new LinearLayout(activity);
@@ -502,12 +509,25 @@ final class Setup {
 
     private long shown;
 
+    private static final int[] STEPS = {R.string.work_download, R.string.work_check, R.string.work_install};
+    private volatile int step, told;  // of STEPS, and how far, in %
+
+    /** For the report, and for the next start if the app is ended. `at` is of STEPS, -1 when nothing goes on. */
+    private void story(int at, String what) {
+        prefs.edit().putInt("setup step", at).putString("setup story", what).apply();
+    }
+
     /** Called by the thread at work, often. */
     private boolean progress(int line, long at, long of, boolean waiting) {
         long now = System.nanoTime();
         if (now - shown > 300e6 || at == of) {
             shown = now;
             int percent = (int) (at * 100 / of);
+            if (line != step || Math.abs(percent - told) >= 5) {
+                step = line;
+                told = percent;
+                story(line, "at " + new String[] {"download", "check", "install"}[line] + ", " + percent + " %, with " + gb(free()) + " of storage left");
+            }
             String amount = string(R.string.work_amount, gb(at), gb(of));
             main.post(() -> {
                 if (page != Page.WORK) return;
@@ -519,7 +539,7 @@ final class Setup {
                 if (line == 0) this.amount = amount;
                 amounts[line].setText(line == 0 && flow != null ? amount + flow.speedText() : amount);
             });
-            SessionService.progress(activity, percent, waiting ? R.string.work_waiting : new int[] {R.string.work_download, R.string.work_check, R.string.work_install}[line]);
+            SessionService.progress(activity, percent, waiting ? R.string.work_waiting : STEPS[line]);
         }
         return !cancelled;
     }
@@ -584,6 +604,9 @@ final class Setup {
         WindowsImage from = image;
         activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         SessionService.startSetup(activity);
+        step = download ? 0 : 1;
+        told = 0;
+        story(step, "at the start");
         show(Page.WORK);
         new Thread(() -> {
             // The screen may go off once the user is elsewhere; the processor should not.
@@ -592,24 +615,31 @@ final class Setup {
             awake.acquire(6 * 3600 * 1000L);
             String why = null;
             boolean space = false, ok = false;
+            Exception reason = null;
             try {
                 work.run();
                 ok = true;
             } catch (InterruptedException e) {
+                reason = e;
                 if (discard) from.delete(activity);
             } catch (WindowsImage.Gone e) {
+                reason = e;
                 why = string(R.string.error_gone);
             } catch (WindowsImage.NoConnection e) {
+                reason = e;
                 why = string(R.string.error_connection);
             } catch (WindowsImage.Damaged e) {
+                reason = e;
                 why = string(R.string.error_damaged);
             } catch (IOException | RuntimeException e) {
                 Log.i(Kernel.TAG, "setup", e);
+                reason = e;
                 space = free() < 100_000_000;
-                why = space ? string(R.string.error_space, gb(ROOT), gb(free())) : string(R.string.error_setup, e.getMessage());
+                why = space ? string(R.string.error_space, gb(ROOT), gb(free())) : string(R.string.error_setup, string(STEPS[step]) + ": " + e.getMessage());
             }
             process = null;
             downloading = false;
+            story(-1, ok ? "done" : (reason instanceof InterruptedException ? "stopped by the user " : "stopped by " + reason + " ") + prefs.getString("setup story", ""));
             if (!ok) Kernel.deleteTree(kernel.newRoot());
             awake.release();
             boolean finished = ok, isSpace = space;

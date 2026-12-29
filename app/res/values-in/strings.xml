@@ -79,6 +79,7 @@
     <string name="error_no_chooser">Ponsel ini tidak memiliki aplikasi untuk memilih file.</string>
     <string name="error_no_browser">Tidak ada browser. Alamat halamannya %1$s</string>
     <string name="error_setup">Penginstalan terhenti: %1$s</string>
+    <string name="setup_killed">Android menghentikan penyiapan pada langkah “%1$s”, kemungkinan besar untuk mengosongkan memori. Tutup aplikasi lain, sambungkan ponsel ke pengisi daya, biarkan PocketNT tetap di depan, lalu mulai lagi. Yang sudah diunduh tetap tersimpan.</string>
     <string name="bar_handle">Tampilkan atau sembunyikan menu</string>
     <string name="bar_hint">Ketuk di sini untuk membuka menu: keyboard, program, dan lainnya</string>
     <string name="bar_awake">Biarkan layar tetap aktif</string>

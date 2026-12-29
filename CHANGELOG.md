@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.2.9
+
+Many fixes, for what was reported since 0.2.5.
+
+- **Start is quick** ([#380](https://github.com/everettjf/PocketNT/issues/380)): the list slides on when the finger lets go, a tap counts always, new programs are in a group *Recently added* ([#67](https://github.com/everettjf/PocketNT/issues/67)), and holding a program offers to put it on the
+  desktop ([#388](https://github.com/everettjf/PocketNT/issues/388)). Files and programs in File Explorer have *Pin to Start* in their menu.
+- **Less memory.** For each icon that a program made, PocketNT lost up to 768 KB until the program ended. The desktop itself takes about 30 MB less, and programs with many icons, such as File Explorer,
+  no longer grow. That should help where Android ended Windows ([#6](https://github.com/everettjf/PocketNT/issues/6), [#79](https://github.com/everettjf/PocketNT/issues/79), [#94](https://github.com/everettjf/PocketNT/issues/94), [#99](https://github.com/everettjf/PocketNT/issues/99), [#150](https://github.com/everettjf/PocketNT/issues/150), [#343](https://github.com/everettjf/PocketNT/issues/343), [#365](https://github.com/everettjf/PocketNT/issues/365)).
+- **Setup says at which step it stopped and why**, also when Android ended it, and the report has it too ([#276](https://github.com/everettjf/PocketNT/issues/276), [#314](https://github.com/everettjf/PocketNT/issues/314), [#331](https://github.com/everettjf/PocketNT/issues/331), [#386](https://github.com/everettjf/PocketNT/issues/386)).
+- **Phones with an older Linux**, as many with Android 10 and 11 have: Windows stopped at its start with "Illegal instruction". 0.2.6 was to fix it and did not ([#330](https://github.com/everettjf/PocketNT/issues/330), [#393](https://github.com/everettjf/PocketNT/issues/393), [#287](https://github.com/everettjf/PocketNT/issues/287), [#331](https://github.com/everettjf/PocketNT/issues/331)).
+  We have no such phone, so please tell us whether the desktop comes.
+- **Landscape, portrait, or as the phone is held**: *Display* has the choice now ([#378](https://github.com/everettjf/PocketNT/issues/378)).
+- **Maximized windows fill the screen**: beside the phone's round corners there is the window's colour, not a strip of the desktop ([#366](https://github.com/everettjf/PocketNT/issues/366)). **Windows do not flicker** while their size changes ([#262](https://github.com/everettjf/PocketNT/issues/262), [#245](https://github.com/everettjf/PocketNT/issues/245)).
+- **A mouse's wheel scrolls by lines** and not by screens, and programs that change the number of lines are heard ([#67](https://github.com/everettjf/PocketNT/issues/67)).
+- **Drawing with a finger** begins at once where the pointer is a cross, a pen or a brush, as in paint programs. It scrolls everywhere else.
+- **Keys on the screen**, for games: single keys, chosen, sized and placed by yourself. By [@voersumohaymon-rgb](https://github.com/voersumohaymon-rgb) ([#383](https://github.com/everettjf/PocketNT/pull/383)).
+- **Start among Android's apps**, for who wants it, by [@juliogiraldo](https://github.com/juliogiraldo) ([#387](https://github.com/everettjf/PocketNT/pull/387)). There is still one icon unless you turn it on.
+- **Games are told of video memory**: 512 MB to 1 GB of its own, by the phone's memory, where it was none, and DirectDraw said 32 MB ([#250](https://github.com/everettjf/PocketNT/issues/250)).
+- **32-bit programs with a browser inside** that ask Windows not to show them as hung no longer stop there ([#381](https://github.com/everettjf/PocketNT/issues/381)), by [@voersumohaymon-rgb](https://github.com/voersumohaymon-rgb) ([#384](https://github.com/everettjf/PocketNT/pull/384)).
+- **Programs that hand Windows a wrong address** get an error, as on a PC, instead of ending. By [@voersumohaymon-rgb](https://github.com/voersumohaymon-rgb) ([#391](https://github.com/everettjf/PocketNT/pull/391)). Programs that ask for Windows' first library by its known name get it, also by [@voersumohaymon-rgb](https://github.com/voersumohaymon-rgb) ([#389](https://github.com/everettjf/PocketNT/pull/389)).
+- **Programs installed for one user**, in AppData, start faster from the second time on, by [@BunnHack](https://github.com/BunnHack) ([#395](https://github.com/everettjf/PocketNT/pull/395)).
+- **ONLYOFFICE and ShareX** run in our tests, for x64, ShareX with its installer ([#361](https://github.com/everettjf/PocketNT/issues/361), [#367](https://github.com/everettjf/PocketNT/issues/367)).
+- **The GPU of more phones.** We have none of these, so please tell us how it goes:
+  - Where the driver shares memory in none of the ways so far, as on Huawei's Maleoon and some with a Mali, PocketNT tries Android's own buffers ([#146](https://github.com/everettjf/PocketNT/issues/146), [#111](https://github.com/everettjf/PocketNT/issues/111), [#294](https://github.com/everettjf/PocketNT/issues/294), [#300](https://github.com/everettjf/PocketNT/issues/300)).
+  - The Adreno 610 with newer drivers, by [@voersumohaymon-rgb](https://github.com/voersumohaymon-rgb) ([#385](https://github.com/everettjf/PocketNT/pull/385), [#382](https://github.com/everettjf/PocketNT/issues/382)); the same may help its relatives, such as the 619 ([#108](https://github.com/everettjf/PocketNT/issues/108)).
+  - One more possible cause of white pages with a Mali ([#148](https://github.com/everettjf/PocketNT/issues/148)).
+- **Not fixed yet**: Task Manager still shows 0 % for the processor most of the time ([#13](https://github.com/everettjf/PocketNT/issues/13), [#89](https://github.com/everettjf/PocketNT/issues/89), [#238](https://github.com/everettjf/PocketNT/issues/238)). Its counters answer now as Windows 11 26H2 expects, but that was not all.
+
 ## 0.2.8
 
 - **Downloading Windows on a bad connection.** The page now shows the speed, and says when there is no internet, when the server does not answer and when the connection is weak.

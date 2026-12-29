@@ -79,6 +79,7 @@
     <string name="error_no_chooser">這支手機沒有可用來選擇檔案的應用程式。</string>
     <string name="error_no_browser">找不到瀏覽器。網頁位址是 %1$s</string>
     <string name="error_setup">安裝已停止：%1$s</string>
+    <string name="setup_killed">Android 在「%1$s」這一步結束了安裝，很可能是為了釋出記憶體。請關閉其他應用程式、接上電源，讓 PocketNT 保持在前景，然後重新開始安裝。已下載的內容不會遺失。</string>
     <string name="bar_handle">顯示或隱藏選單</string>
     <string name="bar_hint">輕觸這裡開啟選單：鍵盤、程式和其他功能</string>
     <string name="bar_awake">螢幕保持開啟</string>

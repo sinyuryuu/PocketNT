@@ -87,6 +87,7 @@
     <string name="error_no_chooser">这台手机上没有可以选择文件的应用。</string>
     <string name="error_no_browser">没有找到浏览器。网址是 %1$s</string>
     <string name="error_setup">安装已停止：%1$s</string>
+    <string name="setup_killed">安卓在“%1$s”这一步结束了安装，很可能是为了释放内存。请关闭其他应用，接上电源，让 PocketNT 保持在前台，然后重新开始安装。已下载的内容不会丢失。</string>
 
     <string name="bar_handle">显示或隐藏菜单</string>
     <string name="bar_hint">点这里打开菜单：键盘、程序等</string>

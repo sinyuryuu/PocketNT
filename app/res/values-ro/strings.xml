@@ -79,6 +79,7 @@
     <string name="error_no_chooser">Acest telefon nu are nicio aplicație pentru alegerea fișierelor.</string>
     <string name="error_no_browser">Nu există niciun browser. Pagina este %1$s</string>
     <string name="error_setup">Instalarea s-a oprit: %1$s</string>
+    <string name="setup_killed">Android a oprit instalarea la pasul „%1$s”, cel mai probabil ca să elibereze memorie. Închideți celelalte aplicații, puneți telefonul la încărcat, țineți PocketNT în prim-plan și porniți din nou instalarea. Ce s-a descărcat se păstrează.</string>
     <string name="bar_handle">Afișează sau ascunde meniul</string>
     <string name="bar_hint">Atinge aici pentru meniu: tastatură, programe și altele</string>
     <string name="bar_awake">Ține ecranul pornit</string>

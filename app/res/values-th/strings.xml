@@ -79,6 +79,7 @@
     <string name="error_no_chooser">โทรศัพท์นี้ไม่มีแอปสำหรับเลือกไฟล์</string>
     <string name="error_no_browser">ไม่มีเบราว์เซอร์ หน้าเว็บคือ %1$s</string>
     <string name="error_setup">การติดตั้งหยุดลง: %1$s</string>
+    <string name="setup_killed">Android ปิดการติดตั้งที่ขั้นตอน “%1$s” น่าจะเพื่อคืนหน่วยความจำ ปิดแอปอื่น เสียบสายชาร์จ เปิด PocketNT ไว้ด้านหน้า แล้วเริ่มติดตั้งอีกครั้ง ส่วนที่ดาวน์โหลดแล้วยังอยู่</string>
     <string name="bar_handle">แสดงหรือซ่อนเมนู</string>
     <string name="bar_hint">แตะที่นี่เพื่อเปิดเมนู: แป้นพิมพ์ โปรแกรม และอื่นๆ</string>
     <string name="bar_awake">เปิดหน้าจอค้างไว้</string>

@@ -79,6 +79,7 @@
     <string name="error_no_chooser">Điện thoại này không có ứng dụng để chọn tệp.</string>
     <string name="error_no_browser">Không có trình duyệt. Địa chỉ trang là %1$s</string>
     <string name="error_setup">Quá trình cài đặt đã dừng: %1$s</string>
+    <string name="setup_killed">Android đã dừng việc cài đặt ở bước “%1$s”, nhiều khả năng để giải phóng bộ nhớ. Hãy đóng các ứng dụng khác, cắm sạc, giữ PocketNT ở phía trước rồi bắt đầu cài đặt lại. Phần đã tải xuống vẫn được giữ.</string>
     <string name="bar_handle">Hiện hoặc ẩn trình đơn</string>
     <string name="bar_hint">Nhấn vào đây để mở trình đơn: bàn phím, chương trình và các mục khác</string>
     <string name="bar_awake">Giữ màn hình luôn bật</string>

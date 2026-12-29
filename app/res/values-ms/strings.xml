@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Telefon ini tiada apl untuk memilih fail.</string>
     <string name="error_no_browser">Tiada penyemak imbas. Alamat halaman itu ialah %1$s</string>
     <string name="error_setup">Persediaan terhenti: %1$s</string>
+    <string name="setup_killed">Android menamatkan persediaan pada langkah “%1$s”, kemungkinan besar untuk mengosongkan memori. Tutup apl lain, sambungkan telefon ke pengecas, kekalkan PocketNT di hadapan dan mulakan semula. Apa yang telah dimuat turun masih disimpan.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Tunjukkan atau sembunyikan menu</string>

@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Ce téléphone n\'a pas d\'appli pour choisir des fichiers.</string>
     <string name="error_no_browser">Aucun navigateur n\'est installé. La page est %1$s</string>
     <string name="error_setup">L\'installation s\'est arrêtée : %1$s</string>
+    <string name="setup_killed">Android a arrêté l\'installation à l\'étape « %1$s », sans doute pour libérer de la mémoire. Fermez les autres applications, branchez le téléphone, gardez PocketNT au premier plan et relancez l\'installation. Ce qui a été téléchargé est conservé.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Afficher ou masquer le menu</string>

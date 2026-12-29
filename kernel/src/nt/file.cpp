@@ -1618,6 +1618,14 @@ NTSYS(NtOpenSection) {
         ke::Guard g;
         if (ke::Cell* cell = ke::find_name(path)) o = ke::proxy(cell);
     }
+    if (!o) {
+        // Programs that want ntdll.dll as it was before anyone changed it take it from here. The loader asks for the
+        // other DLLs too, and reads their files when they are not there.
+        const std::u16string up = upcase(path);
+        const char16_t* file = up == u"\\KNOWNDLLS\\NTDLL.DLL" ? u"\\??\\C:\\Windows\\System32\\ntdll.dll"
+                             : up == u"\\KNOWNDLLS32\\NTDLL.DLL" ? u"\\??\\C:\\Windows\\SysWOW64\\ntdll.dll" : nullptr;
+        if (file) o = open_image_section(file, s);
+    }
     if (!o) return st::OBJECT_NAME_NOT_FOUND;
     if (o->type != ObjType::Section) return st::OBJECT_TYPE_MISMATCH;
     put_word(c.arg(0), handles().insert(o, c.arg32(1), handle_attributes(c.arg(2))));

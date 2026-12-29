@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Bu telefonda dosya seçecek bir uygulama yok.</string>
     <string name="error_no_browser">Tarayıcı yok. Sayfa adresi: %1$s</string>
     <string name="error_setup">Kurulum durdu: %1$s</string>
+    <string name="setup_killed">Android, kurulumu “%1$s” adımında sonlandırdı; büyük olasılıkla bellek açmak için. Diğer uygulamaları kapatın, telefonu şarja takın, PocketNT\'yi önde tutun ve kurulumu yeniden başlatın. İndirilenler korunur.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Menüyü göster veya gizle</string>

@@ -17,6 +17,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <chrono>
 #include <thread>
 
 #include "file.hpp"
@@ -591,6 +592,8 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
 }
 
 [[noreturn]] void boot(const BootSpec& spec) {
+    const bool time_startup = g_verbose >= 1 && log_details();
+    const auto startup_began = time_startup ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     auto& as = AddressSpace::get();
     auto& proc = process();
     proc.pid = static_cast<u64>(getpid()) * 8;
@@ -668,6 +671,10 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     if (!exe->img.runs()) fatal("%s is not a 64-bit program", narrow(image_dos).c_str());
     s = eb ? st::SUCCESS : map_image(exe, eb);
     if (!nt_success(s)) fatal("cannot map %s (0x%x)", narrow(image_dos).c_str(), s);
+    if (time_startup) {
+        const auto startup_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - startup_began).count();
+        logf("[boot] %s mapped in %lld ms", narrow(image_dos).c_str(), static_cast<long long>(startup_ms));
+    }
     proc.image_base = eb;
     proc.image_path = dos_to_nt(image_dos);
     if (struct stat sb; fstat(exe->fd, &sb) == 0) {

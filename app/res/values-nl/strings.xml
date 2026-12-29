@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Deze telefoon heeft geen app om bestanden mee te kiezen.</string>
     <string name="error_no_browser">Er is geen browser. De pagina is %1$s</string>
     <string name="error_setup">De installatie is gestopt: %1$s</string>
+    <string name="setup_killed">Android heeft de installatie bij de stap ‘%1$s’ beëindigd, waarschijnlijk om geheugen vrij te maken. Sluit andere apps, sluit de telefoon aan op de lader, houd PocketNT op de voorgrond en start de installatie opnieuw. Wat gedownload is, blijft bewaard.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Menu tonen of verbergen</string>

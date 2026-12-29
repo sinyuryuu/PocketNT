@@ -782,11 +782,12 @@ void build_hardware(RegNode& machine) {
         set_dword(c, u"~MHz", i < cpu.max_mhz.size() && cpu.max_mhz[i] ? cpu.max_mhz[i] : 2000);
         // The processor's identification registers, as "CP" and the register's encoding. Linux answers for them, from 4.11 on.
         // Before that, those of a program (S3_3) can be read, and for the others stands what Linux says that the processor has.
+        // Volatile, or the compiler reads them ahead of the question whether they can be read.
         const unsigned long has = processor_features();
 #define PN_ID(name, reg)                                                       \
     {                                                                          \
         u64 v = 0;                                                             \
-        if (readable || reg[3] == '3') __asm__("mrs %0, " reg : "=r"(v));      \
+        if (readable || reg[3] == '3') __asm__ volatile("mrs %0, " reg : "=r"(v)); \
         else v = id_register(reg, i);                                          \
         set_qword(c, name, v);                                                 \
     }

@@ -95,6 +95,7 @@
     <string name="error_no_chooser">V tomto telefonu není aplikace pro výběr souborů.</string>
     <string name="error_no_browser">Není k dispozici žádný prohlížeč. Adresa stránky: %1$s</string>
     <string name="error_setup">Instalace se zastavila: %1$s</string>
+    <string name="setup_killed">Android ukončil instalaci v kroku „%1$s“, nejspíš aby uvolnil paměť. Zavřete ostatní aplikace, připojte telefon k nabíječce, nechte PocketNT v popředí a spusťte instalaci znovu. Co se stáhlo, zůstává.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Zobrazit nebo skrýt nabídku</string>

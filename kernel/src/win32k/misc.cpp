@@ -277,7 +277,10 @@ NTSYS(NtUserTransformRect) { return 1; }
 NTSYS(NtUserTransformPoint) { return 1; }
 
 // NtUserGetGuiResources(hProcess, uiFlags) -> handle count
-NTSYS(NtUserGetGuiResources) { return 0; }
+NTSYS(NtUserGetGuiResources) {
+    const u32 what = c.arg32(1);
+    return (what == 0 || what == 2) && c.arg(0) == ~u64{0} ? gdi_count() : 0;  // GR_GDIOBJECTS, and its peak: of the caller
+}
 
 // Get/SetProcessDefaultLayout: how windows without a parent or owner are laid out, LAYOUT_RTL 1
 u32 g_default_layout = 0;

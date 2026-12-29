@@ -18,7 +18,6 @@ NTSTATUS afd_read_write(Call& c, const std::shared_ptr<File>& f, bool write);
 // iosb: only that request; thread: only what it asked for. False if there was none.
 bool afd_cancel(const std::shared_ptr<File>& f, u64 iosb, Thread* thread);
 void afd_closed(File& f);
-std::string afd_peer(const File& f);  // the address of the other side, for the trace of this test build
 
 // The same machinery for other files whose descriptor can be polled (pipes). `attempt` tries once and
 // says whether the request is finished; with `end` set it has to be, with that status.

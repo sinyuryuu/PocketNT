@@ -93,6 +93,8 @@ struct Thread : Object {
     // For Windows' translator: this thread may write to translated code, and what the kernel wrote to for it (trap.cpp).
     bool writes_code = false;
     std::vector<u64> wrote_code;
+    // How often the system call it is in read or wrote where the program has no memory (see pass_over in trap.cpp).
+    u32 bad_pointer = 0;
     std::shared_ptr<Object> token;  // set while it impersonates
     std::shared_ptr<Process> remote;  // the initial thread of a child process
     bool remote_started = false;
@@ -127,7 +129,6 @@ void context_to_uc(const Context& c, ucontext_t* uc);
 
 // Installs signal handlers and the seccomp filter. Call before mapping any Windows code.
 void trap_init();
-void trace_for_a_while();  // syscall.cpp, on SIGPROF
 void trap_report_init();  // SIGUSR2 makes a thread log where it is
 // Per-thread setup: alternate signal stack and host x18 area.
 void trap_thread_init(Thread* th);

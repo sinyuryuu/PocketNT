@@ -79,6 +79,7 @@
     <string name="error_no_chooser">このスマートフォンには、ファイルを選択するためのアプリがありません。</string>
     <string name="error_no_browser">ブラウザがありません。ページのアドレスは %1$s です</string>
     <string name="error_setup">セットアップが停止しました: %1$s</string>
+    <string name="setup_killed">「%1$s」の段階で Android がセットアップを終了しました。メモリを空けるためと思われます。ほかのアプリを閉じ、充電器につなぎ、PocketNT を前面に表示したまま、もう一度セットアップを始めてください。ダウンロード済みの分は残っています。</string>
     <string name="bar_handle">メニューの表示/非表示</string>
     <string name="bar_hint">ここをタップするとメニューが開きます: キーボード、プログラムなど</string>
     <string name="bar_awake">画面をオンのままにする</string>

@@ -432,6 +432,50 @@ StackGrowth grow_stack(u64 addr) {
     return StackGrowth::None;
 }
 
+// A program may hand a service an address where it has no memory. Windows answers with STATUS_ACCESS_VIOLATION, and the
+// program goes on. The services here read and write such addresses directly, with locks held and objects half made, so
+// they cannot be left in the middle: the access is passed over instead, as if there were zeros, the service comes to its
+// end, and dispatch_syscall gives the answer. Exclusive and atomic accesses are not passed over.
+static bool pass_over(ucontext_t* uc, u64 addr) {
+    Thread* th = t_self;
+    if (!th || !th->in_call.load() || th->bad_pointer >= 100000) return false;  // a service that does not end by itself
+    auto& m = uc->uc_mcontext;
+    const u32 w = *gp<u32>(m.pc), size = w >> 30, n = w >> 5 & 31, t = w & 31;
+    const bool vector = w >> 26 & 1;
+    i64 step = 0;  // what the address register moves by
+    bool load = false;
+    u32 t2 = 31;
+    bool pair = false;
+    if ((w & 0xFFFFFFE0) == 0xD50B7420) {  // DC ZVA, of memset
+    } else if ((w & 0x3A000000) == 0x28000000) {  // LDP, STP
+        load = w >> 22 & 1, pair = true, t2 = w >> 10 & 31;
+        const u32 scale = vector ? 2 + size : 2 + (size >> 1);
+        if (w >> 23 & 1) step = (static_cast<i64>(static_cast<u64>(w >> 15 & 0x7F) << 57) >> 57) * (i64{1} << scale);
+    } else if ((w & 0x3B000000) == 0x39000000 || (w & 0x3B200000) == 0x38000000 || (w & 0x3B200C00) == 0x38200800) {
+        const u32 opc = w >> 22 & 3;
+        load = vector ? opc & 1 : opc != 0;
+        if ((w & 0x3B200400) == 0x38000400) step = static_cast<i64>(static_cast<u64>(w >> 12 & 0x1FF) << 55) >> 55;
+    } else if ((w & 0x3FBFFC00) == 0x089FFC00) {  // STLR, LDAR
+        load = w >> 22 & 1;
+    } else {
+        return false;
+    }
+    if (load && vector) {
+        auto* f = fpsimd_of(uc);
+        if (!f) return false;
+        f->vregs[t] = 0;
+        if (pair) f->vregs[t2] = 0;
+    } else if (load) {
+        if (t != 31) m.regs[t] = 0;
+        if (t2 != 31) m.regs[t2] = 0;
+    }
+    if (step) (n == 31 ? m.sp : m.regs[n]) += static_cast<u64>(step);
+    if (!th->bad_pointer++)
+        PN_INFO("[syscall] no memory at %llx, which a service was given (pc=%llx lr=%llx)", (unsigned long long)addr, (unsigned long long)m.pc, (unsigned long long)m.regs[30]);
+    m.pc += 4;
+    return true;
+}
+
 static void on_fault(int sig, siginfo_t* si, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
@@ -449,6 +493,7 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
         s->sig = sig, s->code = si->si_code, s->addr = reinterpret_cast<u64>(si->si_addr);
         siglongjmp(s->back, 1);
     }
+    if (sig == SIGSEGV && host_pc(pc) && pass_over(uc, reinterpret_cast<u64>(si->si_addr))) return;
     if (host_pc(pc) || !g_ntdll.KiUserExceptionDispatcher) dump_and_die(strsignal(sig), si, uc);
     leave_piece(uc);
     leave_detour(uc, true);
@@ -1012,12 +1057,6 @@ void trap_report_init() {
         errno = e;
     };
     sigaction(SIGUSR2, &sa, nullptr);
-    sa.sa_sigaction = [](int, siginfo_t*, void*) {
-        int e = errno;
-        trace_for_a_while();
-        errno = e;
-    };
-    sigaction(SIGPROF, &sa, nullptr);
 }
 
 void trap_init() {

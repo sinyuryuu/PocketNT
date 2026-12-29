@@ -95,6 +95,7 @@
     <string name="error_no_chooser">इस फ़ोन पर फ़ाइलें चुनने वाला कोई ऐप्लिकेशन नहीं है.</string>
     <string name="error_no_browser">कोई ब्राउज़र नहीं है. पेज का पता: %1$s</string>
     <string name="error_setup">सेटअप रुक गया: %1$s</string>
+    <string name="setup_killed">Android ने “%1$s” चरण पर सेटअप बंद कर दिया, संभवतः मेमोरी खाली करने के लिए। दूसरे ऐप बंद करें, फ़ोन को चार्जर से जोड़ें, PocketNT को सामने रखें और सेटअप फिर से शुरू करें। जो डाउनलोड हो चुका है वह बना रहेगा।</string>
 
     <!-- The bar -->
     <string name="bar_handle">मेन्यू दिखाएं या छिपाएं</string>

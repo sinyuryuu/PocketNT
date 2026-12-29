@@ -165,44 +165,23 @@ There is no 0.2.4: the app's languages are part of this version.
 
 - The download of Windows says what is wrong with the connection, and tries again by itself for longer. One icon among Android's apps instead of two.
 
-## 0.2.9: Many fixes
+## 0.2.9: Many fixes (done)
 
-A larger one, for what users reported since 0.2.5. What can be seen on our own phone comes first, since there we can tell that it is fixed.
+What users reported since 0.2.5; the [changelog](https://github.com/everettjf/PocketNT/blob/main/CHANGELOG.md) has all of it.
 
-**1. The desktop and its windows**
-
-- Task Manager shows the use of the processor again, which stays at 0 % in 0.2.8, and gets its page for the GPU ([#13](https://github.com/everettjf/PocketNT/issues/13), [#89](https://github.com/everettjf/PocketNT/issues/89), [#238](https://github.com/everettjf/PocketNT/issues/238)).
-- Start is as fast as the rest ([#380](https://github.com/everettjf/PocketNT/issues/380)), a tap on it always counts ([#277](https://github.com/everettjf/PocketNT/issues/277)), *Pin to Start* and *Pin to Quick access* keep what they are given, and new programs are in groups ([#67](https://github.com/everettjf/PocketNT/issues/67)). Its menu puts a program on the desktop ([#388](https://github.com/everettjf/PocketNT/issues/388)).
-- A maximized window with a frame of its own, such as Chrome's, fills the screen; now a strip stays free at both sides ([#366](https://github.com/everettjf/PocketNT/issues/366)).
-- Icons on the desktop keep their pictures ([#277](https://github.com/everettjf/PocketNT/issues/277)). Windows do not flicker while their size changes ([#262](https://github.com/everettjf/PocketNT/issues/262), [#245](https://github.com/everettjf/PocketNT/issues/245)).
-- The desktop lies, stands or turns with the phone, as one chooses ([#378](https://github.com/everettjf/PocketNT/issues/378)).
-
-**2. Touch, mouse and keys**
-
-- A mouse's wheel scrolls by lines and not by screens ([#67](https://github.com/everettjf/PocketNT/issues/67)), and a finger scrolls Task Manager and File Explorer as smoothly as Edge.
-- Painting with a finger, as in paint.net, begins at once and not after a rest.
-- Single keys on the screen, for games ([#383](https://github.com/everettjf/PocketNT/pull/383), done), and Start among Android's apps for who wants it ([#387](https://github.com/everettjf/PocketNT/pull/387), done).
-
-**3. Windows stays open, and its setup finishes**
-
-- Fewer processes and less memory, so that Android ends Windows less often ([#6](https://github.com/everettjf/PocketNT/issues/6), [#79](https://github.com/everettjf/PocketNT/issues/79), [#94](https://github.com/everettjf/PocketNT/issues/94), [#99](https://github.com/everettjf/PocketNT/issues/99), [#150](https://github.com/everettjf/PocketNT/issues/150), [#343](https://github.com/everettjf/PocketNT/issues/343)).
-- Setup with 4 GB of memory ([#365](https://github.com/everettjf/PocketNT/issues/365)), and setups that stop for reasons we do not know yet ([#276](https://github.com/everettjf/PocketNT/issues/276), [#314](https://github.com/everettjf/PocketNT/issues/314), [#331](https://github.com/everettjf/PocketNT/issues/331), [#386](https://github.com/everettjf/PocketNT/issues/386)): the app is to say at which step and why.
-
-**4. Programs**
-
-- Microsoft Office with an MSI: 2007, 2010 and 2016 ([#302](https://github.com/everettjf/PocketNT/issues/302), [#280](https://github.com/everettjf/PocketNT/issues/280), [#373](https://github.com/everettjf/PocketNT/issues/373)). Click-to-Run needs services that PocketNT does not have, and is not promised.
-- ONLYOFFICE's white window ([#361](https://github.com/everettjf/PocketNT/issues/361)), ShareX' installer ([#367](https://github.com/everettjf/PocketNT/issues/367)), 32-bit programs with CEF ([#381](https://github.com/everettjf/PocketNT/issues/381)), MoreLogin's login ([#307](https://github.com/everettjf/PocketNT/issues/307)).
-- Games are told of a sensible amount of video memory; now it is 32 MB, too little for some, such as Pro Evolution Soccer ([#250](https://github.com/everettjf/PocketNT/issues/250)). Unity games that stay black ([#202](https://github.com/everettjf/PocketNT/issues/202)).
-- Remote Desktop to a real computer ([#289](https://github.com/everettjf/PocketNT/issues/289)).
-
-**5. The GPU of more phones.** We cannot see these ourselves, so they count as fixed when their users say so.
-
-- Adreno 610 with newer drivers ([#385](https://github.com/everettjf/PocketNT/pull/385), done; [#382](https://github.com/everettjf/PocketNT/issues/382), [#296](https://github.com/everettjf/PocketNT/issues/296), [#297](https://github.com/everettjf/PocketNT/issues/297)).
-- White pages with a Mali ([#148](https://github.com/everettjf/PocketNT/issues/148)), and drivers that share no memory ([#294](https://github.com/everettjf/PocketNT/issues/294), [#300](https://github.com/everettjf/PocketNT/issues/300), [#149](https://github.com/everettjf/PocketNT/issues/149), [#108](https://github.com/everettjf/PocketNT/issues/108), [#146](https://github.com/everettjf/PocketNT/issues/146), [#111](https://github.com/everettjf/PocketNT/issues/111)): Android's own buffers are tried as another way.
-
-**Done when** every point of 1 to 3 that shows on the Pixel is fixed and has a test, the programs of 4 are tried again, and each reporter knows what became of the report.
+- **The desktop**: Start is quick, has what is new, and puts programs on the desktop. Maximized windows fill the screen, and nothing flickers while a window's size changes. Landscape, portrait, or as the phone is held.
+- **Touch, mouse and keys**: the wheel goes by lines, a finger draws at once in paint programs, and there are single keys for games.
+- **Windows stays open, and its setup finishes**: a large leak of memory is gone, and Setup says at which step it stopped and why.
+- **Programs**: ONLYOFFICE and ShareX run, and games are told of enough video memory.
+- **The GPU of more phones**: Android's own buffers as a fifth way to share memory, and the Adreno 610 with newer drivers. Only users with such phones can confirm these.
 
 ## After that
+
+Left over from 0.2.9:
+
+- **Task Manager's processor column** ([#13](https://github.com/everettjf/PocketNT/issues/13), [#89](https://github.com/everettjf/PocketNT/issues/89), [#238](https://github.com/everettjf/PocketNT/issues/238)) shows 0 % most of the time with Windows 11 26H2, and the right numbers now and then. The counters it asks for are answered; what decides between the two is not found yet. Its page for the GPU comes after that.
+- **Microsoft Office with an MSI**: 2007, 2010 and 2016 ([#302](https://github.com/everettjf/PocketNT/issues/302), [#280](https://github.com/everettjf/PocketNT/issues/280), [#373](https://github.com/everettjf/PocketNT/issues/373)). We have none to try with, so this needs logs. Click-to-Run needs services that PocketNT does not have, and is not promised.
+- **Remote Desktop to a real computer** ([#289](https://github.com/everettjf/PocketNT/issues/289)), MoreLogin's login ([#307](https://github.com/everettjf/PocketNT/issues/307)), and the Unity game that stays black ([#202](https://github.com/everettjf/PocketNT/issues/202)).
 
 Larger pieces, which would hold up the fixes:
 

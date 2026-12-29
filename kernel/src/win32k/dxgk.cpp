@@ -93,6 +93,9 @@ u64 display_clock() {
 // The GPU uses the phone's memory. Half of that is what a program may have of it: Android ends us for much more.
 u64 memory_for_pictures() { return host_memory().total / 2; }
 
+// A phone's GPU has no memory of its own. Games ask for some all the same, as a PC's sets some aside: with none, DirectDraw tells of 32 MB.
+u64 memory_aside() { return std::min<u64>(host_memory().total / 8, 1ull << 30) & ~u64{0xFFFFF}; }
+
 void put(u64 at, std::u16string_view v) {
     std::memcpy(gp<void>(at), v.data(), v.size() * 2);
     *gp<u16>(at + v.size() * 2) = 0;
@@ -234,7 +237,8 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
         return st::SUCCESS;
     case 3: {  // GETSEGMENTSIZE {dedicated video, dedicated system, shared}
         if (size < 0x18) return st::BUFFER_TOO_SMALL;
-        gp<u64>(data)[0] = gp<u64>(data)[1] = 0;
+        gp<u64>(data)[0] = memory_aside();
+        gp<u64>(data)[1] = 0;
         gp<u64>(data)[2] = memory_for_pictures();
         return st::SUCCESS;
     }
@@ -613,11 +617,12 @@ NTSYS(NtGdiDdDDIQueryVideoMemoryInfo) {
         for (auto& [h, o] : g_objects)
             if (o->type == Object::Allocation) used += o->size;
     }
-    const bool shared = *gp<u32>(p + 0xC) == 1;  // the adapter has no memory of its own
-    gp<u64>(p + 0x10)[0] = shared ? total : 0;
-    gp<u64>(p + 0x10)[1] = shared ? used : 0;
+    // Local, 0, and the rest, 1. Where processor and GPU have the same memory, all of it is local.
+    const bool local = *gp<u32>(p + 0xC) == 0;
+    gp<u64>(p + 0x10)[0] = local ? total : 0;
+    gp<u64>(p + 0x10)[1] = local ? used : 0;
     gp<u64>(p + 0x10)[2] = 0;
-    gp<u64>(p + 0x10)[3] = shared ? total / 2 : 0;
+    gp<u64>(p + 0x10)[3] = local ? total / 2 : 0;
     return st::SUCCESS;
 }
 

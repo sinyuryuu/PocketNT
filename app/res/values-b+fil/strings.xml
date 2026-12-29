@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Walang app sa teleponong ito para sa pagpili ng mga file.</string>
     <string name="error_no_browser">Walang browser. Ito ang page: %1$s</string>
     <string name="error_setup">Huminto ang pag-set up: %1$s</string>
+    <string name="setup_killed">Isinara ng Android ang Setup sa hakbang na “%1$s”, malamang para magbakante ng memory. Isara ang ibang app, isaksak ang telepono, panatilihing nasa harap ang PocketNT at simulan ulit ang Setup. Hindi mawawala ang na-download na.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Ipakita o itago ang menu</string>

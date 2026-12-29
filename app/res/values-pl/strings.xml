@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Na tym telefonie nie ma aplikacji do wybierania plików.</string>
     <string name="error_no_browser">Brak przeglądarki. Adres strony: %1$s</string>
     <string name="error_setup">Instalacja została przerwana: %1$s</string>
+    <string name="setup_killed">Android zakończył instalację na etapie „%1$s”, najpewniej aby zwolnić pamięć. Zamknij inne aplikacje, podłącz telefon do ładowarki, zostaw PocketNT na pierwszym planie i uruchom instalację ponownie. To, co pobrano, zostaje.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Pokaż lub ukryj menu</string>

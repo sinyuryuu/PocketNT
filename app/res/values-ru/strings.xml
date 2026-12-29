@@ -95,6 +95,7 @@
     <string name="error_no_chooser">На этом телефоне нет приложения для выбора файлов.</string>
     <string name="error_no_browser">Браузер не найден. Адрес страницы: %1$s</string>
     <string name="error_setup">Установка прервана: %1$s</string>
+    <string name="setup_killed">Android завершил установку на шаге «%1$s», скорее всего чтобы освободить память. Закройте другие приложения, подключите телефон к зарядке, не сворачивайте PocketNT и начните установку снова. Всё скачанное сохранено.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Показать или скрыть меню</string>

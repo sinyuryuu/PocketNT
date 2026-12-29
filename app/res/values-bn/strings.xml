@@ -95,6 +95,7 @@
     <string name="error_no_chooser">এই ফোনে ফাইল বেছে নেওয়ার কোনো অ্যাপ নেই।</string>
     <string name="error_no_browser">কোনো ব্রাউজার নেই। পৃষ্ঠাটির ঠিকানা: %1$s</string>
     <string name="error_setup">সেটআপ থেমে গেছে: %1$s</string>
+    <string name="setup_killed">Android “%1$s” ধাপে সেটআপ বন্ধ করে দিয়েছে, সম্ভবত মেমোরি খালি করতে। অন্য অ্যাপ বন্ধ করুন, ফোন চার্জে লাগান, PocketNT সামনে রাখুন এবং আবার সেটআপ শুরু করুন। যা ডাউনলোড হয়েছে তা থাকবে।</string>
 
     <!-- The bar -->
     <string name="bar_handle">মেনু দেখান বা লুকান</string>

@@ -95,6 +95,7 @@
     <string name="error_no_chooser">Auf diesem Smartphone gibt es keine App zum Auswählen von Dateien.</string>
     <string name="error_no_browser">Es ist kein Browser vorhanden. Die Seite ist %1$s</string>
     <string name="error_setup">Die Einrichtung wurde abgebrochen: %1$s</string>
+    <string name="setup_killed">Android hat die Einrichtung beim Schritt „%1$s“ beendet, wahrscheinlich um Arbeitsspeicher freizugeben. Schließen Sie andere Apps, stecken Sie das Telefon ans Ladegerät, lassen Sie PocketNT im Vordergrund und starten Sie die Einrichtung erneut. Was heruntergeladen wurde, bleibt erhalten.</string>
 
     <!-- The bar -->
     <string name="bar_handle">Menü ein- oder ausblenden</string>

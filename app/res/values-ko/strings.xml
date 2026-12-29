@@ -79,6 +79,7 @@
     <string name="error_no_chooser">이 휴대전화에는 파일을 선택할 수 있는 앱이 없습니다.</string>
     <string name="error_no_browser">브라우저가 없습니다. 페이지 주소: %1$s</string>
     <string name="error_setup">설치가 중단되었습니다: %1$s</string>
+    <string name="setup_killed">“%1$s” 단계에서 Android가 설치를 종료했습니다. 메모리를 확보하기 위해서였을 가능성이 큽니다. 다른 앱을 닫고, 충전기를 연결하고, PocketNT를 화면에 띄워 둔 채 설치를 다시 시작하세요. 다운로드한 내용은 그대로 남아 있습니다.</string>
     <string name="bar_handle">메뉴 표시 또는 숨기기</string>
     <string name="bar_hint">메뉴를 열려면 여기를 탭하세요: 키보드, 프로그램 등</string>
     <string name="bar_awake">화면 켜진 상태로 유지</string>

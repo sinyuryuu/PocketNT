@@ -90,6 +90,7 @@
     <string name="error_no_chooser">لا يوجد على هذا الهاتف تطبيق لاختيار الملفات.</string>
     <string name="error_no_browser">لا يوجد متصفح. عنوان الصفحة: %1$s</string>
     <string name="error_setup">توقف الإعداد: %1$s</string>
+    <string name="setup_killed">أنهى أندرويد الإعداد عند الخطوة «%1$s»، على الأرجح لتحرير الذاكرة. أغلق التطبيقات الأخرى، ووصّل الهاتف بالشاحن، وأبقِ PocketNT في المقدمة، ثم ابدأ الإعداد من جديد. ما تم تنزيله محفوظ.</string>
 
     <!-- The bar -->
     <string name="bar_handle">إظهار القائمة أو إخفاؤها</string>
