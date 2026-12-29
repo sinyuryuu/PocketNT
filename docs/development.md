@@ -200,6 +200,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
+| `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `opening` | Files and links lead to a program that is there; the picture of the desktop is kept, and windows hear of a new one |

@@ -21,9 +21,14 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard, u64 from) {
     i32 sx, sy;
     if (keyboard) set_cursor_pos((w->rect().left + w->rect().right) / 2, w->rect().top + dp(12));
     cursor_pos(sx, sy);
-    if (!keyboard) {  // where the button went down; the pointer may be further by now
+    if (!keyboard && from) {  // where the button went down; the pointer may be further by now
         sx = static_cast<i16>(from);
         sy = static_cast<i16>(from >> 16);
+    } else if (!keyboard && (q.last.x || q.last.y)) {
+        // A program that draws its own title bar gives the command itself and names no place, as Qt does. The move starts
+        // where the message that the program handles found the pointer, not in the corner of the screen.
+        sx = q.last.x;
+        sy = q.last.y;
     }
     bool move = hit == 2;
     if (move && (w->style() & WS_MINIMIZE)) return;
