@@ -1032,6 +1032,13 @@ NTSTATUS afd_open(const std::u16string& name, u64 ea, u32 ea_len, std::shared_pt
     return st::SUCCESS;
 }
 
+std::string afd_peer(const File& f) {
+    sockaddr_storage a{};
+    socklen_t n = sizeof a;
+    if (!f.sock || f.sock->fd < 0 || getpeername(f.sock->fd, reinterpret_cast<sockaddr*>(&a), &n) != 0) return "not connected";
+    return a.ss_family == AF_INET || a.ss_family == AF_INET6 ? address_text(a) : "local";
+}
+
 void afd_closed(File& f) {
     // Whoever still waits on the socket learns about it from the network thread, which drops it then.
     if (f.sock.use_count() == 1 && f.sock->fd < 0) return;
