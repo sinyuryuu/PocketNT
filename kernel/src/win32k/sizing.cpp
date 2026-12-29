@@ -15,18 +15,18 @@ static u64 send_rect(Call& c, Window* w, u32 msg, u64 wp, Rect& r) {
 }
 
 // hit: HTCAPTION 2 moves; HTLEFT 10 ... HTBOTTOMRIGHT 17 size.
-void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard, u64 from) {
+void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
     u64 h = w->hwnd;
     Queue& q = queue_of(w->tid);
+    // A program may ask for it when the button is up again, after a tap on the title bar that it draws. Windows does nothing
+    // then. Here the window would go along with the pointer, and have the mouse to itself, with no button to end it.
+    if (!keyboard && !(q.keys[1] & 0x80)) return;
     i32 sx, sy;
     if (keyboard) set_cursor_pos((w->rect().left + w->rect().right) / 2, w->rect().top + dp(12));
     cursor_pos(sx, sy);
-    if (!keyboard && from) {  // where the button went down; the pointer may be further by now
-        sx = static_cast<i16>(from);
-        sy = static_cast<i16>(from >> 16);
-    } else if (!keyboard && (q.last.x || q.last.y)) {
-        // A program that draws its own title bar gives the command itself and names no place, as Qt does. The move starts
-        // where the message that the program handles found the pointer, not in the corner of the screen.
+    if (!keyboard && (q.last.x || q.last.y)) {
+        // Where the message that the program handles found the pointer, which may be further by now. The place in the command
+        // itself says nothing: programs that draw their own title bar give the command too, Qt with 0 for it and LINE with -1.
         sx = q.last.x;
         sy = q.last.y;
     }
