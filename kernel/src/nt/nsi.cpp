@@ -4,6 +4,7 @@
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <linux/if_link.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
@@ -74,6 +75,38 @@ void find_gateway(std::vector<Interface>& all) {
         }
     }
     ::close(nl);
+}
+
+// What went through an interface, as Android's kernel counted it: all that the phone sent and received, as it is the phone's network
+// that Windows uses. An app cannot read /proc/net/dev or list the links, but it may ask for the counters of one. Zeros where not.
+rtnl_link_stats64 traffic(u32 index) {
+    rtnl_link_stats64 all{};
+    int nl = ::socket(AF_NETLINK, SOCK_RAW | SOCK_CLOEXEC, NETLINK_ROUTE);
+    if (nl < 0) return all;
+    struct {
+        nlmsghdr h;
+        if_stats_msg m;
+    } req{};
+    req.h.nlmsg_len = NLMSG_LENGTH(sizeof(if_stats_msg));
+    req.h.nlmsg_type = RTM_GETSTATS;
+    req.h.nlmsg_flags = NLM_F_REQUEST;
+    req.m.ifindex = index;
+    req.m.filter_mask = IFLA_STATS_FILTER_BIT(IFLA_STATS_LINK_64);
+    timeval tv{0, 200000};
+    setsockopt(nl, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    alignas(nlmsghdr) char buf[4096];
+    if (::send(nl, &req, req.h.nlmsg_len, 0) > 0) {
+        ssize_t n = ::recv(nl, buf, sizeof buf, 0);
+        auto* h = reinterpret_cast<nlmsghdr*>(buf);
+        if (n > 0 && h->nlmsg_type == RTM_NEWSTATS) {
+            int left = static_cast<int>(NLMSG_PAYLOAD(h, sizeof(if_stats_msg)));
+            auto* t = reinterpret_cast<rtattr*>(static_cast<char*>(NLMSG_DATA(h)) + NLMSG_ALIGN(sizeof(if_stats_msg)));
+            for (; RTA_OK(t, left); t = RTA_NEXT(t, left))
+                if (t->rta_type == IFLA_STATS_LINK_64) std::memcpy(&all, RTA_DATA(t), std::min<size_t>(sizeof all, RTA_PAYLOAD(t)));
+        }
+    }
+    ::close(nl);
+    return all;
 }
 
 u8 prefix_of(const sockaddr* mask) {
@@ -195,6 +228,21 @@ void interface_row(const Interface& i, Row& r) {
     u64 speed = i.type == 24 ? 1073741824ull : 1000000000ull;
     put(dy, 24, speed);
     put(dy, 32, speed);
+    // The counters. wininet takes an interface that no packet ever went through for one without a network, and programs that ask it
+    // whether they are online then do not even try. Linux does not tell a broadcast from other packets, nor the bytes of each kind.
+    const rtnl_link_stats64 t = traffic(i.index);
+    const u64 many = std::min<u64>(t.multicast, t.rx_packets);
+    put<u64>(dy, 0x40, t.rx_dropped);
+    put<u64>(dy, 0x48, t.rx_errors);
+    put<u64>(dy, 0x50, t.rx_bytes);
+    put<u64>(dy, 0x58, t.rx_packets - many);
+    put<u64>(dy, 0x60, many);  // to more than one
+    put<u64>(dy, 0x70, t.tx_bytes);
+    put<u64>(dy, 0x78, t.tx_packets);
+    put<u64>(dy, 0x90, t.tx_errors);
+    put<u64>(dy, 0x98, t.tx_dropped);
+    put<u64>(dy, 0xA0, t.rx_bytes);  // of packets to one
+    put<u64>(dy, 0xB8, t.tx_bytes);
     put<u32>(dy, 0xD0, 1);  // the compartment
     std::string& st = r.part[3];
     st.resize(0x258);
@@ -211,7 +259,8 @@ void interface_row(const Interface& i, Row& r) {
     if (i.type == 71) put<u32>(st, 596, 9);  // NdisPhysicalMediumNative802_11
 }
 
-void adapter_row(const Interface& i, Row& r) {  // the same interface for GetAdaptersAddresses
+// The same interface for GetAdaptersAddresses, and for GetIfEntry2Ex when it is asked for all but the counters.
+void adapter_row(const Interface& i, Row& r) {
     put(r.part[0], 0, i.luid());
     std::string& dy = r.part[2];
     dy.resize(0x290);
@@ -222,8 +271,10 @@ void adapter_row(const Interface& i, Row& r) {  // the same interface for GetAda
     put_hardware_address(dy, 0x224, i);
     put_hardware_address(dy, 0x246, i);  // the one it was made with
     u64 speed = i.type == 24 ? 1073741824ull : 1000000000ull;
+    put<u32>(dy, 0x268, 1);  // up, as the administrator has it
     put(dy, 0x270, speed);
     put(dy, 0x278, speed);
+    put<u32>(dy, 0x284, i.up ? 1 : 2);  // media connected
     std::string& st = r.part[3];
     st.resize(0x238);
     put<u32>(st, 0, i.index);
@@ -232,6 +283,9 @@ void adapter_row(const Interface& i, Row& r) {  // the same interface for GetAda
     put<u32>(st, 0x20C, i.type == 24 ? 1 : 2);
     put<u32>(st, 0x214, 1);  // a dedicated connection
     put_bytes(st, 0x218, i.guid_bytes, 16);
+    put<u32>(st, 0x228, i.type != 24);  // has a connector
+    put<u32>(st, 0x22C, i.type != 24);  // is hardware
+    if (i.type == 71) put<u32>(st, 0x234, 9);  // NdisPhysicalMediumNative802_11
 }
 
 void address_row(const Interface& i, const Interface::Address& a, bool v6, Row& r) {

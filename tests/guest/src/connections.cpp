@@ -36,6 +36,27 @@ static void table(const char* what, TCP_TABLE_CLASS which, u_short port) {
     free(t);
 }
 
+// Whether the computer is online: programs look for a network card that is connected and that packets went through. They ask for
+// its state with the counters and without, and it is the same one.
+static void online(const IP_ADAPTER_ADDRESSES* all) {
+    const auto entry = (DWORD(WINAPI*)(int, MIB_IF_ROW2*))(void*)GetProcAddress(GetModuleHandleW(L"iphlpapi.dll"), "GetIfEntry2Ex");
+    int up = 0, connected = 0, alike = 0, used = 0;
+    for (auto* i = all; i; i = i->Next) {
+        if (i->IfType == IF_TYPE_SOFTWARE_LOOPBACK || i->OperStatus != IfOperStatusUp) continue;
+        MIB_IF_ROW2 whole = {}, state = {};
+        whole.InterfaceLuid = state.InterfaceLuid = i->Luid;
+        ++up;
+        if (entry(0 /*MibIfEntryNormal*/, &whole) || entry(2 /*MibIfEntryNormalWithoutStatistics*/, &state)) continue;
+        connected += state.AdminStatus == NET_IF_ADMIN_STATUS_UP && state.MediaConnectState == MediaConnectStateConnected;
+        alike += state.AdminStatus == whole.AdminStatus && state.MediaConnectState == whole.MediaConnectState &&
+                 state.PhysicalMediumType == whole.PhysicalMediumType &&
+                 state.InterfaceAndOperStatusFlags.HardwareInterface == whole.InterfaceAndOperStatusFlags.HardwareInterface &&
+                 state.InterfaceAndOperStatusFlags.ConnectorPresent == whole.InterfaceAndOperStatusFlags.ConnectorPresent;
+        used += whole.InUcastPkts && whole.InOctets && whole.OutUcastPkts && whole.OutOctets;
+    }
+    printf("online: any %d, connected %d, alike %d, used %d\n", up > 0, connected == up, alike == up, used > 0);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     WSADATA w;
@@ -117,5 +138,6 @@ int main() {
     BOOL any = d != INVALID_HANDLE_VALUE && SetupDiEnumDeviceInfo(d, 0, &first);
     printf("devices for input: %d, first: %d, %lu\n", d != INVALID_HANDLE_VALUE, any, GetLastError());
     printf("classes of devices end with %lx\n", CM_Enumerate_Classes(0, &id, 0));
+    online(all);
     return 0;
 }
