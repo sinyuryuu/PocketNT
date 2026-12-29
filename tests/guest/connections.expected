@@ -7,6 +7,7 @@ after the end: 0, listening 0, connected 0, of others 0
 told of new addresses: 997, by now 258
 no longer: 1, 0
 adapters: 0, zones 1
+cards: any 1, with an address 1, the same again 1, loopback without 1
 list of devices: 0, 1
 devices for input: 1, first: 0, 259
 classes of devices end with 25
