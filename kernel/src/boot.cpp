@@ -52,6 +52,7 @@ constexpr u32 TickCountMultiplier = 0x004, InterruptTime = 0x008, SystemTime = 0
 
 static u8* g_kusd_rw = nullptr;  // the kernel's writable alias of the shared page
 
+constexpr u32 kTickCountMultiplier = 0x0FA00000;
 constexpr u64 kEpochDelta = 116444736000000000ull;  // 1601-01-01 to 1970-01-01 in 100 ns
 
 static u64 now_100ns(clockid_t clk) {
@@ -71,6 +72,13 @@ static void put_ksystem_time(u8* at, u64 v) {
     p[0] = static_cast<u32>(v);
     __atomic_thread_fence(__ATOMIC_RELEASE);
     p[1] = static_cast<u32>(v >> 32);
+}
+
+// GetTickCount, as a program reads it now. Not from the clock: the page is behind it by up to a step, and a time that is ahead
+// of what programs read there is one 49 days ago to them.
+u32 tick_count() {
+    if (!g_kusd_rw) return static_cast<u32>(interrupt_time_100ns() / 10000);
+    return static_cast<u32>(*reinterpret_cast<volatile u64*>(g_kusd_rw + kusd::TickCount) * kTickCountMultiplier >> 24);
 }
 
 static void update_kusd() {
@@ -129,7 +137,7 @@ static void setup_kusd() {
     }
 
     u8* k = g_kusd_rw;
-    *reinterpret_cast<u32*>(k + kusd::TickCountMultiplier) = 0x0FA00000;
+    *reinterpret_cast<u32*>(k + kusd::TickCountMultiplier) = kTickCountMultiplier;
     *reinterpret_cast<u16*>(k + kusd::ImageNumberLow) = 0xAA64;
     *reinterpret_cast<u16*>(k + kusd::ImageNumberHigh) = 0xAA64;
     const char16_t* root = u"C:\\Windows";

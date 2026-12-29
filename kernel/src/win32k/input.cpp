@@ -385,7 +385,6 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         in.touch = 2;
     }
     if (!w || !w->tid) return;
-    in.last_input = now_ms();
     Queue& q = queue_of(w->tid);
     if (q.hover_due) q.hover_due = now_ms() + q.hover_time;
     // The thread that gets it finds out what part of which window it is (message.cpp).
@@ -432,12 +431,16 @@ void wheel(i32 delta, bool sideways = false) {
     post_input(w, sideways ? 0x20E /*WM_MOUSEHWHEEL*/ : 0x20A /*WM_MOUSEWHEEL*/, wp, lp);
 }
 
+// The user is there. Messengers stop sending and getting messages when nobody has touched anything for long.
+void input_came() { *gp<u32>(server_info() + srv::dwLastInput) = tick_count(); }
+
 }  // namespace
 
 void input_line(const std::string& line) {
     if (line.size() < 2) return;
     const char* a = line.c_str() + 2;
     UserGuard g;
+    if (std::strchr("kctmwh", line[0])) input_came();
     switch (line[0]) {
     case 'k': {
         unsigned vk = 0, down = 0, ch = 0;
@@ -522,6 +525,7 @@ NTSYS(NtUserSendInput) {
         set_last_error(c, 87);
         return 0;
     }
+    if (n) input_came();
     for (u32 i = 0; i < n; ++i) {
         u64 at = c.arg(1) + u64(i) * 40, in = at + 8;
         u32 type = *gp<u32>(at);

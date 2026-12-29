@@ -54,6 +54,7 @@ struct Shared {
         *gp<u64>(server_info + srv::cHandleEntries) = 1;
         // No thread's copies are ever filled, so these make user32 ask every time.
         for (u64 at : {srv::dwKeyCache, srv::dwAsyncKeyCache, srv::cCaptures}) *gp<u32>(server_info + at) = 1;
+        *gp<u32>(server_info + srv::dwLastInput) = tick_count();  // who starts Windows is there
         fill_code_page_tables(server_info);
         fill_server_metrics(server_info);
     }
