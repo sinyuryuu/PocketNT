@@ -499,7 +499,15 @@ final class ExternalOutput {
         }
 
         @Override
+        public boolean dispatchGenericMotionEvent(MotionEvent e) {
+            Gamepads pads = session.gamepads();
+            return (pads != null && pads.motion(e)) || super.dispatchGenericMotionEvent(e);
+        }
+
+        @Override
         public boolean dispatchKeyEvent(KeyEvent e) {
+            Gamepads pads = session.gamepads();
+            if (pads != null && pads.key(e)) return true;
             if (displayView != null && PanelView.fromKeyboard(e) && !displayView.hasFocus()) {
                 displayView.requestFocus();
             }

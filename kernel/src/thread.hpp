@@ -26,6 +26,7 @@ struct Process : Object {
     u64 pid = 0;
     u64 peb = 0;
     u8 protection = 0;  // PS_PROTECTION
+    std::atomic<u32> error_mode{1};  // ProcessDefaultHardErrorMode; bit 0: NtRaiseHardError tells the user
     u64 image_base = 0;
     std::u16string image_path;  // NT path of the main image
     u64 image_dev = 0, image_ino = 0;  // which file of the host's that is, whatever it is called by now

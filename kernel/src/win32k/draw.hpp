@@ -105,7 +105,10 @@ std::shared_ptr<Bitmap> dib_like(const Bitmap& from, i32 width, i32 height);
 i32 draw_text(Dc& d, FontInstance& f, i32 x, i32 baseline, const char16_t* s, size_t n, u32 pixel,
               const i32* dx = nullptr, bool glyphs = false,
               const i32* dy = nullptr);
-// The world transform's scale: 1, 1 with a rotation or a mirror, which are not drawn.
+// Where text goes that does not run from left to right, by its font or the world transform: what a pixel along the line and one
+// down from it are on the surface. False for upright text.
+bool text_turn(const Dc& d, float turn[4]);
+// The world transform's scale: 1, 1 with a rotation or a mirror, which only text follows.
 void world_scale(const Dc& d, float& x, float& y);
 std::shared_ptr<FontInstance> dc_font(Dc& d, float scale = 1);
 i32 text_width(FontInstance& f, const char16_t* s, size_t n, bool glyphs = false);

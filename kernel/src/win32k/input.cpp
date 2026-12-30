@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "../nt/pad.hpp"
 #include "../boot.hpp"
 #include "../log.hpp"
 #include "../nls.hpp"
@@ -549,6 +550,9 @@ void input_line(const std::string& line) {
         if (std::sscanf(a, "%u", &ch) == 1) character(ch);
         break;
     }
+    case 'j':
+        pad_line(a);
+        break;
     case 't': {
         std::u16string s = cp_to_utf16(65001, std::string(a));
         for (char16_t ch : s) character(ch == u'\n' ? u'\r' : ch);

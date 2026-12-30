@@ -701,7 +701,7 @@ NTSYS(NtQueryObject) {
             if (len < 0x38) return st::INFO_LENGTH_MISMATCH;
             std::memset(gp<void>(buf), 0, 0x38);
             *gp<u32>(buf + 0) = e.attributes;
-            *gp<u32>(buf + 4) = obj->type == ObjType::File ? file_rights(e.access) : e.access;
+            *gp<u32>(buf + 4) = obj->type == ObjType::File ? file_rights(e.access) : obj->type == ObjType::Key ? key_rights(e.access) : e.access;
             *gp<u32>(buf + 8) = 1;  // HandleCount
             *gp<u32>(buf + 12) = 2;  // PointerCount
             if (ret) *ret = 0x38;

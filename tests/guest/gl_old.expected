@@ -1,0 +1,64 @@
+format: 1
+current: 1, PocketNT
+red: 31 0 0 31
+moved, green: 0 31 0 31
+turned, blue: 0 0 31 31
+beside it: 0 0 0 31
+matrix: 1 2 3 1
+flat, the last corner's: 0 0 31 31
+rectangle: 31 31 0 31
+line: 31 31 0 31
+arrays: 0 31 31 31
+one by one: 0 31 31 31
+by index: 0 31 31 31
+nothing yet: 0 0 0 31
+first: 31 0 31 31
+third: 31 0 31 31
+between: 0 0 0 31
+list in a list: 31 0 31 31
+color after it: 1 0 1
+by names: 31 0 31 31
+lists: 1 0
+deleted: 0
+half red: 16 0 0 31
+half green: 0 16 0 31
+half white: 16 16 16 16
+replaced: 31 0 0 31
+alpha 0 is left out: 0 0 0 31
+alpha a half stays: 31 31 31 16
+decal: 31 31 0 31
+combined: 31 0 0 31
+made coordinates: 31 0 0 31
+moved by half: 0 31 0 31
+alpha alone keeps the color: 31 16 0 31
+luminance: 31 16 0 31
+light from ahead: 26 26 26 31
+from the side: 1 1 1 31
+red material: 31 0 0 31
+the color as material: 0 31 0 31
+shine: 31 31 31 31
+normals of length one: 31 31 31 31
+half in fog: 16 0 16 31
+inside the plane: 31 0 0 31
+cut off: 0 0 0 31
+all is back: 31 31 31 31
+blend 0, light 0
+bitmap: 0 31 0 31
+its gap: 0 0 0 31
+its other half: 0 31 0 31
+the next one: 0 31 0 31
+pixels: 31 0 0 31
+second: 0 31 0 31
+upper row: 0 0 31 31
+copied: 0 31 0 31
+letters: 1
+they are there: 1
+under the mouse: 2, 7 and 9
+surface: 31 31 31 31
+outside it: 0 0 0 31
+old shaders: 1
+their color: 16 8 16 31
+moved: 16 8 16 31
+two pictures: 16 16 16 31
+end: 0
+[exit 0]

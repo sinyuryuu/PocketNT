@@ -14,6 +14,13 @@ OLDEST = 29  # Android 10
 
 # Used only after a look at Build.VERSION.SDK_INT.
 GUARDED = {
+    "android/os/CombinedVibration.startParallel()Landroid/os/CombinedVibration$ParallelCombination;",
+    "android/os/CombinedVibration$ParallelCombination.addVibrator(ILandroid/os/VibrationEffect;)Landroid/os/CombinedVibration$ParallelCombination;",
+    "android/os/CombinedVibration$ParallelCombination.combine()Landroid/os/CombinedVibration;",
+    "android/os/VibratorManager.cancel()V",
+    "android/os/VibratorManager.getVibratorIds()[I",
+    "android/os/VibratorManager.vibrate(Landroid/os/CombinedVibration;)V",
+    "android/view/InputDevice.getVibratorManager()Landroid/os/VibratorManager;",
     "android/view/Window.setDecorFitsSystemWindows(Z)V",
     "android/view/Window.getInsetsController()Landroid/view/WindowInsetsController;",
     "android/view/WindowInsetsController.hide(I)V",

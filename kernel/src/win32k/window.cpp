@@ -519,6 +519,8 @@ Window* window_from_point(i32 x, i32 y, bool all) {
 
 // NtUserCreateWindowEx(ExStyle, ClassName, ClassVersion, WindowName, Style, x, y, cx, cy, Parent, Menu,
 //                      hInstance, Param, Flags, ...) -> HWND
+static void maximize_hidden(Call& c, Window* w);
+
 NTSYS(NtUserCreateWindowEx) {
     W32Thread& t = w32(c);
     u32 exstyle = c.arg32(0) & 0x7FFFFFFF;  // the high bit: the caller is ANSI
@@ -709,6 +711,9 @@ NTSYS(NtUserCreateWindowEx) {
         if (style & WS_MAXIMIZE) show_window(c, w, 3);
         else if (style & WS_MINIMIZE) show_window(c, w, 2);
         else show_window(c, w, show_cmd);
+    } else if ((style & WS_MAXIMIZE) && w->top_level()) {
+        maximize_hidden(c, w);
+        if (!window(h)) return 0;
     }
     PN_TRACE("[win32k] window %llx '%s' class '%s' at %d,%d %dx%d", (unsigned long long)h,
              narrow(w->title()).c_str(), narrow(str(k->name)).c_str(), w->rect().left, w->rect().top, w->rect().width(),
@@ -1087,6 +1092,28 @@ bool fit_screen(Window* w, Rect& r) {
     return true;
 }
 
+// Makes w a maximized window, and says where that is. The program is asked, and can end it.
+static Rect maximized_place(Call& c, Window* w) {
+    MinMaxInfo mm = min_max_info(c, w);
+    if (w->dead) return {};
+    const bool top = w->top_level();
+    w->style() = (w->style() | WS_MAXIMIZE) & ~WS_MINIMIZE;
+    w->maximized_bare = top && (w->style() & WS_CAPTION) != WS_CAPTION && !w->view_w;
+    if (!top && w->parent()) {  // an MDI child fills its parent
+        Rect pc = w->parent()->client();
+        return Rect{-8, -8, pc.width() + 8, pc.height() + 8};
+    }
+    return Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
+}
+
+// A window that is made maximized and hidden has its size at once: who shows it later only says "show".
+static void maximize_hidden(Call& c, Window* w) {
+    w->normal = w->rect();
+    w->have_normal = true;
+    Rect r = maximized_place(c, w);
+    if (!w->dead) set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), 0x4 | 0x10 | 0x20 /*NOZORDER, NOACTIVATE, FRAMECHANGED*/);
+}
+
 bool show_window(Call& c, Window* w, u32 cmd) {
     if (!w || w->dead) return false;
     bool was = w->visible();
@@ -1113,7 +1140,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         flags |= 0x80 | 0x10;
     } else {
         flags |= 0x40;
-        if (!(st & (WS_MINIMIZE | WS_MAXIMIZE)) && (minimize || maximize)) {
+        if ((!(st & (WS_MINIMIZE | WS_MAXIMIZE)) || !w->have_normal) && (minimize || maximize)) {
             w->normal = r;
             w->have_normal = true;
         }
@@ -1123,15 +1150,8 @@ bool show_window(Call& c, Window* w, u32 cmd) {
             r = minimized_place(w);
             flags = (flags & ~3u) | 0x20 | 0x10;
         } else if (maximize) {
-            MinMaxInfo mm = min_max_info(c, w);
+            r = maximized_place(c, w);
             if (w->dead) return was;
-            w->style() = (st | WS_MAXIMIZE) & ~WS_MINIMIZE;
-            w->maximized_bare = top && (st & WS_CAPTION) != WS_CAPTION && !w->view_w;
-            r = Rect{mm.max_pos[0], mm.max_pos[1], mm.max_pos[0] + mm.max_size[0], mm.max_pos[1] + mm.max_size[1]};
-            if (!top && w->parent()) {  // an MDI child fills its parent
-                Rect pc = w->parent()->client();
-                r = Rect{-8, -8, pc.width() + 8, pc.height() + 8};
-            }
             flags = (flags & ~3u) | 0x20;
         } else if (normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))) {
             w->style() &= ~(WS_MINIMIZE | WS_MAXIMIZE);
@@ -1148,7 +1168,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
     if (cmd != 0 && w->tell_size) {
         w->tell_size = false;
         Rect cr = w->client();
-        send_message(c, w, 0x05, minimize ? 1 : maximize ? 2 : 0, u64(u32(cr.width() & 0xFFFF) | (u32(cr.height()) << 16)));
+        send_message(c, w, 0x05, minimize ? 1 : w->style() & WS_MAXIMIZE ? 2 : 0, u64(u32(cr.width() & 0xFFFF) | (u32(cr.height()) << 16)));
         if (!w->dead) send_message(c, w, 0x03, 0, u64(u32(cr.left & 0xFFFF) | (u32(cr.top & 0xFFFF) << 16)));
         if (w->dead) return was;
     }

@@ -59,6 +59,7 @@
 #include "../log.hpp"
 #include "../oldlinux.hpp"
 #include "../nls.hpp"
+#include "../nt/pad.hpp"
 #include "../nt/power.hpp"
 #include "draw.hpp"
 #include "window.hpp"
@@ -811,6 +812,7 @@ i64 now_us() {
     Client* desk = nullptr;
     u64 front = 0;
     Rect unseen;
+    int shaking[4] = {};  // what it was told of the motors of game controllers
     int awake = -1;  // what the desktop's display was told of the screen
     SoundProcess sounds;
     ShmEvent* ev;
@@ -897,6 +899,13 @@ i64 now_us() {
         if (const int needed = (power_required(now_ms()) & kDisplayRequired) != 0; desk && needed != awake) {
             lines.push_back(numbers('y', {needed}));
             awake = needed;
+        }
+        for (int i = 0; i < 4; ++i) {
+            u8 strong = 0, weak = 0;
+            pad_motors(i, strong, weak);
+            if (shaking[i] == (strong | weak << 8)) continue;
+            shaking[i] = strong | weak << 8;
+            lines.push_back(numbers('j', {i, strong, weak}));
         }
         for (auto& l : lines) say(l);
         if (display().said) {
@@ -1049,6 +1058,7 @@ void take_line(const std::string& line, Client* from = nullptr) {
         display().ev.notify_all();
         return;
     }
+    if (line[0] == 'j') return input_line(line);  // a controller is there before the desktop is
     if (from && line[0] == 'B') {
         unsigned state;
         if (std::sscanf(line.c_str(), "B %u", &state) == 1 && state < 4096 && (state & 255) <= 100)

@@ -56,6 +56,9 @@ final class Link {
 
         // For the desktop's link only.
 
+        /** A program lets a game controller shake: its number, the heavy motor and the light one, 0 to 255. */
+        default void onRumble(int pad, int strong, int weak) { }
+
         default void onImage(String line) { }
 
         default void onClipboard(String text) { }
@@ -249,6 +252,11 @@ final class Link {
                 listener.onTouchKind(v[0] == 2, v[1], v[2]);
                 break;
             }
+            case 'j': {
+                int[] v = numbers(line);
+                listener.onRumble(v[0], v[1], v[2]);
+                break;
+            }
             case 'q':
                 listener.onPointerShape(numbers(line)[0]);
                 break;
@@ -385,6 +393,11 @@ final class Link {
 
     void battery(int state) {
         send("B " + state);
+    }
+
+    /** What a game controller has pressed, see Gamepads. */
+    void gamepad(String line) {
+        send(line);
     }
 
     void image(String line) {

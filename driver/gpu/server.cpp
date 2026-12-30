@@ -300,6 +300,8 @@ void init_device() {
     f.features.robustBufferAccess = VK_FALSE;  // the arenas are the process's own memory
     robust.robustBufferAccess2 = VK_FALSE;
     f.features.pipelineStatisticsQuery = VK_FALSE;
+    if (lacks("clip")) f.features.shaderClipDistance = f.features.shaderCullDistance = VK_FALSE;
+    dxbc::clip_in_pixels(!f.features.shaderClipDistance, !f.features.shaderCullDistance);
     g_can = f.features;
     float priority = 1;
     VkDeviceQueueCreateInfo q{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
@@ -1071,6 +1073,10 @@ Variant* variant(Shader& s, dxbc::Key& key) {
         log("[gpu] a shader of stage %d cannot be translated: %s", int(s.stage), error.c_str());
         s.failed = true;
         return nullptr;
+    }
+    if (const char* to = getenv("POCKETNT_GPU_SPIRV")) {  // for looking at them
+        static int n = 0;
+        if (FILE* f = fopen((std::string(to) + "/" + std::to_string(n++) + ".spv").c_str(), "wb")) fwrite(spirv.data(), 4, spirv.size(), f), fclose(f);
     }
     only_read(*v);
     v->key.texels = key.texels;
@@ -2036,10 +2042,11 @@ bool prepare_pipeline() {
     key[4].link_all = sh[2] != nullptr;
     key[sh[2] ? 2 : tess ? 4 : 1].so_id = so;
     key[3].patch = tess ? u8(x.topology - 32) : 0;
-    for (u32 i = 0; i < 5; ++i) {
+    for (u32 i : {1, 2, 3, 4, 0}) {  // the pixel shader last: it may have to clip
         g_vs[i] = nullptr;
         if (!sh[i]) continue;
         if (i == 3 && g_vs[1]) key[3].pass = g_vs[1]->info.outputs;
+        if (i == 0 && !g_can.shaderClipDistance) memcpy(key[0].clip, g_vs[sh[2] ? 2 : tess ? 4 : 1]->info.clip, sizeof key[0].clip);
         key[i].texels = x.stage[i].texels;
         k.stage[i] = g_vs[i] = variant(*sh[i], key[i]);
         if (!k.stage[i]) return false;

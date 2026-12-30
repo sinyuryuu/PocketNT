@@ -49,7 +49,7 @@ cp "$KERNEL" "$OUT/apk/lib/arm64-v8a/libpocketnt.so"
 cp "$ROOT/build/android/pntgpu" "$OUT/apk/lib/arm64-v8a/libpntgpu.so"
 cp "$ROOT/build/android/pntsound" "$OUT/apk/lib/arm64-v8a/libpntsound.so"
 cp "$ROOT/build/android/pntsetup" "$OUT/apk/lib/arm64-v8a/libpntsetup.so"
-for f in pntshell.exe pnt{d3d,audio,sxs,ui}{,64,32}.dll; do
+for f in pntshell.exe pnt{d3d,audio,sxs,ui,gl}{,64,32}.dll; do
   [[ -f "$ROOT/build/guest/$f" ]] && cp "$ROOT/build/guest/$f" "$OUT/apk/assets/"
 done
 # Without what only a debugger needs; the files in build/android keep it.

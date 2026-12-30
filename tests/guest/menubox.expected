@@ -1,0 +1,8 @@
+before the box: menu 1
+with the box: box 1, menu 0
+answer 1
+chosen 0
+before the box: menu 1
+with the box: box 1, menu 0
+answer 1
+[exit 0]

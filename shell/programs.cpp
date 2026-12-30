@@ -218,7 +218,8 @@ bool run_limited(const wchar_t *path, const wchar_t *args, const wchar_t *dir) {
         STARTUPINFOW si{};
         si.cb = sizeof si;
         PROCESS_INFORMATION pi{};
-        ok = CreateProcessAsUserW(less, path, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, *dir ? dir : nullptr, &si, &pi);
+        ok = CreateProcessAsUserW(less, path, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_DEFAULT_ERROR_MODE, nullptr,
+                                  *dir ? dir : nullptr, &si, &pi);
         if (ok) CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
         CloseHandle(less);
     }

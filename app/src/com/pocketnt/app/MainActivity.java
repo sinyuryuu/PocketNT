@@ -443,7 +443,7 @@ public final class MainActivity extends PanelActivity {
 
     @Override
     protected void onSize() {
-        if (panel == null) return;
+        if (panel == null || !session.isDesktop(this)) return;  // the other one is seen, though this one stops
         if (session.external().isActive()) {
             session.external().syncSize();
             return;

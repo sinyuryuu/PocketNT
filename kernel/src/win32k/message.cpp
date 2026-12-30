@@ -303,7 +303,8 @@ u64 call_client_proc(Call& c, Window* w, u64 proc, bool ansi, u32 msg, u64 wp, u
     return r;
 }
 
-void receive_sent(Call& c, Queue& q) {
+bool receive_sent(Call& c, Queue& q) {
+    bool any = false;
     q.looked = now_ms();
     if (!q.ll_keys.empty()) deliver_ll_keys(c, q);
     while (!q.sent.empty()) {
@@ -319,6 +320,7 @@ void receive_sent(Call& c, Queue& q) {
         case Sent::Notify:
         case Sent::Callback:
             if (w) {
+                any = true;
                 u64 r = call_proc(c, w, s->msg, s->wp, s->lp);
                 s = q.handling[depth];  // ReplyMessage puts another one here
                 s->result = r;
@@ -367,6 +369,7 @@ void receive_sent(Call& c, Queue& q) {
             if (Queue* f = find_queue(s->from)) f->ev.notify_all();
         }
     }
+    return any;
 }
 
 namespace {
@@ -1065,10 +1068,13 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
     std::optional<ObjectWakeup> listen;
     if (n || alertable) listen.emplace(&q.ev.seq, n ? &objs : nullptr, alertable ? c.th : nullptr);
     static const std::vector<std::shared_ptr<Object>> kNone;
+    // A message that another thread sends ends the wait, too, though it is answered here. The shell's thread that is told which
+    // folders the desktop and Explorer show starts to watch them only then.
+    u32 sent = 0;
     for (;;) {
         u32 seen = q.ev.seq.load();
-        receive_sent(c, q);
-        u32 have = (flags & 4 /*MWMO_INPUTAVAILABLE*/) ? queue_bits(q) : fresh_bits(q);
+        if (receive_sent(c, q)) sent = QS_SENDMESSAGE;
+        u32 have = ((flags & 4 /*MWMO_INPUTAVAILABLE*/) ? queue_bits(q) : fresh_bits(q)) | sent;
         bool input = (have & mask) != 0;
         if (n && !(wait_all && !input)) {
             NTSTATUS r = poll_objects(c, objs, wait_all, alertable);

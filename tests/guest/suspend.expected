@@ -1,0 +1,9 @@
+window: registered
+window: unregistered
+callback: registered
+callback: unregistered
+window: registered
+window: unregistered
+callback: registered
+callback: unregistered
+[exit 0]

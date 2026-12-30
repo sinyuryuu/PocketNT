@@ -61,6 +61,12 @@ do that. Android keeps some shortcuts for itself; from Android 17 on, Win and Al
 itself, and the pointer is the one of the virtual mouse. Choose it again to go back. Games that keep the mouse in their window need this; a
 finger can still tap outside of it.
 
+## Game controllers
+
+A controller that is connected to the phone, by Bluetooth or USB, is an Xbox 360 controller to Windows: games find it by themselves, also
+when it is connected while they run. Up to four are. While the menu of PocketNT is open, the controller moves in that.
+Shaking works where Android can make the controller shake. Older games that only know the keyboard need a program that turns the one into the other.
+
 ## Display
 
 *Display* in the menu has the size of texts and windows, and:

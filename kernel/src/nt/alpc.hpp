@@ -18,6 +18,7 @@ struct PortObject : Object {
     std::shared_ptr<Object> completion;  // where arrivals are announced, in the owner's process
     u64 key = 0;
     u32 announced = 0;  // of the port's arrivals
+    bool closing = false;  // one of the kernel's own was disconnected, and its last message was not read yet
     bool waitable() const override { return port != nullptr; }
     bool signaled(Thread*) const override;
 };

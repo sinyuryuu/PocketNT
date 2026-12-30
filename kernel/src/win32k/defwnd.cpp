@@ -254,7 +254,7 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
     case 0x1f:  // WM_CANCELMODE
         if (Queue& q = queue_of(w->tid); q.capture == w->hwnd) {
             set_capture(q, 0);
-            if (q.menu_owner == w->hwnd) input_state().menu_ended = true;
+            if (q.menu_owner == w->hwnd) cancel_menu(c, w);
         }
         return 0;
     case 0x0c: {  // WM_SETTEXT

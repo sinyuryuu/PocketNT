@@ -228,6 +228,15 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
         if (gpu && *gp<u32>(data) > 2) return 0xC000000F;  // for Direct3D 10 and 11 only. STATUS_NO_SUCH_FILE
         put(data + 4, gpu ? u"C:\\Windows\\System32\\pntd3d.dll" : u"C:\\Windows\\System32\\d3d10warp.dll");
         return st::SUCCESS;
+    case 2: {  // UMOPENGLINFO {name[260], version, flags}: what opengl32.dll loads for OpenGL after 1.1
+        if (size < 0x210) return st::BUFFER_TOO_SMALL;
+        ResolvedPath rp;
+        if (!nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\System32\\pntgl.dll", rp)) || !rp.exists) return 0xC000000F;  // STATUS_NO_SUCH_FILE
+        put(data, u"C:\\Windows\\System32\\pntgl.dll");
+        gp<u32>(data + 0x208)[0] = 1;
+        gp<u32>(data + 0x208)[1] = 1;  // it describes and sets pixel formats, and swaps, without GDI
+        return st::SUCCESS;
+    }
     case 3: {  // GETSEGMENTSIZE {dedicated video, dedicated system, shared}
         if (size < 0x18) return st::BUFFER_TOO_SMALL;
         gp<u64>(data)[0] = memory_aside();

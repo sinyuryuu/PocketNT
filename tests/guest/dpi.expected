@@ -36,4 +36,8 @@ sizing only: -12,-12,12,12 as created
 border: -1,-1,1,1 as created
 client edge: -2,-2,2,2 as created
 static edge: -1,-1,1,1 as created
+user32: monitor 2560 x 1600, awareness 2, set once more: 0, error 5
+gone: 1
+loaded again: monitor 2560 x 1600, awareness 2, set once more: 0, error 5
+a new thread: monitor 2560 x 1600, awareness 2, set once more: 0, error 5
 [exit 0]

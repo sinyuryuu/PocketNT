@@ -158,6 +158,20 @@ void world_scale(const Dc& d, float& x, float& y) {
     y = plain ? m[3] : 1;
 }
 
+bool text_turn(const Dc& d, float turn[4]) {
+    const float* m = d.world;
+    const bool world = std::fabs(m[1]) + std::fabs(m[2]) >= 0.001f || m[0] <= 0 || m[3] <= 0;
+    auto f = gdi_get_as<Font>(d.font ? d.font : stock_object(13), GDI_FONT);
+    const i32 tenths = f ? f->escapement % 3600 : 0;
+    if ((!world && !tenths) || d.mirrored()) return false;
+    const float a = static_cast<float>(tenths) * 3.14159265f / 1800, co = std::cos(a), si = std::sin(a);
+    const float w[4] = {world ? m[0] : 1, world ? m[1] : 0, world ? m[2] : 0, world ? m[3] : 1};
+    // Along the line is (co, -si), down from it (si, co); then as the world goes.
+    turn[0] = co * w[0] - si * w[2], turn[1] = co * w[1] - si * w[3];
+    turn[2] = si * w[0] + co * w[2], turn[3] = si * w[1] + co * w[3];
+    return true;
+}
+
 std::shared_ptr<FontInstance> dc_font(Dc& d, float scale) {
     auto f = gdi_get_as<Font>(d.font ? d.font : stock_object(13), GDI_FONT);
     if (!f) f = gdi_get_as<Font>(stock_object(13), GDI_FONT);
@@ -188,37 +202,41 @@ i32 text_width(FontInstance& f, const char16_t* s, size_t n, bool glyphs) {
     return w;
 }
 
+// One glyph with its picture's corner at gx, gy. Says what it covers of `all`.
+static Rect put_glyph(Dc& d, const Glyph& g, i32 gx, i32 gy, u32 pixel, const Rect& all) {
+    Bitmap& bm = *d.surface;
+    const bool mono = bm.bpp == 1;  // no smoothing: a point is on or off
+    if (mono) pixel = (pixel >> 16 & 0xFF) + (pixel >> 8 & 0xFF) + (pixel & 0xFF) > 382 ? 0xFFFFFF : 0;
+    const Rect box = intersect(Rect{gx, gy, gx + g.width, gy + g.height}, all);
+    if (!box.empty()) for (const Rect& b : d.clips) {
+        const i32 yy0 = std::max(0, b.top - gy), yy1 = std::min(g.height, b.bottom - gy);
+        const i32 xx0 = std::max(0, b.left - gx), xx1 = std::min(g.width, b.right - gx);
+        for (i32 yy = yy0; yy < yy1; ++yy) {
+            u32* row = bm.row(gy + yy) + gx;
+            const u8* a = g.alpha.data() + size_t(yy) * g.width;
+            if (!mono) {
+                text_alpha_row(row + xx0, a + xx0, xx1 - xx0, pixel);
+                continue;
+            }
+            for (i32 xx = xx0; xx < xx1; ++xx) {
+                if (a[xx] >= 100) row[xx] = pixel;
+            }
+        }
+    }
+    return box;
+}
+
 i32 draw_text(Dc& d, FontInstance& f, i32 x, i32 baseline, const char16_t* s, size_t n, u32 pixel, const i32* dx,
               bool glyphs, const i32* dy) {
     if (!d.surface) return 0;
-    Bitmap& bm = *d.surface;
     Rect done, all = dc_bounds(d);
     i32 pen = x;
-    bool mono = bm.bpp == 1;  // no smoothing: a point is on or off
-    if (mono) pixel = (pixel >> 16 & 0xFF) + (pixel >> 8 & 0xFF) + (pixel & 0xFF) > 382 ? 0xFFFFFF : 0;
     for (size_t i = 0; i < n; ++i) {
         u32 cp = s[i];
         size_t at = i;
         if (!glyphs && cp >= 0xD800 && cp < 0xDC00 && i + 1 < n) cp = 0x10000 + ((cp - 0xD800) << 10) + (s[++i] - 0xDC00);
         const Glyph& g = glyphs ? f.glyph_by_id(static_cast<u16>(cp)) : f.glyph(cp);
-        i32 gx = pen + g.left, gy = baseline - g.top;
-        Rect box = intersect(Rect{gx, gy, gx + g.width, gy + g.height}, all);
-        done = unite(done, box);
-        if (!box.empty()) for (const Rect& b : d.clips) {
-            const i32 yy0 = std::max(0, b.top - gy), yy1 = std::min(g.height, b.bottom - gy);
-            const i32 xx0 = std::max(0, b.left - gx), xx1 = std::min(g.width, b.right - gx);
-            for (i32 yy = yy0; yy < yy1; ++yy) {
-                u32* row = bm.row(gy + yy) + gx;
-                const u8* a = g.alpha.data() + size_t(yy) * g.width;
-                if (!mono) {
-                    text_alpha_row(row + xx0, a + xx0, xx1 - xx0, pixel);
-                    continue;
-                }
-                for (i32 xx = xx0; xx < xx1; ++xx) {
-                    if (a[xx] >= 100) row[xx] = pixel;
-                }
-            }
-        }
+        done = unite(done, put_glyph(d, g, pen + g.left, baseline - g.top, pixel, all));
         pen += dx ? dx[at] : g.advance;
         if (dy) baseline -= dy[at];
     }
@@ -521,6 +539,36 @@ NTSYS(NtGdiStretchBlt) {
     return 1;
 }
 
+// Text that is turned about the point x, y of the surface. left, top, width: its box from there, as if it were upright.
+static void draw_turned(Dc& d, FontInstance& f, float x, float y, i32 left, i32 top, i32 width, const char16_t* s, size_t n, u32 fg,
+                        const u32* bg, const i32* dx, bool glyphs, const i32* dy) {
+    if (!d.surface) return;
+    const float* m = f.turn;
+    auto at = [&](i32 u, i32 v) {
+        return Point{static_cast<i32>(std::lround(x + float(u) * m[0] + float(v) * m[2])), static_cast<i32>(std::lround(y + float(u) * m[1] + float(v) * m[3]))};
+    };
+    auto bar = [&](i32 u0, i32 v0, i32 u1, i32 v1, u32 pixel) {
+        for (const Rect& r : polygon_rects({at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)})) fill(d, r, pixel);
+    };
+    if (bg) bar(left, top, left + width, top + f.ascent + f.descent, *bg);
+    const Rect all = dc_bounds(d);
+    Rect done;
+    i32 pen = left, base = top + f.ascent;
+    for (size_t i = 0; i < n; ++i) {
+        u32 cp = s[i];
+        const size_t from = i;
+        if (!glyphs && cp >= 0xD800 && cp < 0xDC00 && i + 1 < n) cp = 0x10000 + ((cp - 0xD800) << 10) + (s[++i] - 0xDC00);
+        const Glyph& g = glyphs ? f.glyph_by_id(static_cast<u16>(cp)) : f.glyph(cp);
+        const Point p = at(pen, base);
+        done = unite(done, put_glyph(d, g, p.x + g.left, p.y - g.top, fg, all));
+        pen += dx ? dx[from] : g.advance;
+        if (dy) base -= dy[from];
+    }
+    touched(d, done);
+    if (f.underline) bar(left, base + 1, pen, base + 2, fg);
+    if (f.strikeout) bar(left, base - f.ascent / 3, pen, base - f.ascent / 3 + 1, fg);
+}
+
 // NtGdiExtTextOutW(hdc, x, y, flags, RECT*, str, count, dx, codepage)
 NTSYS(NtGdiExtTextOutW) {
     auto d = dc_of(c.arg(0));
@@ -541,7 +589,10 @@ NTSYS(NtGdiExtTextOutW) {
         x = *gp<i32>(d->user + dca::ptlCurrent);
         y = *gp<i32>(d->user + dca::ptlCurrent + 4);
     }
-    const i32 from = x;
+    const i32 from = x, from_y = y;
+    float turn[4];
+    const bool turned = text_turn(*d, turn);
+    if (turned) f = turned_font(f, turn);
     x = to_x(x), y = to_y(y);
     const char16_t* s = str ? gp<char16_t>(str) : u"";
     bool glyphs = (flags & 0x10) != 0;  // ETO_GLYPH_INDEX
@@ -583,7 +634,14 @@ NTSYS(NtGdiExtTextOutW) {
             d->clips = intersect_with(d->clips, dr);
         }
     }
-    if (n) {
+    if (n && turned) {
+        const bool opaque = *gp<u32>(d->user + dca::lBkMode) == 2 && !(flags & 2);
+        const float* m = d->world;
+        const bool plain = kx != 1 || ky != 1;  // x and y are the device's already
+        const float px = plain ? float(x) : float(x) * m[0] + float(y) * m[2], py = plain ? float(y) : float(x) * m[1] + float(y) * m[3];
+        draw_turned(*d, *f, float(d->org_x) + px, float(d->org_y) + py, left - x, top - y, width, s, n, fg, opaque ? &bg : nullptr,
+                    dx.empty() ? nullptr : dx.data(), glyphs, dy.empty() ? nullptr : dy.data());
+    } else if (n) {
         const Rect box = on_surface(*d, Rect{left, top, left + width, top + h});  // from the right or not, text reads as ever
         if (*gp<u32>(d->user + dca::lBkMode) == 2 && !(flags & 2))
             fill(*d, box, bg);
@@ -591,7 +649,12 @@ NTSYS(NtGdiExtTextOutW) {
                   glyphs, dy.empty() ? nullptr : dy.data());
     }
     d->clips = std::move(saved);
-    if (align & 1) *gp<i32>(d->user + dca::ptlCurrent) = from + static_cast<i32>(std::lround(width / kx));
+    if (align & 1) {
+        auto font = gdi_get_as<Font>(d->font, GDI_FONT);
+        const float a = font ? static_cast<float>(font->escapement) * 3.14159265f / 1800 : 0, along = static_cast<float>(width) / kx;
+        *gp<i32>(d->user + dca::ptlCurrent) = from + static_cast<i32>(std::lround(along * std::cos(a)));
+        *gp<i32>(d->user + dca::ptlCurrent + 4) = from_y - static_cast<i32>(std::lround(along * std::sin(a)));
+    }
     return 1;
 }
 

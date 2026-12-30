@@ -230,7 +230,7 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
         case 0x3E:    // SystemEmulationBasicInformation
         {
             SystemBasicInformation b = basic_info();
-            if (cls == 0x3E && g_wow) b.MaximumUserModeAddress = process().image.ImageCharacteristics & 0x20 ? 0xFFFEFFFF : 0x7FFEFFFF;
+            if (cls == 0x3E && g_wow) b.MaximumUserModeAddress = highest_x86_address(process().image);
             return put_fixed(buf, len, ret, b);
         }
         case 0x01:    // SystemProcessorInformation
@@ -1178,6 +1178,12 @@ NTSYS(NtRaiseHardError) {
     const char* name = hard_error_name(status);
     logf("[hard error] status 0x%x%s%s%s%s", status, name ? " (" : "", name ? name : "", name ? ")" : "",
          params.empty() ? "" : (std::string(", parameters") + params).c_str());
+    // SEM_FAILCRITICALERRORS of the process, or of the thread in TEB.HardErrorMode: the program deals with it, and nobody is told.
+    // The bit in the status, HARDERROR_OVERRIDE_ERRORMODE, is for what is told all the same.
+    if ((!(process().error_mode & 1) || *gp<u32>(c.th->teb + 0x16B0) & 0x10) && !(status & 0x10000000)) {
+        if (c.arg(5)) *gp<u32>(c.arg(5)) = 0;  // ResponseReturnToCaller
+        return st::SUCCESS;
+    }
     if (g_verbose >= 1) {
         dump_state(c.uc, 0);
         // What was called before is still below the stack pointer: signed return addresses show where the error came from.
@@ -1194,7 +1200,7 @@ NTSYS(NtRaiseHardError) {
         log_recent_syscalls(400);
     }
     if (status == st::DLL_NOT_FOUND) missing_dll(first);
-    if (c.arg(5)) *gp<u32>(c.arg(5)) = 1;  // OptionOk... ResponseReturnToCaller
+    if (c.arg(5)) *gp<u32>(c.arg(5)) = 1;  // ResponseNotHandled
     return st::SUCCESS;
 }
 

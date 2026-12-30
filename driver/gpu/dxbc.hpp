@@ -47,6 +47,7 @@ struct Key {
     bool dual_source = false;   // pixel shader: o1 is the second source of target 0's blending
     bool second_first = false;  // pixel shader: o1 goes where o0 does, for GPUs without dual source blending
     u8 patch = 0;               // hull shader: control points that come in
+    u8 clip[32] = {};           // pixel shader: the clip distances in each register, for GPUs that do not clip with them
     u32 pass = 0;               // hull shader: the registers that come in, for one that only passes its control points on
     std::map<u32, Texels> texels;  // by SRV slot, where it is not the usual
     std::vector<StreamOut> so;
@@ -55,7 +56,7 @@ struct Key {
     bool operator==(const Key& o) const {
         if (texels != o.texels) return false;
         if (link_all != o.link_all || dual_source != o.dual_source || second_first != o.second_first || patch != o.patch || pass != o.pass || so_id != o.so_id) return false;
-        for (int i = 0; i < 32; ++i) if (in[i] != o.in[i]) return false;
+        for (int i = 0; i < 32; ++i) if (in[i] != o.in[i] || clip[i] != o.clip[i]) return false;
         for (int i = 0; i < 8; ++i) if (out[i] != o.out[i]) return false;
         return true;
     }
@@ -65,6 +66,7 @@ struct Info {
     Stage stage = Stage::Pixel;
     std::vector<Slot> slots;
     u32 inputs = 0, outputs = 0;  // registers, one bit each
+    u8 clip[32] = {};             // the components of each output register that are clip distances
     u32 gs_input = 0;             // vertices of an input primitive
     u32 control_points = 0;       // hull shader: output control points
     bool writes_depth = false, has_discard = false;
@@ -82,6 +84,8 @@ void check_buffers();
 void texels_in_view(u32 log2);
 // For a GPU where a pixel cannot be dropped and go on for its neighbours' sake: it ends there.
 void kill_pixels();
+// For a GPU without clip distances: they go to the pixel shader, which drops what is outside. Without cull distances nothing is culled.
+void clip_in_pixels(bool clip, bool cull);
 // For a GPU that gets inputs wrong which a pixel shader only passes on (server.cpp): they are calculated with.
 void work_on_inputs();
 

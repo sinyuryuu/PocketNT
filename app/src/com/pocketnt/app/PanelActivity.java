@@ -223,6 +223,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         if (!focused) {
             screenKeys.release();
             panel.releaseKeys();
+            if (session.gamepads() != null) session.gamepads().release();
             return;
         }
         session.sendClipboard();
@@ -298,9 +299,22 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         matchCapture();
     }
 
+    /** Game controllers are for Windows, but for while a menu of the app is open, which they can walk through. */
+    private Gamepads gamepads() {
+        return panel != null && panel.isShown() && bar.getVisibility() != View.VISIBLE ? session.gamepads() : null;
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent e) {
+        Gamepads pads = gamepads();
+        return (pads != null && pads.motion(e)) || super.dispatchGenericMotionEvent(e);
+    }
+
     /** What is typed on a keyboard is for Windows, also when a button had the focus or nothing had. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        Gamepads pads = gamepads();
+        if (pads != null && pads.key(e)) return true;
         if (panel != null && panel.isShown() && !panel.hasFocus() && bar.getVisibility() != View.VISIBLE && PanelView.fromKeyboard(e))
             panel.requestFocus();
         return super.dispatchKeyEvent(e);

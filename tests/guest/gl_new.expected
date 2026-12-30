@@ -1,0 +1,39 @@
+a square made of a point: 40bfffff
+its corner: 40bfffff
+beside it: 000000ff
+the other: bf40ffff
+triangles do not go into it: 502
+layer 0: 0000ffff
+layer 1: 8000ffff
+layer 2: ff00ffff
+captured: 3
+  2 4, 1 2 0.5 1, 7
+  6 8, 3 4 0.5 1, 8
+  10 12, 5 6 0.5 1, 9
+apart: 3
+  7 8 9
+captures: 0
+a texture: 4080c0ff
+its parts turned: ff00c040
+a shader of two texts: 808000ff
+a name that hides itself: 00ff00ff
+places: 1 0
+added: 4000ffff
+not added: 00400000
+with a second color: ff0099ff
+colors: 0
+a point of one pixel: 000000ff
+of nine: ffffffff
+no more: 000000ff
+the shader's size, below on the right: ffff00ff
+above on the left: 000000ff
+a line of six: ffffffff
+its other side: ffffffff
+beside it: 000000ff
+not cut: 00ff00ff
+cut: 000000ff
+the rest: 00ff00ff
+depth: 0.25
+depths: 0
+done: 0
+[exit 0]

@@ -1,0 +1,8 @@
+a client ended during 0 calls: freed with 0 of them still running
+a client ended during 1 calls: freed with 0 of them still running
+a client ended during 2 calls: freed with 0 of them still running
+a client ended during 3 calls: freed with 0 of them still running
+a client ended during 4 calls: freed with 0 of them still running
+to a server: 00000000, a request 1, then 2 3 4 closed 5
+to a client: 00000000, a request 1, then 3 4 5 closed 6, the port counts 6
+[exit 0]

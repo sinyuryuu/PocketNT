@@ -224,6 +224,10 @@ GDI. It lives in `kernel/src/win32k`.
 - **Text** (`font.cpp`). A TrueType reader (character maps, glyph outlines, metrics) and a
   scanline rasterizer that subsamples for smooth edges. Text falls back to Microsoft YaHei for
   characters the chosen font lacks.
+- **Game controllers** (`nt/pad.cpp`, `rawinput.cpp`). The app sends each state of one. For programs it is what an Xbox 360 controller
+  is on Windows, two devices: an XUSB interface, which `XInput1_4.dll` finds, opens and asks, and a HID device with a description that
+  `hid.dll` can read, for DirectInput and raw input. The configuration manager's requests, which SetupAPI makes too, know these devices
+  and no others; who registered for news of devices gets them through a WNF state.
 - **Input** (`input.cpp`). Pointer, key and character events come from the app, or as lines from
   `POCKETNT_INPUT`. `TranslateMessage` maps a US layout; text from the phone's keyboard
   arrives as characters. The host also tells the app where the pointer is and its shape; with the
@@ -302,6 +306,16 @@ for fences in shared memory, and use the GPU's addresses, which for WARP are tho
 (`dxgk_work.cpp`). The kernel keeps the order of submissions, waits and signals; WARP's threads draw.
 **Direct3D 9** is WARP's too, which has that driver interface itself.
 
+**OpenGL.** Windows' `opengl32.dll` draws 1.1 itself and loads a driver for the rest. Ours is `pntgl.dll` (`driver/glicd`), OpenGL 3.3
+with the old parts, for each of the three processors. It draws with Direct3D 11, on whatever adapter that has:
+
+- `glsl.cpp` translates a program's GLSL to HLSL, for all of its stages at once, and Windows' `d3dcompiler_47.dll` compiles that.
+  What depends on the state while drawing, such as the size of points or the kind of the bound textures, makes variants of a shader.
+- `draw.cpp` makes Direct3D's state objects and input layouts out of OpenGL's state, and buffers that Direct3D can take as they are used.
+  Lines that are wide, points, and quads become triangles, by a geometry shader or by other indices.
+- `old.cpp` has `glBegin`, the matrices, display lists, light and fog, as a shader that is made for the state.
+- OpenGL counts rows from below. Everything is drawn upside down into textures, and turned on the way to the window.
+
 The GPU adapter is there when `pntgpu` is next to the kernel and `pntd3d.dll` in System32;
 otherwise programs get WARP. The app first runs `pntgpu --probe`, which opens the driver, looks for what
 is needed and draws a picture into shared memory. If that fails, crashes or hangs, it starts Windows with
@@ -314,7 +328,8 @@ GPUs differ, and `pntgpu` makes up for it (`server.cpp`):
   `/dev/dma_heap` or the older `/dev/ion`, and Vulkan imports it (Mali). Each is tried by writing on one side and reading on the other.
 - **Vulkan 1.1** (`g_old`): render passes and framebuffers stand in for dynamic rendering, and all state is part of the pipelines.
 - **What is missing** is done otherwise: buffers and images of zeros for null descriptors, copies for instance steps, two
-  passes for blending with two sources, 32 bits of depth for 24, and block formats are unpacked on upload.
+  passes for blending with two sources, 32 bits of depth for 24, block formats are unpacked on upload, and pixel shaders leave out
+  what is beyond a clip distance.
 
 **Presenting.** There is no DWM. A frame is copied into the window's surface, for both the blt
 and the flip model. Trees of DirectComposition visuals are drawn by the process that made them

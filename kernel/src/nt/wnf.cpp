@@ -12,6 +12,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "nsi.hpp"
+#include "wnf.hpp"
 
 namespace pn {
 
@@ -100,19 +101,13 @@ NTSYS(NtSetWnfProcessNotificationEvent) {
     return st::SUCCESS;
 }
 
-// NtUpdateWnfStateData(name, data, size, type, scope, matching stamp, check stamp)
-NTSYS(NtUpdateWnfStateData) {
-    u64 name = *gp<u64>(c.arg(0));
-    u32 size = c.arg(1) ? c.arg32(2) : 0;
-    if (size > kMaxData) return st::INVALID_PARAMETER;
+NTSTATUS wnf_publish(u64 name, const u8* data, u32 size, const u32* stamp) {
     bool self = false;
-    const bool replace = name == kConnectivity && size == sizeof kConnected && !*gp<u32>(c.arg(1)) && online();
     {
         Shared& sh = shared();
         ke::Guard g;
         WnfState& state = sh.states[name];
-        if (c.arg32(6) && c.arg32(5) != state.stamp) return st::UNSUCCESSFUL;
-        const u8* data = replace ? reinterpret_cast<const u8*>(kConnected) : gp<u8>(c.arg(1));
+        if (stamp && *stamp != state.stamp) return st::UNSUCCESSFUL;
         state.data.assign(data, data + size);
         ++state.stamp;
         PN_TRACE("    state %llx: %u bytes, change %u", (unsigned long long)name, size, state.stamp);
@@ -136,6 +131,29 @@ NTSYS(NtUpdateWnfStateData) {
     }
     if (self) notify_self();
     return st::SUCCESS;
+}
+
+u64 wnf_new_name(u32 lifetime, u32 scope) {
+    Shared& sh = shared();
+    ke::Guard g;
+    const u64 name = (1 | (lifetime & 3) << 4 | (scope & 15) << 6 | static_cast<u64>(sh.next_name++) << 11) ^ kNameKey;
+    sh.states[name];
+    return name;
+}
+
+void wnf_forget(u64 name) {
+    Shared& sh = shared();
+    ke::Guard g;
+    sh.states.erase(name);
+}
+
+// NtUpdateWnfStateData(name, data, size, type, scope, matching stamp, check stamp)
+NTSYS(NtUpdateWnfStateData) {
+    const u64 name = *gp<u64>(c.arg(0));
+    const u32 size = c.arg(1) ? c.arg32(2) : 0, stamp = c.arg32(5);
+    if (size > kMaxData) return st::INVALID_PARAMETER;
+    const bool replace = name == kConnectivity && size == sizeof kConnected && !*gp<u32>(c.arg(1)) && online();
+    return wnf_publish(name, replace ? reinterpret_cast<const u8*>(kConnected) : gp<u8>(c.arg(1)), size, c.arg32(6) ? &stamp : nullptr);
 }
 
 // NtQueryWnfStateData(name, type, scope, stamp*, buffer, size*)
@@ -236,18 +254,12 @@ NTSYS(NtGetCompleteWnfStateSubscription) {
 
 // NtCreateWnfStateName(name*, lifetime, scope, permanent data, type, max size, security)
 NTSYS(NtCreateWnfStateName) {
-    Shared& sh = shared();
-    ke::Guard g;
-    u64 name = 1 | (c.arg32(1) & 3) << 4 | (c.arg32(2) & 15) << 6 | static_cast<u64>(sh.next_name++) << 11;
-    *gp<u64>(c.arg(0)) = name ^ kNameKey;
-    sh.states[name ^ kNameKey];
+    *gp<u64>(c.arg(0)) = wnf_new_name(c.arg32(1), c.arg32(2));
     return st::SUCCESS;
 }
 
 NTSYS(NtDeleteWnfStateName) {
-    Shared& sh = shared();
-    ke::Guard g;
-    sh.states.erase(*gp<u64>(c.arg(0)));
+    wnf_forget(*gp<u64>(c.arg(0)));
     return st::SUCCESS;
 }
 

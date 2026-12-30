@@ -30,8 +30,29 @@ static void caption_later() {
     DestroyWindow(w);
 }
 
+// Made maximized, it fills the screen, also while it is hidden: who shows it later only says "show". And it knows where it was to be.
+static void made(DWORD shown) {
+    HWND w = CreateWindowExW(0, L"static", L"made", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | shown, 50, 60, 400, 300, nullptr, nullptr, nullptr, nullptr);
+    HWND other = CreateWindowExW(0, L"static", L"other", WS_OVERLAPPEDWINDOW, 50, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+    RECT r, like;
+    ShowWindow(other, SW_MAXIMIZE);
+    GetWindowRect(other, &like);
+    GetWindowRect(w, &r);
+    const bool at_once = EqualRect(&r, &like);
+    ShowWindow(w, SW_SHOW);
+    GetWindowRect(w, &r);
+    printf("made maximized%s: as others %s, when shown %s", shown ? " and visible" : "", yes(at_once), yes(EqualRect(&r, &like)));
+    ShowWindow(w, SW_RESTORE);
+    GetWindowRect(w, &r);
+    printf(", restored to %ld,%ld %ldx%ld\n", r.left, r.top, r.right - r.left, r.bottom - r.top);
+    DestroyWindow(other);
+    DestroyWindow(w);
+}
+
 int main() {
     maximize(0);
     maximize(WS_MAXIMIZE);
     caption_later();
+    made(0);
+    made(WS_VISIBLE);
 }

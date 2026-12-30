@@ -36,6 +36,14 @@ struct Level {
     bool arrows = false;
 };
 
+void bar_unselect(Window* w) {
+    Menu* m = w ? menu_of(w->menu) : nullptr;
+    if (!m || m->hot < 0) return;
+    m->hot = -1;
+    Painter p(w);
+    menu_bar_paint(p, w, menu_bar_rect(w));
+}
+
 struct Tracker {
     Call& c;
     Queue& q;
@@ -630,14 +638,7 @@ struct Tracker {
             }
         }
         close_to(0);
-        if (bar) {
-            Window* w = own();
-            if (Menu* m = w ? menu_of(w->menu) : nullptr) {
-                m->hot = -1;
-                Painter p(w);
-                menu_bar_paint(p, w, menu_bar_rect(w));
-            }
-        }
+        if (bar) bar_unselect(own());
         if (q.capture == owner) set_capture(q, 0);
         q.menu_owner = 0;
     }
@@ -747,6 +748,16 @@ NTSYS(NtUserTrackPopupMenuEx) {
     if (c.arg(5)) ex = *gp<Rect>(c.arg(5) + 4);
     return track_popup(c, c.arg(0), c.arg32(1), static_cast<i32>(c.arg32(2)), static_cast<i32>(c.arg32(3)),
                        window(c.arg(4)), c.arg(5) ? &ex : nullptr);
+}
+
+// The menu's loop ends when it runs again. A message box or a dialog keeps it from that, so what is seen of the menu goes now.
+void cancel_menu(Call& c, Window* owner) {
+    input_state().menu_ended = true;
+    std::vector<u64> popups;
+    for (Window* w = desktop()->first_child(); w; w = w->next())
+        if (w->tid == owner->tid && w->server_proc && w->visible()) popups.push_back(w->hwnd);
+    for (u64 popup : popups) show_window(c, window(popup), 0 /*SW_HIDE*/);
+    bar_unselect(window(owner->hwnd));
 }
 
 NTSYS(NtUserEndMenu) {

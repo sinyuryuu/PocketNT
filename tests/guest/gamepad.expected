@@ -1,0 +1,32 @@
+XInput at first: 0 1167, buttons 0000, triggers 0 0, sticks 0 0 0 0
+capabilities 0: type 1 1, buttons f3ff, motors ff ff
+shaken 0 1167
+controller: \\?\usb#vid_045e&pid_028e#pnt0#{ec87f1e3-c13b-4100-b5f7-8b84d54260cb}
+  USB\VID_045E&PID_028E\PNT0, Xbox 360 Controller for Windows
+HID: \\?\hid#vid_045e&pid_028e&ig_00#pnt0#{4d1e55b2-f16f-11cf-88cb-001111000030}
+  HID\VID_045E&PID_028E&IG_00\PNT0, HID-compliant game controller
+raw input: 045e:028e usage 1:5, data 1
+  \\?\HID#VID_045E&PID_028E&IG_00#PNT0#{4d1e55b2-f16f-11cf-88cb-001111000030}
+asked to be told: 0
+registered 1
+HID: opened 1, 1 045e:028e, 1 'Controller (XBOX 360 For Windows)', data 1
+  usage 1:5, 13 bytes, 1 ranges of buttons, 6 values, 16 indices
+  value 1:30, 0 to 65535, 16 bits, index 0
+  value 1:31, 0 to 65535, 16 bits, index 1
+  value 1:33, 0 to 65535, 16 bits, index 2
+  value 1:34, 0 to 65535, 16 bits, index 3
+  value 1:32, 0 to 65535, 16 bits, index 4
+  value 1:39, 1 to 8, 4 bits, index 15
+  a read waits 1, ends 0 with 13 bytes: button 1, X 0, hat 1
+  a read is given up: 1 995
+DirectInput: 'Controller (XBOX 360 For Windows)', type 215, product 028e045e
+DirectInput 0
+  5 axes, 10 buttons, 1 hats, acquired 0
+XInput then: 0 1167, buttons 8204, triggers 255 0, sticks 32767 -32768 100 -200
+DirectInput: X 65535 Y 65535 Z 65408 Rx 32867 Ry 32966, hat 27000, buttons 0 0 0 1 0 1
+raw input: came 1, reports 1, the last 00 ff ff ff ff 64 80 c7 80 80 ff 28 1c
+gone 1
+XInput at last: 1167 1167, buttons 0000, triggers 0 0, sticks 0 0 0 0
+told of one that went 1, that came 1; raw input: came 2
+told no more: 0
+[exit 0]

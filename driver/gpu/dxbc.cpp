@@ -8,7 +8,7 @@
 namespace dxbc {
 namespace {
 
-bool g_check_buffers = false, g_kill = false, g_work = false;
+bool g_check_buffers = false, g_kill = false, g_work = false, g_no_clip = false, g_no_cull = false;
 u32 g_view_bits = 27;
 
 using namespace spv;
@@ -127,6 +127,7 @@ private:
         u32 mode = 0;         // interpolation
         struct System { u32 name, mask; };
         std::vector<System> system;
+        bool plain = false;   // it has other components too, that go from stage to stage
     };
     std::map<u32, Reg> in_, out_, pc_;  // pc: patch constants
     u32 in_array_ = 0, out_array_ = 0;
@@ -457,6 +458,9 @@ private:
             have = p.t;
             if (p.value) {
                 v = n == 1 ? p.value : m_.op(OpCompositeConstruct, type(p.t, n), std::vector<u32>(n, p.value));
+            } else if (n == 1 && p.storage == Input && arrayed_input()) {
+                // Mali's compiler gets one component of a vertex's input wrong, or crashes: it takes whole vectors well.
+                v = m_.op(OpCompositeExtract, m_.f32(), {m_.op(OpLoad, m_.f32(4), {p.pointer}), c[0]});
             } else if (n == 1) {
                 u32 q = m_.op(OpAccessChain, m_.pointer(p.storage, m_.f32()), {p.pointer, m_.cu(c[0])});
                 v = m_.op(OpLoad, m_.f32(), {q});
@@ -544,7 +548,7 @@ private:
         if (r.var || r.link) return r;
         T t = stage_ == Stage::Vertex && i < 32 ? T(key_.in[i] == 1 ? U : key_.in[i] == 2 ? I : F) : F;
         r.link_type = t;
-        if (r.system.empty() || arrayed_input()) {
+        if (r.system.empty() || r.plain || arrayed_input()) {
             u32 ty = type(t, 4);
             if (arrayed_input()) ty = m_.array(ty, std::max(vertices_, 1u));
             r.link = m_.global(Input, ty);
@@ -575,7 +579,9 @@ private:
         if (r.var || r.link) return r;
         T t = stage_ == Stage::Pixel && i < 8 ? T(key_.out[i] == 1 ? U : key_.out[i] == 2 ? I : F) : F;
         r.link_type = t;
-        bool linked = r.system.empty() || key_.link_all || stage_ == Stage::Hull;
+        for (auto& s : r.system)
+            if (s.name == N_CLIP) info_.clip[i & 31] |= s.mask;
+        bool linked = r.system.empty() || r.plain || (g_no_clip && info_.clip[i & 31]) || key_.link_all || stage_ == Stage::Hull;
         if (linked) {
             u32 ty = type(t, 4);
             if (stage_ == Stage::Hull) ty = m_.array(ty, std::max(out_points_, 1u));
@@ -746,6 +752,7 @@ private:
                 case N_CLIP:
                 case N_CULL: {
                     bool is_clip = s.name == N_CLIP;
+                    if (is_clip ? g_no_clip : g_no_cull) break;
                     m_.cap(is_clip ? 32 : 33);
                     u32 var = builtin(is_clip ? BClipDistance : BCullDistance, Output, m_.array(m_.f32(), is_clip ? clip_n : cull_n));
                     u32& at = is_clip ? clip : cull;
@@ -791,6 +798,9 @@ private:
         static constexpr u32 kModels[] = {4, 0, 3, 1, 2, 5};  // Fragment, Vertex, Geometry, TessellationControl, TessellationEvaluation, GLCompute
         if (stage_ != Stage::Hull && bodies_.empty()) begin(), close_function();
         // Registers that were declared but not used still have a place in the interface.
+        if (stage_ == Stage::Pixel)
+            for (u32 i = 0; i < 32; ++i)
+                if (key_.clip[i]) in_[i].plain = true;
         if (stage_ != Stage::Geometry || !in_array_) for (auto& [i, r] : in_) input(i);
         for (auto& [i, r] : out_) output(i);
         if (stage_ == Stage::Domain)
@@ -808,12 +818,30 @@ private:
             hull_entry();
         } else {
             for (u32 b : bodies_) m_.op(OpFunctionCall, v, {b});
+            if (stage_ == Stage::Pixel) clip_pixel();
             if (stage_ != Stage::Geometry && stage_ != Stage::Compute) store_outputs();
         }
         m_.put(OpReturn, {});
         m_.put(OpFunctionEnd, {});
         modes();
         return m_.finish(kModels[int(stage_)], fn);
+    }
+
+    // At the end, so that the pixels beside it had their neighbour. "Not >=" drops what is not a number too.
+    void clip_pixel() {
+        for (u32 i = 0; i < 32; ++i) {
+            if (!key_.clip[i]) continue;
+            u32 x = m_.op(OpLoad, m_.f32(4), {in_[i].link});
+            for (u32 c = 0; c < 4; ++c) {
+                if (!(key_.clip[i] >> c & 1)) continue;
+                u32 in = m_.op(OpFOrdGreaterThanEqual, m_.bool_(), {part(x, c, F), m_.cf(0)}), no = m_.id(), yes = m_.id();
+                m_.put(OpSelectionMerge, {yes, 0});
+                m_.put(OpBranchConditional, {in, yes, no});
+                m_.label(no);
+                m_.put(OpKill, {});
+                m_.label(yes);
+            }
+        }
     }
 
     void hull_entry() {
@@ -1113,7 +1141,7 @@ private:
                 u32 name = code_[at_] & 0xFFFF;
                 if (!arrayed_input()) r.system.push_back({name, o.mask});
                 if (stage_ == Stage::Vertex && name != N_VERTEX_ID && name != N_INSTANCE_ID) r.system.pop_back();
-            }
+            } else if (stage_ == Stage::Pixel) r.plain = true;
             if (index_in_ && !arrayed_input() && !in_array_) in_array_ = m_.global(Private, m_.array(m_.f32(4), 32));
             break;
         }
@@ -1137,6 +1165,7 @@ private:
             bool pc = stage_ == Stage::Hull && phase_ != HS_CONTROL_POINT_PHASE;
             Reg& r = (pc ? pc_ : out_)[i];
             if (op != DCL_OUTPUT) r.system.push_back({code_[at_] & 0xFFFF, o.mask});
+            else if (stage_ != Stage::Pixel) r.plain = true;
             if (!pc && index_out_ && !out_array_ && stage_ != Stage::Hull) out_array_ = m_.global(Private, m_.array(m_.f32(4), 32));
             break;
         }
@@ -2028,6 +2057,7 @@ void write_older() { g_spirv = 0x00010400; }
 void check_buffers() { g_check_buffers = true; }
 void texels_in_view(u32 log2) { g_view_bits = log2; }
 void kill_pixels() { g_kill = true; }
+void clip_in_pixels(bool clip, bool cull) { g_no_clip = clip, g_no_cull = cull; }
 void work_on_inputs() { g_work = true; }
 
 bool translate(const u32* code, u32 words, const Key& key, u32 set, std::vector<u32>& out, Info& info, std::string& error) {

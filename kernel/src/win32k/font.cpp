@@ -384,7 +384,7 @@ void rasterize(const std::vector<Edge>& edges, i32 w, i32 h, std::vector<u8>& ou
     for (size_t i = 0; i < out.size(); ++i) out[i] = static_cast<u8>(std::min(1.0f, acc[i]) * 255.0f + 0.5f);
 }
 
-Glyph render(const FontFile& f, u16 g, float scale, bool bold, bool italic) {
+Glyph render(const FontFile& f, u16 g, float scale, bool bold, bool italic, const float* turn) {
     Glyph gl;
     gl.advance = static_cast<i32>(std::lround(f.advance_units(g) * scale)) + (bold ? 1 : 0);
     std::vector<std::vector<FontFile::Point>> contours;
@@ -394,6 +394,7 @@ Glyph render(const FontFile& f, u16 g, float scale, bool bold, bool italic) {
     for (auto& ct : contours)
         for (auto& p : ct) {
             if (italic) p.x += p.y * 0.2f;
+            p = {p.x * turn[0] - p.y * turn[2], p.y * turn[3] - p.x * turn[1], p.on};
             minx = std::min(minx, p.x); maxx = std::max(maxx, p.x);
             miny = std::min(miny, p.y); maxy = std::max(maxy, p.y);
         }
@@ -575,8 +576,8 @@ const Glyph& FontInstance::glyph_by_id(u16 id) {
     auto it = cache.find(id);
     if (it != cache.end()) return it->second;
     const LinkedGlyph other = is_linked(id) ? linked_glyph(id) : LinkedGlyph{nullptr, 0};
-    Glyph gl = other.file ? render(*other.file, other.glyph, static_cast<float>(em) / other.file->units_per_em, bold_synth, italic)
-                      : render(*file, id, scale, bold_synth, italic && !file->italic);
+    Glyph gl = other.file ? render(*other.file, other.glyph, static_cast<float>(em) / other.file->units_per_em, bold_synth, italic, turn)
+                      : render(*file, id, scale, bold_synth, italic && !file->italic, turn);
     return cache.emplace(id, std::move(gl)).first->second;
 }
 
@@ -717,6 +718,23 @@ std::shared_ptr<FontInstance> font_instance(const std::u16string& face, i32 heig
     in->id = static_cast<u32>(g_instances.size()) + 1;
     g_instances[key] = in;
     return in;
+}
+
+std::shared_ptr<FontInstance> turned_font(const std::shared_ptr<FontInstance>& f, const float turn[4]) {
+    // Only the last few: what a program turns bit by bit comes with ever new angles.
+    static std::vector<std::shared_ptr<FontInstance>> recent;
+    std::lock_guard lk(g_mu);
+    for (size_t i = 0; i < recent.size(); ++i) {
+        if (recent[i]->id != f->id || std::memcmp(recent[i]->turn, turn, sizeof recent[i]->turn)) continue;
+        std::rotate(recent.begin(), recent.begin() + static_cast<long>(i), recent.begin() + static_cast<long>(i) + 1);
+        return recent[0];
+    }
+    auto t = std::make_shared<FontInstance>(*f);
+    t->cache.clear();
+    std::memcpy(t->turn, turn, sizeof t->turn);
+    if (recent.size() == 16) recent.pop_back();
+    recent.insert(recent.begin(), t);
+    return t;
 }
 
 }  // namespace pn::win32k

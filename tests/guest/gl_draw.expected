@@ -1,0 +1,55 @@
+format: 32 bits, depth 24, stencil 8, two buffers, a driver's
+set: 1, get: 1
+context: 1, current: 1
+vendor: PocketNT
+wgl extensions: WGL_ARB_extensions_string WGL_EXT_extensions_string WGL_ARB_pixel_format WGL_ARB_create_context WGL_ARB_create_context_profile WGL_EXT_swap_control
+viewport: 0 0 200 100
+cleared: ff8000ff
+below: 0000ffff
+above: ff8000ff
+outside: 01020304
+swap: 1
+window, at the top: 0080ff
+window, below: ff0000
+error: 501, then 0
+larger: 00ff00ff
+window, larger: 00ff00
+drawn: 0
+the lowest row, red and a little green: 7f400080
+the highest, blue: 00407f80
+discarded: 000000ff
+the right half: 000000ff
+the back is not drawn: 000000ff
+instances: 0
+left: 7fc000ff
+right, added to green: 7fc000ff
+texture: 0
+below left, red: ff0000ff
+below right, green: 00ff00ff
+above left, blue: 0000ffff
+above right, white: ffffffff
+a part, turned round: 1e140aff
+without a filter for levels, red: ff0000ff
+the smaller level: 474542ff
+level 1: 1, read back: ff0000ff 1e140aff, error 0
+floats of 16 bits: 808000ff
+5, 6 and 5 bits: 00ff00ff
+whole numbers: 00ff00ff
+the second layer: 0000ffff
+from a buffer: ff0000ff
+kinds: 0
+empty: 8cd7, with pictures: 8cd5
+drawn: 1024
+the first, below: ff0000ff
+above: 0000ffff
+the second, below: 00ff00ff
+depths: 0.625 1.000
+copied larger, below: 00ff00ff
+above: 0000ffff
+from four samples: ffff00ff
+copied to a texture: ffff00ff
+waited: 1, error: 0
+core: 1, current: 1, shares: 1, extensions: 1, profile: 1, error: 0
+version 9: 0
+deleted: 1
+[exit 0]

@@ -33,6 +33,7 @@
 #include "android.hpp"
 #include "mount.hpp"
 #include "nsi.hpp"
+#include "pad.hpp"
 #include "pcw.hpp"
 #include "mmcss.hpp"
 #include "sound.hpp"
@@ -94,7 +95,8 @@ std::u16string file_device_path(Object* o) {
 // ---- time and attributes --------------------------------------------------------------------
 
 constexpr u32 FILE_ATTRIBUTE_READONLY = 0x1, FILE_ATTRIBUTE_HIDDEN = 0x2, FILE_ATTRIBUTE_SYSTEM = 0x4, FILE_ATTRIBUTE_DIRECTORY = 0x10,
-              FILE_ATTRIBUTE_ARCHIVE = 0x20, FILE_ATTRIBUTE_NORMAL = 0x80, FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+              FILE_ATTRIBUTE_ARCHIVE = 0x20, FILE_ATTRIBUTE_NORMAL = 0x80, FILE_ATTRIBUTE_SPARSE_FILE = 0x200,
+              FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
 
 static std::string base_name(const std::string& p) {
     auto s = p.find_last_of('/');
@@ -130,6 +132,8 @@ static u32 tag_of(const struct stat& sb, const std::string& path) {
 
 static bool set_attributes(const std::string& path, u32 a) {
     a &= kKeptAttributes;
+    // Only FSCTL_SET_SPARSE changes this one.
+    if (u32 was = 0; getxattr(path.c_str(), kAttributes, &was, sizeof was) == sizeof was) a |= was & FILE_ATTRIBUTE_SPARSE_FILE;
     return setxattr(path.c_str(), kAttributes, &a, sizeof a, 0) == 0;
 }
 
@@ -251,6 +255,10 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         }
         else if (d == u"MOUNTPOINTMANAGER") f = make_fd_file(-1, false, Device::Mount);
         else if (d == u"PNTSOUND") sound_open(*(f = make_fd_file(-1, false, Device::Sound)));
+        else if (d.compare(0, 8, u"USB#VID_") == 0 || d.compare(0, 8, u"HID#VID_") == 0) {
+            f = make_fd_file(-1, false, Device::Pad);
+            if (!pad_open(rp.device, *f)) return st::OBJECT_NAME_NOT_FOUND;
+        }
         else if (d == u"PNTANDROID") f = make_fd_file(-1, false, Device::Android);
         else if (d == u"MMCSS\\MMTHREAD" || d == u"MMCSS\\TASKINDEX")
             opened = mmcss_open(*(f = make_fd_file(-1, false, Device::Mmcss)), d == u"MMCSS\\MMTHREAD", ea, ea_len);
@@ -389,6 +397,7 @@ NTSYS(NtReadFile) {
     ssize_t n;
     if (f->dev == Device::Afd) return afd_read_write(c, f, false);
     about_to_write(buf, len);
+    if (f->dev == Device::Pad) return pad_read(c, f, buf, len);
     if (f->dev == Device::Pipe && f->sock) return pipe_read(c, f, buf, len);
     if (f->dev == Device::ConDrv) {
         u64 done = 0;
@@ -1243,18 +1252,26 @@ NTSYS(NtDeviceIoControlFile) {
         return s;
     }
     if (f->dev == Device::Pcw) return pcw_ioctl(c, f, c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9));
-    if (f->dev == Device::CmNotify) {  // 0x470800 and 0x47080c register, 0x470804 stops; the others wait for news
-        u32 code = c.arg32(5);
+    if (f->dev == Device::CmNotify) {
+        const u32 code = c.arg32(5);
         PN_TRACE("    device notification request %x", code);
-        if (code != 0x470800 && code != 0x470804 && code != 0x47080C)
+        if (code != 0x470800 && code != 0x470804 && code != 0x47080C)  // the others wait for news
             return submit_io(c, f, 0, [](NTSTATUS& rs, u64&, NTSTATUS end) { return end && (rs = end, true); });
-        complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
-        return st::SUCCESS;
+        u64 info = 0;
+        s = code == 0x47080C ? st::SUCCESS : cm_notify(*f, code, c.arg(6), c.arg32(7), c.arg(8), c.arg32(9), info);
+        if (nt_success(s)) complete_io(c, c.arg(1), c.arg(4), s, info);
+        return s;
     }
     if (f->dev == Device::Sound) {
         u64 info = 0;
         s = sound_ioctl(*f, c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9), info);
         complete_io(c, c.arg(1), c.arg(4), s, info);
+        return s;
+    }
+    if (f->dev == Device::Pad) {
+        u64 info = 0;
+        s = pad_ioctl(*f, c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9), info);
+        if (nt_success(s)) complete_io(c, c.arg(1), c.arg(4), s, info);
         return s;
     }
     if (f->dev == Device::Android) {
@@ -1318,13 +1335,32 @@ NTSYS(NtDeviceIoControlFile) {
     // The Plug and Play manager. The request succeeds; how it went is in the answer: {ULONG; NTSTATUS; ULONG size in bytes; ...}.
     // There are no devices: the lists of their names (0x470803) and interfaces (0x470807) are empty, that is one zero character.
     // The classes of devices (0x47080b, by number) are over at once: programs count on until they are, whatever else goes wrong.
-    if (u32 code = c.arg32(5); f->dev == Device::Null && (code == 0x470803 || code == 0x470807 || code == 0x47080B)) {
+    if (u32 code = c.arg32(5); f->dev == Device::Null && (code == 0x470803 || code == 0x470807 || code == 0x47080B || code == 0x470813 || code == 0x47081B)) {
         const u32 room = c.arg32(9);
         if (room < 20 || !c.arg(8)) return st::INVALID_PARAMETER;
         std::memset(gp<void>(c.arg(8)), 0, room);
         u32* head = gp<u32>(c.arg(8));
-        if (code == 0x47080B) head[1] = static_cast<u32>(st::NO_MORE_ENTRIES);
-        else head[1] = static_cast<u32>(room < 22 ? st::BUFFER_TOO_SMALL : st::SUCCESS), head[2] = 2;
+        // {bytes, flags, what kind of thing@8, its name, the name's bytes, DEVPROPKEY or the number of an old property}
+        if (code == 0x470813 || code == 0x47081B) {
+            const u64 in = c.arg(6);
+            const bool old = code == 0x47081B, narrow_in = c.arg32(7) == (old ? 0x28u : 0x38u);  // of a 32-bit program
+            const u32 at = narrow_in ? 0xC : 0x10, len = at + (narrow_in ? 4 : 8);
+            const bool whole = in && c.arg32(7) >= len + 4 + (old ? 4 : 20);
+            const u64 name = !whole ? 0 : narrow_in ? *gp<u32>(in + at) : *gp<u64>(in + at);
+            std::u16string who(gp<char16_t>(name), name ? *gp<u32>(in + len) / 2 : 0);
+            while (!who.empty() && !who.back()) who.pop_back();
+            const u32 id = whole ? *gp<u32>(in + len + (old ? 4 : 20)) : 0;
+            pad_property(who, old || !whole ? nullptr : gp<u8>(in + len + 4), id, head, room);
+            if (static_cast<i32>(head[1]) < 0) PN_INFO("[cm] property %u of %s: %x", id, narrow(who).c_str(), head[1]);
+        } else if (code == 0x47080B) head[1] = static_cast<u32>(st::NO_MORE_ENTRIES);
+        else {
+            std::u16string all = code == 0x470807 && c.arg32(7) >= 24 ? pad_interfaces(gp<u8>(c.arg(6)) + 8) : u"";
+            all += u'\0';
+            const u32 bytes = static_cast<u32>(all.size() * 2);
+            const bool fits = room >= std::max(22u, 16 + bytes);  // who asks for the size has room for 20, and takes no success for that
+            head[1] = static_cast<u32>(fits ? st::SUCCESS : st::BUFFER_TOO_SMALL), head[2] = bytes;
+            if (fits) std::memcpy(head + 4, all.data(), bytes);
+        }
         complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, room);
         return st::SUCCESS;
     }
@@ -1432,6 +1468,36 @@ static NTSTATUS delete_link(Call& c, File& f) {
     return st::SUCCESS;
 }
 
+// A folder of the host's that cannot do it answers as a FAT volume does.
+static NTSTATUS not_sparse_status() { return errno == EOPNOTSUPP ? st::INVALID_DEVICE_REQUEST : errno_status(errno); }
+
+// FSCTL_SET_SPARSE. The host's files have holes in any case: what is never written takes no room and reads as zeros. So only the mark is left.
+static NTSTATUS set_sparse(Call& c, const File& f) {
+    struct stat sb;
+    if (::stat(f.host_path.c_str(), &sb) != 0) return errno_status(errno);
+    if (S_ISDIR(sb.st_mode)) return st::INVALID_PARAMETER;
+    if (!(file_rights(f.access) & 0x102)) return st::ACCESS_DENIED;  // FILE_WRITE_DATA, FILE_WRITE_ATTRIBUTES
+    const bool sparse = !c.arg(6) || !c.arg32(7) || *gp<u8>(c.arg(6));
+    const u32 a = (attributes_of(sb, f.host_path) & kKeptAttributes) | (sparse ? FILE_ATTRIBUTE_SPARSE_FILE : 0);
+    if (setxattr(f.host_path.c_str(), kAttributes, &a, sizeof a, 0) != 0) return not_sparse_status();
+    complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
+    return st::SUCCESS;
+}
+
+// FSCTL_SET_ZERO_DATA {FileOffset, BeyondFinalZero}: zeros in a part of the file, which gives its room back. The file gets no longer by it.
+static NTSTATUS set_zeros(Call& c, const File& f) {
+    if (!c.arg(6) || c.arg32(7) < 16) return st::INVALID_PARAMETER;
+    const i64 from = *gp<i64>(c.arg(6)), to = *gp<i64>(c.arg(6) + 8);
+    if (from < 0 || to < from) return st::INVALID_PARAMETER;
+    if (!(file_rights(f.access) & 0x2)) return st::ACCESS_DENIED;  // FILE_WRITE_DATA
+    struct stat sb;
+    if (::fstat(f.fd, &sb) != 0) return errno_status(errno);
+    const i64 end = std::min<i64>(to, sb.st_size);
+    if (from < end && ::fallocate(f.fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, from, end - from) != 0) return not_sparse_status();
+    complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
+    return st::SUCCESS;
+}
+
 NTSYS(NtFsControlFile) {
     NTSTATUS s;
     auto f = file_of(c.arg(0), s);
@@ -1479,6 +1545,8 @@ NTSYS(NtFsControlFile) {
             complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 16);
             return st::SUCCESS;
         }
+        case 0x900C4: return set_sparse(c, *f);
+        case 0x980C8: return set_zeros(c, *f);
         case 0x900A4: return set_link(c, *f);
         case 0x900A8: return get_link(c, *f);
         case 0x900AC: return delete_link(c, *f);

@@ -102,6 +102,7 @@ struct FontInstance {
     bool fixed_pitch = false;
     u8 charset = 1;
     std::u16string face;
+    float turn[4] = {1, 0, 0, 1};  // where a pixel right and a pixel down go: other than this for text that is turned
     std::map<u32, Glyph> cache;
 
     // 0 when no font has it. Without `any`, only the face and the language's font count: programs that ask which characters a font
@@ -117,6 +118,9 @@ struct FontInstance {
 // cell height, 0 = default).
 std::shared_ptr<FontInstance> font_instance(const std::u16string& face, i32 height, i32 weight, bool italic,
                                             bool underline, bool strikeout, u8 charset);
+
+// The same with its glyphs turned; their advance stays that along the line.
+std::shared_ptr<FontInstance> turned_font(const std::shared_ptr<FontInstance>& f, const float turn[4]);
 
 // Every face in C:\\Windows\\Fonts, and after them those the program added for itself. Its order stays, as programs know a face
 // by its place.

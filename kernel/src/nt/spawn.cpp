@@ -41,7 +41,7 @@ constexpr u32 THREAD_CREATE_FLAGS_CREATE_SUSPENDED = 0x1;
 constexpr u32 kObjInherit = 0x2;  // OBJ_INHERIT
 
 // PS_ATTRIBUTE numbers (the low 16 bits of the attribute value).
-constexpr u32 PsAttributeToken = 2, PsAttributeClientId = 3, PsAttributeTebAddress = 4, PsAttributeImageName = 5, PsAttributeImageInfo = 6, PsAttributePriorityClass = 8, PsAttributeStdHandleInfo = 10, PsAttributeHandleList = 11, PsAttributeProtectionLevel = 17, PsAttributeJobList = 19, PsAttributeMachineType = 28;
+constexpr u32 PsAttributeToken = 2, PsAttributeClientId = 3, PsAttributeTebAddress = 4, PsAttributeImageName = 5, PsAttributeImageInfo = 6, PsAttributePriorityClass = 8, PsAttributeErrorMode = 9, PsAttributeStdHandleInfo = 10, PsAttributeHandleList = 11, PsAttributeProtectionLevel = 17, PsAttributeJobList = 19, PsAttributeMachineType = 28;
 
 // PS_CREATE_INFO
 constexpr u32 PsCreateFailOnFileOpen = 1, PsCreateFailOnSectionCreate = 2, PsCreateFailExeFormat = 3, PsCreateSuccess = 6;
@@ -264,6 +264,7 @@ NTSYS(NtCreateUserProcess) {
     bool listed = false;
     u16 machine = 0;  // the view that is wanted of a program with two
     u32 std_info = 0, std_subsystem = 0;
+    u32 error_mode = process().error_mode;
     u8 protection = 0;
     std::vector<std::shared_ptr<Object>> jobs;
     u8 priority = priority_class(getpid());
@@ -297,6 +298,9 @@ NTSYS(NtCreateUserProcess) {
                     break;
                 case PsAttributePriorityClass:
                     if (size) priority = *gp<u8>(val);
+                    break;
+                case PsAttributeErrorMode:
+                    if (size >= 4) error_mode = *gp<u32>(val);
                     break;
                 case PsAttributeStdHandleInfo:
                     if (size >= 8) std_info = *gp<u32>(val), std_subsystem = *gp<u32>(val + 4);
@@ -363,6 +367,7 @@ NTSYS(NtCreateUserProcess) {
     spec.runtime_data = ustr_bytes(pp, kRuntimeData, normalized);
     spec.window.assign(gp<char>(pp + kStartingX), kShowWindow + 4 - kStartingX);
     spec.process_flags = pflags;
+    spec.error_mode = error_mode;
     spec.machine = machine;
     if (u64 env = *gp<u64>(pp + kEnvironment)) {
         if (!normalized) env += pp;

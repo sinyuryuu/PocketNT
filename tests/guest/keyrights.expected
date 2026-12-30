@@ -1,0 +1,9 @@
+created, all that is allowed: 0, rights f003f
+all that is allowed: 0, rights f003f
+the same, 64 bit: 0, rights f003f
+KEY_READ: 0, rights 20019
+KEY_QUERY_VALUE: 0, rights 1
+GENERIC_READ: 0, rights 20019
+GENERIC_WRITE: 0, rights 20006
+GENERIC_ALL: 0, rights f003f
+[exit 0]

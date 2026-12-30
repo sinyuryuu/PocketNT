@@ -1,0 +1,13 @@
+new: sparse 000, hidden 0, size 20000
+set 0
+set: sparse 111, hidden 0, size 20000
+hidden: sparse 111, hidden 1, size 20000
+read 300100: data from 0 zeros from 20000 data from 300000
+zeros 0, past the end 0, nothing 0, backwards 87, negative 87
+read 300100: data from 0 zeros from 5000 data from 15000 zeros from 20000 data from 300000 zeros from 300050
+clear 0
+cleared: sparse 000, hidden 1, size 300100
+to read only: set 5, zeros 5
+its attributes only: set 0
+a folder: set 87
+[exit 0]

@@ -315,7 +315,7 @@ def main():
             shutil.copy2(os.path.join(sys32_stage, f), sys32)
 
     if os.path.exists(DRIVER):
-        for f in ("pntd3d.dll", "pntd3d64.dll", "pntui.dll", "pntui64.dll"):  # for ARM64 programs, and for x64 ones
+        for f in ("pntd3d.dll", "pntd3d64.dll", "pntui.dll", "pntui64.dll", "pntgl.dll", "pntgl64.dll"):  # for ARM64 programs, and for x64 ones
             shutil.copy2(os.path.join(os.path.dirname(DRIVER), f), sys32)
     elif not a.small:
         print("warning: no %s (scripts/build_driver.sh): Direct3D will be drawn by WARP" % os.path.relpath(DRIVER))

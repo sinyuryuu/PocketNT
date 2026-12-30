@@ -4,6 +4,7 @@ import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
+import android.hardware.input.InputManager;
 import android.os.BatteryManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -74,6 +75,7 @@ final class Session implements Link.Listener {
     private int dpi = 96;
     private String theme;                 // "dark" or "light"
     private String told;                  // what the shell knows of the edge and the theme
+    private final Gamepads gamepads;
     private int edge;                     // see PanelActivity.edge()
 
     private Session(Context app) {
@@ -82,6 +84,9 @@ final class Session implements Link.Listener {
         external = new ExternalOutput(app, this);
         clipboard = app.getSystemService(ClipboardManager.class);
         clipboard.addPrimaryClipChangedListener(this::sendClipboard);
+        gamepads = new Gamepads(app.getSystemService(InputManager.class), main, line -> {
+            if (link != null) link.gamepad(line);
+        });
     }
 
     ExternalOutput external() {
@@ -125,6 +130,7 @@ final class Session implements Link.Listener {
             Intent state = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (state != null) battery.onReceive(app, state);
         }
+        gamepads.tellAll();
         SessionService.start(app);
         external.startMonitoring();
         told = look();
@@ -157,6 +163,16 @@ final class Session implements Link.Listener {
         link = null;
         kernel.stop();
         ended();
+    }
+
+    /** The game controllers, while Windows runs; otherwise what they do is for the app. */
+    Gamepads gamepads() {
+        return link != null ? gamepads : null;
+    }
+
+    @Override
+    public void onRumble(int pad, int strong, int weak) {
+        main.post(() -> gamepads.rumble(pad, strong, weak));
     }
 
     private boolean watchingBattery;
@@ -224,6 +240,11 @@ final class Session implements Link.Listener {
         starting.remove(a);
         if (front == a) front = null;
         if (programs.isEmpty() && desktop == null && windows.isEmpty()) stop();
+    }
+
+    /** Android can make another one before this one has ended: after an update it opens the app again, and so may the user. */
+    boolean isDesktop(MainActivity a) {
+        return desktop == a;
     }
 
     void nowAt(PanelActivity a) {

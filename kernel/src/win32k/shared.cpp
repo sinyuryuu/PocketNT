@@ -203,6 +203,7 @@ NTSTATUS user_connect(u64 info, u32 size) {
     *gp<u64>(sh + si::pDispInfo) = s.disp_info;
     *gp<u64>(sh + si::ulSharedDelta) = 0;
     fill_default_message_maps(sh);
+    user32_loaded();
     PN_INFO("[win32k] process connected to the user server");
     return st::SUCCESS;
 }

@@ -293,8 +293,8 @@ bool leave_to_thread(Call& c, Window* w, Sent::Kind kind, u32 what, u64 after = 
 void send_callback(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u64 callback, u64 data);  // SendMessageCallback
 void post_message(Window* w, u32 msg, u64 wp, u64 lp);
 void post_thread_message(u32 tid, u32 msg, u64 wp, u64 lp);
-// Answers the messages other threads sent to this one.
-void receive_sent(Call& c, Queue& q);
+// Answers the messages other threads sent to this one; true if there was one of a program's.
+bool receive_sent(Call& c, Queue& q);
 // Takes the next message (as PeekMessage does); with wait, only returns with one.
 bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m);
 // Timers that ran out before `after` do not end the wait.
@@ -418,6 +418,7 @@ MinMaxInfo min_max_info(Call& c, Window* w);
 // Follows the menu bar of w from a click at a screen point, or from the keyboard (key 0 or a
 // letter).
 void track_menu_bar(Call& c, Window* w, bool mouse, i32 x, i32 y, u32 key);
+void cancel_menu(Call& c, Window* owner);  // ends the menu that this window has open
 u64 track_popup(Call& c, u64 hmenu, u32 flags, i32 x, i32 y, Window* owner, const Rect* exclude);
 u64 system_menu(Call& c, Window* w);
 
@@ -469,6 +470,8 @@ u64 mouse_keys();  // MK_* of the buttons and modifiers
 bool raw_move(i32 dx, i32 dy);
 bool raw_button(u32 flags, u32 data);  // RI_MOUSE_*
 bool raw_key(u8 vk, u32 scan, bool down);
+void raw_pad(int i, u32 seq);  // a game controller has another state (nt/pad.cpp)
+void raw_pad_came(int i, bool there);
 void raw_gone(u32 tid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
@@ -617,5 +620,6 @@ void fit_window(Call& c, Window* w);
 std::vector<u32> gui_processes();
 
 u32 process_dpi_context();  // misc.cpp
+void user32_loaded();
 
 }  // namespace pn::win32k

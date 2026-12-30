@@ -1,0 +1,10 @@
+at the start: mode 0, thread 0, told
+before: 0
+set: mode 3, thread 0, not told
+child: mode 3, thread 0, not told
+child with the default: mode 0, thread 0, told
+before: 3
+set back: mode 0, thread 0, told
+only this thread: mode 0, thread 1, not told
+its child: mode 0, thread 0, told
+[exit 0]

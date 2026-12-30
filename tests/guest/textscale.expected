@@ -9,5 +9,8 @@ outline of 4f: whole, 2 contours, curves, closed, area as its picture's: yes
 outline of 4f: whole, 2 contours, curves, closed, area as its picture's: yes
 outline of 67: whole, 2 contours, curves, closed, area as its picture's: yes
 outline of 67: whole, 2 contours, curves, closed, area as its picture's: yes
+a font at 90 degrees: turned yes, up from its beginning yes
+a font at 270 degrees: turned yes, down from its beginning yes
+a world at 90 degrees: turned yes, up from its beginning yes
 exit code 0
 [exit 0]

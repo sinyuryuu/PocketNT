@@ -40,8 +40,9 @@ std::shared_ptr<Token> effective_token();  // the thread's, else the process's
 // What a security descriptor allows a token. generic: what the generic rights to read, write, execute and
 // everything mean for the type of the object.
 u32 generic_rights(u32 mask, const u32* generic);
-// The rights that opening a file or pipe with this mask gives.
+// The rights that opening a file or pipe, or a registry key, with this mask gives.
 u32 file_rights(u32 mask);
+u32 key_rights(u32 mask);
 u32 allowed_access(u64 sd, const Token& who, const u32* generic);
 
 u32 write_sid(u64 at, u8 authority, std::initializer_list<u32> subs);

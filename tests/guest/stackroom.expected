@@ -1,0 +1,12 @@
+0: a place 1, reserved 1, 1024 KB, at its start 1
+0: a place 1, reserved 1, 1024 KB, at its start 1
+two places: 1
+usable: 1
+too short: c0000004
+1 bytes: a true answer 1
+10001 bytes: a true answer 1
+7ffe0000 bytes: a true answer 1
+7fffffff bytes: a true answer 1
+more than there is: a true answer 1, room 0
+a full program: true answers 1
+[exit 0]

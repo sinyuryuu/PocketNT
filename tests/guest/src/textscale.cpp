@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <initializer_list>
 #include <stdio.h>
+#include <stdlib.h>
 #pragma comment(lib, "user32")
 #pragma comment(lib, "gdi32")
 
@@ -75,6 +76,33 @@ static void outline(HDC dc, wchar_t ch, UINT format) {
            yes(area > ink * 0.97 - 2 && area < ink * 1.03 + 2 && ink > 20));
 }
 
+// Text that is turned, by its font or by the world: as high as it was wide, and up from where it begins, or down.
+static void turned(HDC dc) {
+    auto font = [&](int tenths) { DeleteObject(SelectObject(dc, CreateFontW(-20, 0, tenths, tenths, 400, 0, 0, 0, 0, 0, 0, 0, 0, L"Arial"))); };
+    auto say = [&](const char* how, const RECT& flat, bool up) {
+        const RECT r = ink(dc);
+        const int wide = r.right - r.left, high = r.bottom - r.top;
+        auto near_to = [](int a, int b) { return abs(a - b) <= 2; };
+        printf("%s: turned %s, %s from its beginning %s\n", how, yes(near_to(wide, flat.bottom - flat.top) && near_to(high, flat.right - flat.left)),
+               up ? "up" : "down", yes(up ? near_to(r.bottom, 100) && r.top < 60 : near_to(r.top, 100) && r.bottom > 140));
+    };
+    font(0);
+    TextOutW(dc, 100, 100, L"ABCDEF", 6);
+    const RECT flat = ink(dc);
+    font(900);
+    TextOutW(dc, 100, 100, L"ABCDEF", 6);
+    say("a font at 90 degrees", flat, true);
+    font(2700);
+    TextOutW(dc, 100, 100, L"ABCDEF", 6);
+    say("a font at 270 degrees", flat, false);
+    font(0);
+    XFORM x = {0, -1, 1, 0, 100, 100};
+    SetWorldTransform(dc, &x);
+    TextOutW(dc, 0, 0, L"ABCDEF", 6);
+    ModifyWorldTransform(dc, 0, MWT_IDENTITY);
+    say("a world at 90 degrees", flat, true);
+}
+
 int main() {
     BITMAPINFO bi = {{sizeof(BITMAPINFOHEADER), W, -H, 1, 32}};
     HDC dc = CreateCompatibleDC(0);
@@ -115,5 +143,6 @@ int main() {
     printf("a glyph's box is twice as big: %s\n", yes(twice(g.gmBlackBoxX, g2.gmBlackBoxX, 3) && twice(g.gmBlackBoxY, g2.gmBlackBoxY, 3)));
     printf("the text's size, in the program's units, stays: %s\n", yes(e.cx == e2.cx && e.cy == e2.cy));
     for (wchar_t ch : {L'H', L'O', L'g'}) outline(dc, ch, GGO_NATIVE), outline(dc, ch, GGO_BEZIER);
+    turned(dc);
     return 0;
 }

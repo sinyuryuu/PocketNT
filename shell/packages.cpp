@@ -166,7 +166,7 @@ int install(const wchar_t *msi) {
     with.cb = sizeof with;
     PROCESS_INFORMATION is{};
     DWORD code = 1;
-    if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &with, &is)) {
+    if (CreateProcessW(exe, line.data(), nullptr, nullptr, FALSE, CREATE_DEFAULT_ERROR_MODE, nullptr, nullptr, &with, &is)) {
         WaitForSingleObject(is.hProcess, INFINITE);
         GetExitCodeProcess(is.hProcess, &code);
         CloseHandle(is.hThread);

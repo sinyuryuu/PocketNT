@@ -247,6 +247,10 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
             p = u"\\??\\C:";
             out.disk = true;
         }
+        if (starts_with_i(rest, u"USB#VID_") || starts_with_i(rest, u"HID#VID_")) {  // game controllers (nt/pad.cpp)
+            out.device = rest;
+            return st::SUCCESS;
+        }
         // The names the mount manager gives volumes (nt/mount.cpp).
         if (starts_with_i(rest, u"Volume{"))
             for (auto& v : g_volumes)
