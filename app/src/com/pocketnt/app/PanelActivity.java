@@ -1178,6 +1178,13 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     }
 
     @Override
+    public void onPointerPicture(Bitmap picture, int x, int y, int unit) {
+        main.post(() -> {
+            if (panel != null) panel.setPointerPicture(picture, x, y, unit);
+        });
+    }
+
+    @Override
     public void onCursor(int x, int y, int buttons) {
         main.post(() -> {
             if (panel != null) panel.setCursor(x, y, buttons);

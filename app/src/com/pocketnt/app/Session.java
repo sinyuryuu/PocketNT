@@ -488,6 +488,13 @@ final class Session implements Link.Listener {
     }
 
     @Override
+    public void onPointerPicture(Bitmap picture, int x, int y, int unit) {
+        external.onPointerPicture(picture, x, y, unit);
+        MainActivity d = desktop;
+        if (d != null) d.onPointerPicture(picture, x, y, unit);
+    }
+
+    @Override
     public void onCursor(int x, int y, int buttons) {
         external.onHostCursor(x, y, buttons);
         MainActivity d = desktop;

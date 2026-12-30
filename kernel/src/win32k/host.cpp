@@ -101,6 +101,15 @@ std::string numbers(char what, std::initializer_list<i32> v) {
     return s;
 }
 
+std::string hex(const std::vector<u32>& pixels) {
+    static const char kHex[] = "0123456789abcdef";
+    std::string s;
+    s.reserve(pixels.size() * 8);
+    for (u32 v : pixels)
+        for (int sh = 28; sh >= 0; sh -= 4) s += kHex[v >> sh & 15];
+    return s;
+}
+
 // ---- who shows it -------------------------------------------------------------------------
 //
 // The display connects once for the desktop, and once more for each window it shows alone. It says
@@ -118,7 +127,8 @@ std::string numbers(char what, std::initializer_list<i32> v) {
 //   d <x> <y> <width> <height>                  a part of it changed; it stays as it is until the display's g
 //   i <x> <y> <w> <h> <x> <y> <w> <h>           the caret, and the window it is in
 //   g <1|2> <x> <y>             what a finger that moves does there: 1 scroll, 2 drag
-//   q <shape>                   the pointer (IDC_*), 0 for none
+//   q <shape>                   the pointer (IDC_*), 0 for none, 1 for a program's own, which looks as the last r says
+//   r <x> <y> <unit> <w> <h> <hex>   a program's own pointer, BGRA: where it points, and how wide a usual one is now
 //   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
 //   e | m                       a view's window is gone | was minimized
 // and, for the desktop:
@@ -148,6 +158,8 @@ struct Client {
     bool closed = false, minimized = false;
     i32 touch_x = -1, touch_y = -1;
     u32 touch = 0, shape = 1;
+    u64 cursor = 0;       // a program's own, as last looked at
+    std::string picture;  // and the line about it
     i32 seen_x = -1, seen_y = -1;  // the pointer, as last told: where it is and which buttons are down
     u32 seen_buttons = ~0u;
     Rect clip;             // where the mouse can go, as last told
@@ -673,7 +685,14 @@ void look_at(Client& c, std::vector<std::string>& out) {
         c.touch_y = now.touch_y;
         out.push_back(numbers('g', {static_cast<i32>(c.touch), c.touch_x, c.touch_y}));
     }
-    if (u32 shape = pointer_shape(); shape != c.shape) {
+    const u32 shape = pointer_shape();
+    if (shape == 1 && now.cursor != c.cursor) {
+        c.cursor = now.cursor;
+        // Some load it again each time they set it: the same one is not sent again.
+        if (PointerPicture p; pointer_picture(p))
+            if (std::string line = numbers('r', {p.x, p.y, dp(32), p.w, p.h}) + " " + hex(p.bgra); line != c.picture) out.push_back(c.picture = std::move(line));
+    }
+    if (shape != c.shape) {
         c.shape = shape;
         out.push_back(numbers('q', {static_cast<i32>(shape)}));
     }
@@ -705,11 +724,7 @@ void look_at(Client& c, std::vector<std::string>& out) {
         for (u64 icon : {w->icon, w->cls ? w->cls->icon : 0, w->icon_small, w->cls ? w->cls->icon_small : 0})
             if (icon && !size) size = icon_pixels(icon, px);
     if (!size) return;
-    std::string line = numbers('o', {static_cast<i32>(h), size}) + " ";
-    static const char kHex[] = "0123456789abcdef";
-    for (u32 v : px)
-        for (int sh = 28; sh >= 0; sh -= 4) line += kHex[v >> sh & 15];
-    out.push_back(std::move(line));
+    out.push_back(numbers('o', {static_cast<i32>(h), size}) + " " + hex(px));
 }
 
 bool send_frame(Client& c, int memory, i32 w, i32 h);

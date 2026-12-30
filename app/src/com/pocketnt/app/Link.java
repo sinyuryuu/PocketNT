@@ -49,8 +49,11 @@ final class Link {
         /** Whether a finger that moves drags what is at this place, or scrolls. */
         default void onTouchKind(boolean drags, int x, int y) { }
 
-        /** The pointer's shape, one of Windows' IDC_ numbers. */
+        /** The pointer's shape, one of Windows' IDC_ numbers; 1 is a program's own, which looks as onPointerPicture said. */
         default void onPointerShape(int shape) { }
+
+        /** What a program's own pointer looks like, the place in it that points, and how wide Windows' own ones are now. */
+        default void onPointerPicture(Bitmap picture, int x, int y, int unit) { }
 
         /** Where the pointer is now, in Windows pixels; buttons: 1 left, 2 right, 4 middle. */
         default void onCursor(int x, int y, int buttons) { }
@@ -310,6 +313,12 @@ final class Link {
             case 'q':
                 listener.onPointerShape(numbers(line)[0]);
                 break;
+            case 'r': {
+                String[] f = line.split(" ");
+                listener.onPointerPicture(picture(f[6], Integer.parseInt(f[4]), Integer.parseInt(f[5])),
+                        Integer.parseInt(f[1]), Integer.parseInt(f[2]), Integer.parseInt(f[3]));
+                break;
+            }
             case 'c': {
                 int[] v = numbers(line);
                 listener.onCursor(v[0], v[1], v[2]);
@@ -339,9 +348,7 @@ final class Link {
             case 'o': {
                 String[] f = line.split(" ");
                 int size = Integer.parseInt(f[2]);
-                int[] px = new int[size * size];
-                for (int i = 0; i < px.length; i++) px[i] = Integer.parseUnsignedInt(f[3].substring(i * 8, i * 8 + 8), 16);
-                listener.onIcon(Long.parseLong(f[1]), Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888));
+                listener.onIcon(Long.parseLong(f[1]), picture(f[3], size, size));
                 break;
             }
             case 'a':
@@ -370,6 +377,13 @@ final class Link {
                 break;
             default:
         }
+    }
+
+    /** A picture as the host writes it: eight digits a pixel. */
+    private static Bitmap picture(String hex, int width, int height) {
+        int[] px = new int[width * height];
+        for (int i = 0; i < px.length; i++) px[i] = Integer.parseUnsignedInt(hex.substring(i * 8, i * 8 + 8), 16);
+        return Bitmap.createBitmap(px, width, height, Bitmap.Config.ARGB_8888);
     }
 
     private static final Handler MAIN = new Handler(Looper.getMainLooper());

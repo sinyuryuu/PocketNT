@@ -1,14 +1,17 @@
 package com.pocketnt.app;
 
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.view.PointerIcon;
 
 /**
  * Draws the pointer of the virtual mouse itself, in a square of 24 by 24 units, from the shapes
  * Windows names with IDC_ numbers. Each shape has a hot spot, the point that sits on the pointer.
  * The shapes are our own: a dark pointer or a white one with a dark edge, whichever stands out.
+ * A pointer that a program brings itself is drawn as it is.
  */
 final class CursorArt {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -20,6 +23,10 @@ final class CursorArt {
     private static final int ARROW = 0, TEXT = 1, CROSS = 2, RESIZE = 3, MOVE = 4, NO = 5, HAND = 6;
     private static final int DARK = 0xFF111114, WHITE = 0xFFFFFFFF, RED = 0xFFF87171;
 
+    private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+    private Bitmap picture;
+    private float pictureX, pictureY, pictureUnit;  // where it points, and its pixels to a unit
+
     CursorArt() {
         fill.setStyle(Paint.Style.FILL);
         line.setStyle(Paint.Style.STROKE);
@@ -29,11 +36,36 @@ final class CursorArt {
         mark.setStrokeCap(Paint.Cap.ROUND);
     }
 
+    /** The program's own pointer, which is shape 1; Windows' own ones, `usual` pixels wide, take 32 units with what is empty around them. */
+    void picture(Bitmap b, int x, int y, int usual) {
+        picture = b;
+        pictureX = x;
+        pictureY = y;
+        pictureUnit = Math.max(1, usual) / 32f;
+    }
+
+    /** The same for Android's pointer, with the 24-unit square as large as `size`; null when there is none, or it is too large. */
+    PointerIcon icon(float size) {
+        if (picture == null) return null;
+        float scale = size / 24f / pictureUnit;
+        int w = Math.max(1, Math.round(picture.getWidth() * scale)), h = Math.max(1, Math.round(picture.getHeight() * scale));
+        if (w > 512 || h > 512) return null;
+        return PointerIcon.create(Bitmap.createScaledBitmap(picture, w, h, true),
+                Math.min(w - 1, (pictureX + 0.5f) * scale), Math.min(h - 1, (pictureY + 0.5f) * scale));
+    }
+
     /**
      * Draws `shape` (an IDC_ number) with its hot spot at (x, y). `size` is the 24-unit square in
      * pixels, and `press` shrinks the pointer a little while a button is down.
      */
     void draw(Canvas c, int shape, float x, float y, float size, float press) {
+        if (shape == 1 && picture != null) {
+            float scale = size / 24f * press / pictureUnit;
+            float left = x - (pictureX + 0.5f) * scale, top = y - (pictureY + 0.5f) * scale;
+            oval.set(left, top, left + picture.getWidth() * scale, top + picture.getHeight() * scale);
+            c.drawBitmap(picture, null, oval, smooth);
+            return;
+        }
         int kind;
         float hx, hy;
         int rotate = 0;
@@ -58,7 +90,7 @@ final class CursorArt {
                 kind = NO; hx = 12; hy = 12; break;
             case 32649:  // IDC_HAND
                 kind = HAND; hx = 10.4f; hy = 3.2f; break;
-            default:  // IDC_ARROW, the wait and help ones, and a program's own cursors
+            default:  // IDC_ARROW, the wait and help ones
                 kind = ARROW; hx = 4.4f; hy = 2.2f; break;
         }
         c.save();
