@@ -301,14 +301,38 @@ void ends() {
         GetNamedPipeServerProcessId(h, &server), GetNamedPipeClientProcessId(h, &client);
         GetNamedPipeServerSessionId(h, &there), GetNamedPipeClientSessionId(h, &here);
         printf("ends of a pipe: %d %d, sessions %lu %lu\n", server == GetCurrentProcessId(), client == GetCurrentProcessId(), there, here);
+        wchar_t computer[64];
+        BOOL other = GetNamedPipeClientComputerNameW(h, computer, sizeof computer);
+        printf("from another computer: %d, error %lu\n", other, other ? 0 : GetLastError());
     }
     CloseHandle(c), CloseHandle(s);
+    // The workstation service answers by a pipe, and only programs of this computer.
+    auto about = (DWORD(WINAPI*)(const wchar_t*, DWORD, BYTE**))(void*)GetProcAddress(LoadLibraryW(L"netapi32.dll"), "NetWkstaGetInfo");
+    BYTE* computer = nullptr;
+    DWORD refused = about(nullptr, 100, &computer);
+    printf("about this computer: error %lu, %s\n", refused, computer ? "told" : "nothing");
     using Attributes = HRESULT(WINAPI*)(USHORT, int*);
     auto of = (Attributes)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetMachineTypeAttributes");
     for (USHORT m : {0x14c, 0x8664, 0xaa64}) {
         int what = 0;
         if (of) of(m, &what);
         printf("programs for %x: %s\n", m, what & 1 ? "run" : "do not run");
+    }
+}
+
+// What a semaphore has: by its own handle, and by one that was opened by its name.
+static void counts() {
+    auto query = (NTSTATUS(NTAPI*)(HANDLE, int, LONG*, ULONG, ULONG*))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySemaphore");
+    HANDLE made = CreateSemaphoreW(nullptr, 35, 1000, L"answers"), opened = OpenSemaphoreW(SEMAPHORE_ALL_ACCESS, FALSE, L"answers");
+    ReleaseSemaphore(made, 2, nullptr);
+    WaitForSingleObject(opened, 0);
+    HANDLE alone = CreateSemaphoreW(nullptr, 0x21a44a8, 0x40000000, nullptr);
+    for (HANDLE h : {made, opened, alone}) {
+        LONG has[2] = {-1, -1};  // now, at most
+        ULONG size = 0;
+        NTSTATUS s = query(h, 0, has, sizeof has, &size);
+        printf("a semaphore: %08lx, %ld of %ld, %lu bytes\n", s, has[0], has[1], size);
+        CloseHandle(h);
     }
 }
 
@@ -371,6 +395,7 @@ int main() {
     trace();
     processors();
     ends();
+    counts();
     addresses();
     runs();
     return 0;

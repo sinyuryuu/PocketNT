@@ -35,10 +35,16 @@ highest NUMA node: 1, 0
 registry: 1, room for more: 1
 reads and writes: 1, some 1, working set: 1, from 200 to 1380 KB
 ends of a pipe: 1 1, sessions 1 1
+from another computer: 0, error 229
 ends of a pipe: 1 1, sessions 1 1
+from another computer: 0, error 229
+about this computer: error 0, told
 programs for 14c: run
 programs for 8664: run
 programs for aa64: run
+a semaphore: 00000000, 36 of 1000, 8 bytes
+a semaphore: 00000000, 36 of 1000, 8 bytes
+a semaphore: 00000000, 35275944 of 1073741824, 8 bytes
 no memory there: c0000005 c0000005 c0000005, then 0
 started: 1, runs its file: 0, by id 0, another with the same content: c0000001
 rights: to read only c0000022, limited c0000022; length c0000004, no file c0000008, a process c0000024

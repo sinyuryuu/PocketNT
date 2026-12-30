@@ -858,7 +858,9 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
         case FSCTL_PIPE_GET_CONNECTION_ATTRIBUTE: {  // "ClientProcessId", "ClientSessionId"
             const std::string what(gp<char>(in), strnlen(gp<char>(in), in_len)), whose = code == FSCTL_PIPE_GET_PIPE_ATTRIBUTE ? "Server" : "Client";
             const bool session = what == whose + "SessionId";
-            if (!session && what != whose + "ProcessId") return st::OBJECT_NAME_NOT_FOUND;
+            // "ClientComputerName" is there only for a client from another computer. This answer means "the pipe is local"
+            // (ERROR_PIPE_LOCAL), and services that serve only this computer look for it: the workstation service does.
+            if (!session && what != whose + "ProcessId") return st::NOT_FOUND;
             if (out_len < 4) return st::BUFFER_TOO_SMALL;
             u64 pid = process().pid;
             if ((whose == "Server") != !!f.pipe) {  // the other end's
