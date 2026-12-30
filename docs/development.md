@@ -250,6 +250,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `times` | The processor time of processes, threads and jobs, also of those that have ended |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
 | `style` | The visual style is there when the user is logged on before it is loaded |
+| `themedparts` | A part of a themed frame looks as it does in the whole one: a group box that leaves its text out, a button, the page of a tab |
 | `protect` | Data protected as the first thing in a session, when `lsass.exe` is only starting |
 | `dpi` | What programs are told on a screen with 192 DPI, also those that free user32 and load it again |
 | `look` | What windows and controls look like; pictures stretched and scrolled; regions of polygons |

@@ -238,7 +238,9 @@ NTSYS(NtGdiDrawStream) {
             if (!d || !from.surface) return 0;
             const auto picture = from.surface;
             if (n.options & DS_MIRROR && !d->mirrored()) mirror(from, n);  // on a mirrored DC every picture is
-            draw_nine(*d, from, to, n);
+            // The nine-grid has the place of the whole picture, the target what of it is to be drawn.
+            const Rect whole = std::exchange(n.clip, to);
+            draw_nine(*d, from, whole, n);
             from.surface = picture;
         } else {
             PN_INFO("[gdi] draw stream command %u is unknown", what);

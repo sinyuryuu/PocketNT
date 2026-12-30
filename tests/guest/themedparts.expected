@@ -1,0 +1,7 @@
+a group box, its left side: drawn, wrong pixels 0 in it, 0 around it
+a group box, right of the text: drawn, wrong pixels 0 in it, 0 around it
+a group box, below the text: drawn, wrong pixels 0 in it, 0 around it
+a group box, all of it: drawn, wrong pixels 0 in it, 0 around it
+a button, its middle: drawn, wrong pixels 0 in it, 0 around it
+the page of a tab, its lower half: drawn, wrong pixels 0 in it, 0 around it
+[exit 0]

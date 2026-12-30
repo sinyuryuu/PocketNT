@@ -172,6 +172,7 @@ if command -v zig >/dev/null; then
     guest volume
     guest usage
     guest style -ladvapi32 -lntdll -luxtheme
+    guest themedparts -luxtheme -lgdi32 -luser32 -lntdll
     guest protect -lcrypt32
     guest limited -ladvapi32
     guest poweroff -lntdll  # ends the tests that start the desktop
