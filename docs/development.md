@@ -238,6 +238,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `threadends` | Threads leave no memory behind, whichever way they end, so that a 32-bit program does not run out of room for new ones |
 | `firsthand` | A program that hears of every exception first, as Java does, hears of none from Windows' own libraries |
 | `layered` | A window with a picture from `UpdateLayeredWindow` shows that picture, whatever is painted into it |
+| `menuvisuals` | What DirectComposition draws in a layered child without a bitmap is seen, as in the menus of Edge |
 | `memorydc` | A memory DC says that it is one, and GDI+ draws on all of its bitmap, the right way up and in its colours, also past the size of the screen |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
 | `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |
