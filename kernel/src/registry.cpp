@@ -1077,9 +1077,8 @@ static u32 clamped_service_start(const RegNode& n, u32 value) {
         return it->second;
     if (disabled_services().count(name)) return 4;  // SERVICE_DISABLED
     // Programs' keys (CNG) are with this one. Windows starts it when somebody looks for its interface, which nobody tells the service
-    // manager here, and no program starts it by name. It runs in lsass.exe, so it costs no process. The same goes for the service that
-    // adds packages of drivers to the store, which many installers bring; it shares the process of DcomLaunch.
-    if (name == u"KEYISO" || name == u"DEVICEINSTALL") return 2;  // SERVICE_AUTO_START
+    // manager here, and no program starts it by name. It runs in lsass.exe, so it costs no process.
+    if (name == u"KEYISO") return 2;  // SERVICE_AUTO_START
     if (value <= 2 && !automatic_services().count(name)) return 3;  // SERVICE_DEMAND_START
     return value;
 }
@@ -1123,8 +1122,8 @@ static void fix_service(RegNode& n) {
         auto* p = reinterpret_cast<const u8*>(more.data());
         v.data.insert(v.data.begin(), p, p + more.size() * 2);
     }
-    // Without its triggers a service no longer starts because of a device, a network, a policy... Those of this one stay: with them who
-    // looks for its interface before it runs waits for it.
+    // Without its triggers a service no longer starts because of a device, a network, a policy... Those of the one that
+    // adds packages of drivers stay: it ends when it had nothing to do for some minutes, and starts again by them (nt/triggers.cpp).
     if (upcase(n.name) != u"DEVICEINSTALL") erase_kids_named(n, u"TRIGGERINFO");
     u32 value;
     std::memcpy(&value, start->data.data(), 4);
