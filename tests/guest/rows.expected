@@ -1,0 +1,17 @@
+ one byte, 43x9, 1 level: even, wrong 0 0 0 0
+ one byte, 45x21, 4 levels: even, wrong 0 0 0 0
+ one byte, 64x8, 1 level: even, wrong 0 0 0 0
+ one byte, 1x1, 1 level: even, wrong 0 0 0 0
+ four bytes, 43x9, 1 level: even, wrong 0 0 0 0
+ four bytes, 45x21, 4 levels: even, wrong 0 0 0 0
+ four bytes, 64x8, 1 level: even, wrong 0 0 0 0
+ four bytes, 1x1, 1 level: even, wrong 0 0 0 0
+ BGRA, 43x9, 1 level: even, wrong 0 0 0 0
+ BGRA, 45x21, 4 levels: even, wrong 0 0 0 0
+ BGRA, 64x8, 1 level: even, wrong 0 0 0 0
+ BGRA, 1x1, 1 level: even, wrong 0 0 0 0
+ sixteen bytes, 43x9, 1 level: even, wrong 0 0 0 0
+ sixteen bytes, 45x21, 4 levels: even, wrong 0 0 0 0
+ sixteen bytes, 64x8, 1 level: even, wrong 0 0 0 0
+ sixteen bytes, 1x1, 1 level: even, wrong 0 0 0 0
+[exit 0]

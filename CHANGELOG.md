@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+
+- **Torn pictures in programs that draw with Direct3D 11**, OpenTTD for one, whenever the window's width was no multiple of 8 ([#611](https://github.com/everettjf/PocketNT/issues/611)). It was so on every phone.
+
 ## 0.3.0
 
 - **OpenGL up to 3.3**, for ARM64, x64 and 32-bit programs, drawn by the phone's GPU. Windows itself brings only version 1.1, and most games and many programs with 3D ask for more: SuperTuxKart, Luanti, Teeworlds and mGBA run ([#310](https://github.com/everettjf/PocketNT/issues/310), [#311](https://github.com/everettjf/PocketNT/issues/311), [#332](https://github.com/everettjf/PocketNT/issues/332), [#303](https://github.com/everettjf/PocketNT/issues/303)).

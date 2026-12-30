@@ -54,6 +54,7 @@ struct Resource {
     UINT opened;      // the kernel's handle, of a texture that another device has made
     u32 colors;       // of a planar texture: the image of its second plane
     u8 planes, plane;  // 2 and which one: for what is done to one after the other (plane_of)
+    bool tight;       // its rows are without gaps: a frame that the kernel has
 
     Resource plane_of(u32 n) const {
         Resource p = *this;
@@ -70,9 +71,19 @@ struct Resource {
         p.slice = (p.h + f.block - 1) / f.block * p.row;
         return p;
     }
+    // A level as programs see it when they map it. Its rows begin at multiples of 64 bytes, as with the drivers for PCs: OpenTTD
+    // works out how many texels are in a row in a way that is only right for multiples of 32.
+    Part mapped_part(u32 mip) const {
+        Part p = part(mip);
+        if (tight) return p;
+        const u32 rows = p.slice / p.row, unit = format_info(format).bytes == 12 ? 192 : 64;
+        p.row = (p.row + unit - 1) / unit * unit;
+        p.slice = rows * p.row;
+        return p;
+    }
     // What a level takes in memory.
     u32 level_size(u32 mip) const {
-        Part p = part(mip);
+        Part p = mapped_part(mip);
         if (!planes && !planar(format)) return (p.slice * p.d + 63) & ~63u;
         const u32 rows = max_u(1, height >> mip);
         return (p.row * (rows + (rows + 1) / 2) + 63) & ~63u;
@@ -84,7 +95,7 @@ struct Resource {
             if (m == mip) at = all;
             all += level_size(m);
         }
-        Part p = part(mip);
+        Part p = mapped_part(mip);
         p.offset = at + layer * all + (plane ? max_u(1, height >> mip) * p.row : 0);
         return p;
     }
@@ -332,7 +343,7 @@ void create_resource_in(Use& u, const CreateResourceArgs* a, Handle to) {
             for (u32 s = 0; s < r.mips * r.layers; ++s) {
                 auto p = r.linear(s);
                 const u32 rows = p.slice / p.row + (planar(r.format) ? (p.h + 1) / 2 : 0);
-                copy_rows(u.c.at(r.memory) + p.offset, p.row, p.slice, static_cast<const u8*>(a->data[s].memory), a->data[s].row, a->data[s].slice, p.row, rows, p.d);
+                copy_rows(u.c.at(r.memory) + p.offset, p.row, p.slice, static_cast<const u8*>(a->data[s].memory), a->data[s].row, a->data[s].slice, r.part(s % r.mips).row, rows, p.d);
             }
         return;
     }
@@ -520,7 +531,7 @@ void copy_part(Use& u, Resource& to, u32 to_sub, u32 x, u32 y, u32 z, Resource& 
     }
     if (from.shown) {
         Resource frame = from;
-        frame.staging = true, frame.memory = from.shown, frame.shown = {}, frame.busy = 0;
+        frame.staging = true, frame.tight = true, frame.memory = from.shown, frame.shown = {}, frame.busy = 0;
         return copy_part(u, to, to_sub, x, y, z, frame, from_sub, box);
     }
     if (planar(from.format) && planar(to.format)) {
