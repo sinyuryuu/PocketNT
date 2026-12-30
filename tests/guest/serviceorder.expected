@@ -1,9 +1,11 @@
 serviceorder.exe
   by itself: needs nothing, later 0
   with others: needs RpcSs Power, 26 bytes, later 0
-  on demand: needs RpcSs Power, 26 bytes, later 0
+  says so itself: needs RpcSs lsm, 22 bytes, later 0
+  on demand: needs RpcSs lsm, 22 bytes, later 0
 services.exe
   by itself: needs LSM, 10 bytes, later 1
   with others: needs LSM RpcSs Power, 34 bytes, later 1
-  on demand: needs RpcSs Power, 26 bytes, later 0
+  says so itself: needs RpcSs lsm, 22 bytes, later 1
+  on demand: needs RpcSs lsm, 22 bytes, later 0
 [exit 0]

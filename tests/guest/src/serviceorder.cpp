@@ -24,11 +24,13 @@ int wmain(int, wchar_t** args) {
     HKEY key = nullptr;
     if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, kKey, 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &key, nullptr)) return 1;
     const DWORD automatic = 2, demand = 3;
-    static const wchar_t two[] = L"RpcSs\0Power\0";
+    static const wchar_t two[] = L"RpcSs\0Power\0", own[] = L"RpcSs\0lsm\0";
     RegSetValueExW(key, L"Start", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&automatic), 4);
     read(key, "by itself");
     RegSetValueExW(key, L"DependOnService", 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(two), sizeof two);
     read(key, "with others");
+    RegSetValueExW(key, L"DependOnService", 0, REG_MULTI_SZ, reinterpret_cast<const BYTE*>(own), sizeof own);
+    read(key, "says so itself");
     RegSetValueExW(key, L"Start", 0, REG_DWORD, reinterpret_cast<const BYTE*>(&demand), 4);
     read(key, "on demand");
     RegCloseKey(key);
