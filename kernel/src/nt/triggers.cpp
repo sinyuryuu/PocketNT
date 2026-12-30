@@ -4,6 +4,9 @@
 // interface is there. On Windows the service manager reads the event. Here no events go through trace sessions, so the kernel takes this
 // one, and has the service started.
 //
+// The mapper reads its list for every question. A service that is disabled is not on it: who asks then hears at once that nobody has
+// the interface, and does not wait for a minute.
+//
 // Only the services that fix_service (registry.cpp) leaves their triggers start this way, and what installers add.
 #include "triggers.hpp"
 
@@ -34,25 +37,45 @@ std::u16string until_zero(const u8* p, size_t bytes) {
     return s.substr(0, s.find(u'\0'));
 }
 
-// Calls f(service, interface) for all that start this way.
+bool disabled(RegNode& service) { return number(service, u"Start") == 4; }
+
+// Calls f(interface) for all that this service starts for.
 template <class F>
-void each_trigger(F f) {
-    constexpr u32 kDisabled = 4, kEndpoint = 6, kStart = 1, kText = 2;  // SERVICE_TRIGGER_...
+void each_interface(RegNode& service, F f) {
+    constexpr u32 kEndpoint = 6, kStart = 1, kText = 2;  // SERVICE_TRIGGER_...
     Guid interface;
     parse_guid("{" + narrow(kInterface) + "}", interface);
+    RegNode* triggers = reg_child(service, u"TriggerInfo");
+    if (!triggers) return;
+    reg_load(*triggers);
+    for (auto& t : reg_kids(*triggers)) {
+        const RegValue *kind = reg_value(*t, u"Guid"), *data = reg_value(*t, u"Data0");
+        if (number(*t, u"Type") != kEndpoint || number(*t, u"Action") != kStart || number(*t, u"DataType0") != kText) continue;
+        if (!kind || kind->data.size() != sizeof interface || std::memcmp(kind->data.data(), interface.data(), sizeof interface) || !data) continue;
+        f(until_zero(data->data.data(), data->data.size()));
+    }
+}
+
+// Calls f(service, interface) for all services that start this way.
+template <class F>
+void each_trigger(F f) {
     std::shared_ptr<RegNode> services;
     if (!nt_success(reg_open(u"\\Registry\\Machine\\System\\CurrentControlSet\\Services", false, services))) return;
-    for (auto& s : reg_kids(*services)) {
-        RegNode* triggers = reg_child(*s, u"TriggerInfo");
-        if (!triggers || number(*s, u"Start") == kDisabled) continue;
-        reg_load(*triggers);
-        for (auto& t : reg_kids(*triggers)) {
-            const RegValue *kind = reg_value(*t, u"Guid"), *data = reg_value(*t, u"Data0");
-            if (number(*t, u"Type") != kEndpoint || number(*t, u"Action") != kStart || number(*t, u"DataType0") != kText) continue;
-            if (!kind || kind->data.size() != sizeof interface || std::memcmp(kind->data.data(), interface.data(), sizeof interface) || !data) continue;
-            f(s->name, until_zero(data->data.data(), data->data.size()));
-        }
+    for (auto& s : reg_kids(*services))
+        if (!disabled(*s)) each_interface(*s, [&](const std::u16string& interface) { f(s->name, interface); });
+}
+
+// The mapper's list. On Windows the service manager keeps it.
+void list(const std::u16string& interface, bool wanted) {
+    if (interface.empty() || interface.find(u'\\') != std::u16string::npos) return;
+    std::u16string path = u"\\Registry\\Machine\\Software\\Microsoft\\Windows\\CurrentVersion";
+    std::shared_ptr<RegNode> key;
+    for (const std::u16string& part : {std::u16string(u"NetworkServiceTriggers"), std::u16string(u"Triggers"), std::u16string(kInterface), interface}) {
+        bool created;
+        path += u"\\" + part;
+        if (!nt_success(wanted ? reg_create(path, reg::OPTION_VOLATILE, u"", key, created) : reg_open(path, false, key))) return;
     }
+    if (!wanted) reg_delete(*key);
 }
 
 }  // namespace
@@ -63,19 +86,15 @@ bool provider_of_triggers(u64 registration) {
     u32* info = gp<u32>(registration + 0x70);
     info[0] = 1, info[1] = 0xFF, info[2] = 0x40, info[3] = 0;
     info[4] = info[5] = ~0u, info[6] = info[7] = 0;
-    // The mapper's list. On Windows the service manager keeps it.
     RegistryLock lk;
-    each_trigger([](const std::u16string&, const std::u16string& interface) {
-        if (interface.empty() || interface.find(u'\\') != std::u16string::npos) return;
-        std::u16string path = u"\\Registry\\Machine\\Software\\Microsoft\\Windows\\CurrentVersion";
-        for (const std::u16string& part : {std::u16string(u"NetworkServiceTriggers"), std::u16string(u"Triggers"), std::u16string(kInterface), interface}) {
-            std::shared_ptr<RegNode> key;
-            bool created;
-            path += u"\\" + part;
-            if (!nt_success(reg_create(path, reg::OPTION_VOLATILE, u"", key, created))) return;
-        }
-    });
+    each_trigger([](const std::u16string&, const std::u16string& interface) { list(interface, true); });
     return true;
+}
+
+void service_set(RegNode& service, const std::u16string& name) {
+    if (upcase(name) != u"START") return;
+    RegistryLock lk;
+    each_interface(service, [&](const std::u16string& interface) { list(interface, !disabled(service)); });
 }
 
 void trigger_services(u64 fields, u32 size) {

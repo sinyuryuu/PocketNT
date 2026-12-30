@@ -202,7 +202,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `serviceorder` | A program's service that starts by itself starts after Windows' own, and needs the session manager, so that neither waits for the other |
 | `clients` | Services go on when many of their clients end, some of them in the middle of a call, and so do programs that copy handles to one that ends |
 | `unanswered` | One side of a remote procedure call ends in the middle of it, and the other one's call fails |
-| `drivers` | The driver store refuses a package that is not signed, for that, also when its service has ended before; and the database that Windows keeps it in |
+| `drivers` | The driver store refuses a package that is not signed, for that, also when its service has ended before, and at once when that is disabled; and the database that Windows keeps it in |
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |

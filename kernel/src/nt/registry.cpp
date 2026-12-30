@@ -8,6 +8,7 @@
 #include "../vm.hpp"
 #include "accounts.hpp"
 #include "token.hpp"
+#include "triggers.hpp"
 
 namespace pn {
 
@@ -447,7 +448,10 @@ NTSYS(NtSetValueKey) {
     if (!k) return s;
     u32 size = c.arg32(5);
     if (size && !AddressSpace::get().readable(c.arg(4), size)) return st::ACCESS_VIOLATION;
-    return reg_set_value(*k->node, read_ustr(c.arg(1)), c.arg32(3), gp<u8>(c.arg(4)), size);
+    const std::u16string name = read_ustr(c.arg(1));
+    s = reg_set_value(*k->node, name, c.arg32(3), gp<u8>(c.arg(4)), size);
+    if (nt_success(s)) service_set(*k->node, name);
+    return s;
 }
 
 NTSYS(NtDeleteValueKey) {

@@ -149,7 +149,8 @@ bool driver_database(u32 code, u64 in, u32 in_len, u64 out, u32 room) {
         {
             RegistryLock lk;
             const std::u16string path = key_of(kind, name);
-            if (how == 1 && kind != kDatabase && !path.empty()) make_key(path);
+            if (how == 1 && kind != kDatabase && !path.empty() && !find_key(path) && make_key(path) && kind == kPackage)
+                logf("[drivers] %s is added to the store. It will not run: it is made for Windows' own kernel", narrow(name.substr(name.find(u':') + 1)).c_str());
             if (find_key(path)) key = open_key_path(path);
         }
         std::memset(head, 0, room);
