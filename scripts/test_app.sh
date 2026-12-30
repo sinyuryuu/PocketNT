@@ -65,6 +65,36 @@ more "--es run notepad.exe"
 wait_for 'window [0-9]+ notepad.exe' 20 && r= || r="no window"
 result "a program" "$r"
 
+# What everybody uses first. A release waits until all of these open and stay open.
+#   what it is called here | how it is started | the program that its window belongs to
+basics=(
+    "File Explorer|C:\\Windows\\explorer.exe|explorer.exe"
+    "Command Prompt|C:\\Windows\\System32\\cmd.exe|(cmd|conhost|openconsole).exe"
+    "PowerShell|C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe|(powershell|conhost|openconsole).exe"
+    "Task Manager|C:\\Windows\\System32\\Taskmgr.exe|taskmgr.exe"
+    "Registry Editor|C:\\Windows\\regedit.exe|regedit.exe"
+    "Control Panel|C:\\Windows\\System32\\control.exe|explorer.exe"
+    "Character Map|C:\\Windows\\System32\\charmap.exe|charmap.exe"
+)
+for b in "${basics[@]}"; do
+    name=${b%%|*} rest=${b#*|}
+    command=${rest%%|*} owner=${rest#*|}
+    start
+    wait_for 'shell$' 40
+    more "--es run 'pntshell.exe	run	$command'"  # as from Start, which gives a console its window
+    w=
+    for ((i = 0; i < 30 && ${#w} == 0; i++)); do
+        w=$(said | grep -iE "window [0-9]+ $owner" | head -1 | grep -oE 'window [0-9]+' | cut -d' ' -f2)
+        [ -n "$w" ] || sleep 1
+    done
+    if [ -z "$w" ]; then r="no window"
+    elif wait_for "gone $w$" 6; then r="it closed by itself"
+    else r=$(faults); fi
+    result "$name stays" "$r"
+done
+
+start
+wait_for 'shell$' 40
 more "--es own regedit.exe"
 if ! wait_for 'window [0-9]+ regedit.exe' 20; then r="no window"
 elif ! wait_for 'alone' 5; then r="not by itself"

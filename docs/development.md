@@ -203,6 +203,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `serviceorder` | A program's service that starts by itself starts after Windows' own, and needs the session manager, so that neither waits for the other |
 | `clients` | Services go on when many of their clients end, some of them in the middle of a call, and so do programs that copy handles to one that ends |
 | `unanswered` | One side of a remote procedure call ends in the middle of it, and the other one's call fails |
+| `pipenowait` | A pipe with `PIPE_NOWAIT` answers at once: nobody has connected, nothing to read, no more room |
 | `drivers` | The driver store refuses a package that is not signed, for that, also when its service has ended before, and at once when that is disabled; and the database that Windows keeps it in |
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
@@ -273,7 +274,7 @@ skipped. A fault in any of their processes is a failure too. With names, it runs
 ./scripts/test_app.sh
 ```
 
-tests the Android app: that Windows starts, programs in the desktop and in windows of their own, that Edge stays open, a
+tests the Android app: that Windows starts, that File Explorer and the other basic programs open and stay open, programs in the desktop and in windows of their own, that Edge stays open, a
 start without the GPU, and what happens when Windows is killed. It installs a debug build of its own beside the usual
 app; Windows has to be installed in that one by hand, once.
 

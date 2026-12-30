@@ -864,6 +864,7 @@ NTSYS(NtSetInformationFile) {
             if (f->dev != Device::Pipe) return st::INVALID_PARAMETER;
             if (*gp<u32>(buf) && !f->messages) return st::INVALID_PARAMETER;
             f->read_messages = *gp<u32>(buf) != 0;
+            f->no_wait = gp<u32>(buf)[1] != 0;
             break;
         case 14: {  // FilePositionInformation
             std::lock_guard lk(f->mu);

@@ -267,7 +267,11 @@ games ([#621](https://github.com/everettjf/PocketNT/issues/621)), maximized wind
 11.1 ([#609](https://github.com/everettjf/PocketNT/issues/609)), moving wallpapers ([#508](https://github.com/everettjf/PocketNT/issues/508)), programs made with Flutter ([#631](https://github.com/everettjf/PocketNT/issues/631)), translated code that is kept between starts, sleep,
 a keyboard with all the keys of a PC, and the GPU in Task Manager.
 
-## 0.3.3: What 0.3.2 has left open
+## 0.3.3: File Explorer (done)
+
+A small one: in 0.3.2 File Explorer did not open ([#691](https://github.com/everettjf/PocketNT/issues/691)).
+
+## 0.3.5: What 0.3.2 has left open
 
 **Windows:** the panels of MetaTrader's Expert Advisors ([#605](https://github.com/everettjf/PocketNT/issues/605)).
 

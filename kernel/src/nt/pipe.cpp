@@ -37,7 +37,7 @@
 namespace pn {
 
 constexpr NTSTATUS PIPE_NOT_AVAILABLE = 0xC00000AC, PIPE_CONNECTED = 0xC00000B2,
-                   PIPE_LISTENING = 0xC00000B3, PIPE_DISCONNECTED = 0xC00000B0, PIPE_CLOSING = 0xC00000B1,
+                   PIPE_LISTENING = 0xC00000B3, PIPE_EMPTY = 0xC00000D9, PIPE_DISCONNECTED = 0xC00000B0, PIPE_CLOSING = 0xC00000B1,
                    PIPE_IS_BROKEN = 0xC000014B, INSTANCE_NOT_AVAILABLE = 0xC00000AB, WAIT_TIMED_OUT = 0xC00000B5,
                    MESSAGE_CUT = 0x80000005;
 
@@ -571,6 +571,7 @@ NTSYS(NtCreateNamedPipeFile) {
     }
     auto f = pipe_file(fd, name, c.arg32(6), messages);
     f->read_messages = c.arg32(8) & 1;
+    f->no_wait = c.arg32(9) & 1;
     f->pipe = inst;
     f->access = c.arg32(1);
     u64 attrs = c.arg(2);
@@ -585,6 +586,7 @@ NTSTATUS pipe_read(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len) {
         if (NTSTATUS s = not_connected(*f)) return s;
     NTSTATUS s = st::SUCCESS;
     u64 info = 0;
+    if (f->no_wait) return read_once(*f, buf, len, s, info, true) ? finish_now(c, f, s, info) : PIPE_EMPTY;
     if (f->synchronous()) {
         while (!read_once(*f, buf, len, s, info, true)) wait_ready(f->fd, POLLIN);
         return finish_now(c, f, s, info);
@@ -599,10 +601,14 @@ NTSTATUS pipe_read(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len) {
 NTSTATUS pipe_write(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len) {
     if (f->pipe)
         if (NTSTATUS s = not_connected(*f)) return s;
-    if (f->synchronous()) {
+    if (f->synchronous() || f->no_wait) {
         NTSTATUS s = st::SUCCESS;
         u64 sent = 0;
         const LongWrite here(*f, len);
+        if (f->no_wait) {  // what fits, which may be nothing: that is no error
+            if (!write_once(*f, buf, len, sent, s)) s = st::SUCCESS;
+            return finish_now(c, f, s, sent);
+        }
         while (!write_once(*f, buf, len, sent, s)) wait_ready(f->fd, POLLOUT);
         return finish_now(c, f, s, sent);
     }
@@ -624,7 +630,7 @@ std::u16string pipe_name(const File& f) {
 std::string pipe_encode(const File& f, int& channel) {
     channel = -1;
     if (!f.sock) return "";
-    char head[3] = {'p', static_cast<char>('0' + f.messages), static_cast<char>('0' + f.read_messages)};
+    char head[3] = {'p', static_cast<char>('0' + f.messages), static_cast<char>('0' + (f.read_messages | f.no_wait << 1))};
     // A server's end: which instance it is, and whether a client is there.
     std::string server = "-";
     if (f.pipe) {
@@ -660,7 +666,8 @@ void pipe_decode(File& f, const std::string& s) {
     }
     attach_endpoint(f, f.fd);
     f.messages = s[1] == '1';
-    f.read_messages = s[2] == '1';
+    f.read_messages = (s[2] - '0') & 1;
+    f.no_wait = (s[2] - '0') & 2;
     if (end == std::string::npos) return;
     const size_t name = end + 1;
     end = s.find('\n', name);
@@ -675,7 +682,7 @@ bool pipe_file_info(File* f, u32 cls, u64 buf, u32 len, u32& written, NTSTATUS& 
             written = 8;
             if (len < 8) return s = st::INFO_LENGTH_MISMATCH, true;
             gp<u32>(buf)[0] = f->read_messages;
-            gp<u32>(buf)[1] = 0;
+            gp<u32>(buf)[1] = f->no_wait;
             return s = st::SUCCESS, true;
         }
         case 24: {  // FilePipeLocalInformation
@@ -800,11 +807,13 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
                     ::dup3(s, f.fd, O_CLOEXEC);
                     ::close(s);
                     f.pipe->state = PipeState::Listening;
+                    if (f.no_wait) return st::SUCCESS;  // it can be connected to again; from the next call on it says that nobody has
                 } else if (f.pipe->state == PipeState::Connected) {
                     return next_message(f.fd) == -2 ? PIPE_CLOSING : PIPE_CONNECTED;
                 }
             }
             if (accept_client(f)) return PIPE_CONNECTED;
+            if (f.no_wait) return PIPE_LISTENING;
             completed = true;
             if (f.synchronous()) {
                 while (!accept_client(f)) wait_ready(f.fd, POLLIN);

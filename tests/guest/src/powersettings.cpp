@@ -3,6 +3,7 @@
 #include <powrprof.h>
 
 #include <cstdio>
+#include <cstring>
 
 struct Setting {
     const char* what;
@@ -49,6 +50,35 @@ static void show(Setting& s) {
     else printf("  %s: nothing heard\n", s.what);
 }
 
+// A window hears it as a message, which is sent without waiting for the window. Here the window looks at it late, and the heap has
+// been used for other things by then.
+static LRESULT CALLBACK window_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+    if (msg != WM_POWERBROADCAST || wp != PBT_POWERSETTINGCHANGE) return DefWindowProcW(h, msg, wp, lp);
+    auto* p = reinterpret_cast<POWERBROADCAST_SETTING*>(lp);
+    printf("  a window: %lu bytes, %lu\n", p->DataLength, p->DataLength == 4 ? *reinterpret_cast<DWORD*>(p->Data) : 99);
+    return TRUE;
+}
+static LRESULT CALLBACK hook(int code, WPARAM wp, LPARAM lp) { return CallNextHookEx(nullptr, code, wp, lp); }
+
+static void in_a_window(const Setting& s) {
+    WNDCLASSW type{};
+    type.lpfnWndProc = window_proc;
+    type.lpszClassName = L"power";
+    RegisterClassW(&type);
+    HWND w = CreateWindowW(L"power", L"", WS_POPUP, 0, 0, 10, 10, nullptr, nullptr, nullptr, nullptr);
+    HHOOK watching = SetWindowsHookExW(WH_CALLWNDPROC, hook, nullptr, GetCurrentThreadId());  // File Explorer has such a hook
+    HPOWERNOTIFY watch = RegisterPowerSettingNotification(w, &s.guid, DEVICE_NOTIFY_WINDOW_HANDLE);
+    Sleep(500);
+    for (int i = 0; i < 2000; ++i)
+        if (void* p = HeapAlloc(GetProcessHeap(), 0, 16 + i % 32)) memset(p, 0x73, 16 + i % 32);
+    MSG m;
+    for (int i = 0; i < 20; ++i, Sleep(10))
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
+    UnregisterPowerSettingNotification(watch);
+    UnhookWindowsHookEx(watching);
+    DestroyWindow(w);
+}
+
 int main() {
     Setting settings[] = {
         {"power source", {0x5D3E9A59, 0xE9D5, 0x4B00, {0xA6, 0xBD, 0xFF, 0x34, 0xFF, 0x51, 0x65, 0x48}}},
@@ -64,6 +94,7 @@ int main() {
 
     puts("without a battery");
     for (Setting& s : settings) watch(s), show(s);
+    in_a_window(left);
     puts("on the battery");
     battery(0x900 + 83);
     show(source), show(left);

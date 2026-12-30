@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.5
+
+- **Installers can add signed drivers** to Windows' driver store, so those that bring one go on. The drivers themselves do not run. By sinyuryuu, [#686](https://github.com/everettjf/PocketNT/pull/686) and [#687](https://github.com/everettjf/PocketNT/pull/687).
+- **Pipes that are not to wait** (`PIPE_NOWAIT`) no longer do: the installer of WeCom stopped at that before its window came ([#684](https://github.com/everettjf/PocketNT/issues/684)).
+
+## 0.3.3
+
+- **File Explorer opens again.** In 0.3.2 it ended at once in most cases: it asked how the battery is, and got an answer that was already gone ([#691](https://github.com/everettjf/PocketNT/issues/691)).
+
 ## 0.3.2
 
 - **Names in every alphabet.** `żółć.txt` and `ŻÓŁĆ.txt` are the same file, as on Windows. The same goes for the registry and other names. By VdanielVPL, [#567](https://github.com/everettjf/PocketNT/pull/567), and faster by BaranBey1331, [#560](https://github.com/everettjf/PocketNT/pull/560).

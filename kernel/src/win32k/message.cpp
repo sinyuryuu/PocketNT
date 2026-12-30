@@ -493,10 +493,19 @@ u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms, bo
     return r;
 }
 
-// The sender goes on before the message is looked at, so its text is copied: what settings have changed is told to all
-// windows in this way. Windows passes no other pointers like this (ERROR_MESSAGE_SYNC_ONLY): false.
+// The sender goes on before the message is looked at, so what it points to is copied: what settings have changed is told to all
+// windows in this way, and how the power is to those that asked for it. Windows passes no other pointers like this (ERROR_MESSAGE_SYNC_ONLY): false.
 static bool carry(Window* w, u32 msg, u64 wp, u64& lp, u64& text) {
     if (!lp || lp == ~0ull) return true;
+    if (msg == 0x218 && wp == 0x8013) {  // PBT_POWERSETTINGCHANGE: {GUID, u32 length, value}, which user32 frees when it has sent it
+        if (w->pid != current_pid() || !AddressSpace::get().readable(lp, 20)) return false;
+        const u64 size = 20 + u64{*gp<u32>(lp + 16)};
+        if (size > 0x10000 || !AddressSpace::get().readable(lp, size)) return false;
+        text = heap_alloc(size);
+        std::memcpy(gp<void>(text), gp<void>(lp), size);
+        lp = text;
+        return true;
+    }
     if (msg != 0x1A) return in_session(lp) || w->pid == current_pid() || !Marshal(msg, wp, lp, false).shm;
     if (!AddressSpace::get().readable(lp, 2)) return false;
     const bool ansi = w->f<u8>(wnd::state + 2) & 8;  // the text is already what the window wants

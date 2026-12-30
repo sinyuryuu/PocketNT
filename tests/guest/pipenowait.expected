@@ -1,0 +1,15 @@
+bytes: does not wait: yes
+  connect: nobody yet, again: nobody yet
+  with a client: somebody is there
+  read: nothing there, after a write: yes, 5, hello
+  a full pipe: takes less, without an error
+  set to wait: yes
+  disconnected, connect: yes, again: nobody yet
+messages: does not wait: yes
+  connect: nobody yet, again: nobody yet
+  with a client: somebody is there
+  read: nothing there, after a write: yes, 5, hello
+  a full pipe: takes less, without an error
+  set to wait: yes
+  disconnected, connect: yes, again: nobody yet
+[exit 0]

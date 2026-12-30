@@ -6,6 +6,7 @@ without a battery
   monitor: 4 bytes, 1
   session's display: 4 bytes, 1
   standby: 4 bytes, 0
+  a window: 4 bytes, 100
 on the battery
   power source: 4 bytes, 1
   battery left: 4 bytes, 83
