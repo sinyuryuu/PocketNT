@@ -10,9 +10,12 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -669,51 +672,121 @@ NTSYS(NtUserHwndQueryRedirectionInfo) {
     return 0;
 }
 
+static timespec timespec_of(u64 clock) { return {time_t(clock / 1'000'000'000), long(clock % 1'000'000'000)}; }
+
+// Lets a program draw that many more frames. A frame that is to be seen for some pictures of the display keeps its place that
+// long, and the program waits for one when it has none left. Its frame is on the screen already, and one that comes late
+// takes nothing from the next: programs that are a little slower than the display are not held back to half its pace.
+// Returns until when the frame is to be seen.
+static u64 give_back(std::vector<std::shared_ptr<Semaphore>> places, u64 chain, u32 pictures) {
+    auto let_go = [](const std::vector<std::shared_ptr<Semaphore>>& all) {
+        std::lock_guard lk(wait_mutex());
+        for (auto& s : all) s->add(1, nullptr);
+    };
+    if (!pictures) return let_go(places), 0;
+    static auto& mu = *new std::mutex;  // never destroyed: the thread goes on
+    static auto& cv = *new std::condition_variable;
+    static auto& kept = *new std::multimap<u64, std::vector<std::shared_ptr<Semaphore>>>;  // until when
+    static auto& last = *new std::map<u64, u64>;  // when each swap chain's newest frame has been seen
+    static bool there = false;
+    std::lock_guard lk(mu);
+    const u64 now = display_clock();
+    if (last.size() > 32) std::erase_if(last, [&](auto& l) { return l.second < now; });
+    u64& until = last[chain];
+    until = std::max(now, until + pictures * kPicture);
+    const u64 seen = until;
+    if (places.empty()) return seen;
+    kept.emplace(seen, std::move(places));
+    cv.notify_one();
+    if (std::exchange(there, true)) return seen;
+    std::thread([let_go] {
+        std::unique_lock lk(mu);
+        for (;;) {
+            if (kept.empty()) {
+                cv.wait(lk);
+            } else if (const u64 at = kept.begin()->first; at > display_clock()) {
+                // Not cv.wait_for: for Android 10 that is until a time of the clock on the wall, which can be set back.
+                const timespec t = timespec_of(at);
+                pthread_cond_timedwait_monotonic_np(cv.native_handle(), mu.native_handle(), &t);
+            } else {
+                auto places = std::move(kept.begin()->second);
+                kept.erase(kept.begin());
+                lk.unlock();
+                let_go(places);
+                lk.lock();
+            }
+        }
+    }).detach();
+    return seen;
+}
+
+static void sleep_until(u64 clock) {
+    const timespec t = timespec_of(clock);
+    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr) == EINTR) {}
+}
+
 // The frame of a flip model swap chain is used up: another one may come, and the program may draw on this
 // one's texture again. Direct3D 12 waits for that by a shared fence {value@0x1E0, handle@0x1F8}.
 // How many frames a device may have under way is counted by a semaphore: PresentLimitSemaphore@0x160. Often nothing is
 // there, for a window's swap chain too, although Direct3D has waited for the semaphore just before, on the same thread.
 // Without it every frame after the third would wait for two seconds.
-static void frame_done(u64 p) {
+// With a driver of a GPU, DXGI leaves it to the present to wait for a place: until when, for the caller, who has locks.
+constexpr u32 kFrames = 3, kMostFrames = 16;  // under way: as a device has it from the start, and at the most
+static u64 frame_done(u64 p) {
     NTSTATUS s;
+    std::vector<std::shared_ptr<Semaphore>> places;
     if (u64 h = *gp<u64>(p + 0x1F8))
         if (auto o = ref_as<Shared>(h, pn::ObjType::Graphics, s))
             for (auto& f : o->objects)
                 if (f->type == Object::Fence) signal(f, *gp<u64>(p + 0x1E0));
-    if (u64 h = *gp<u64>(p + 0x160))
-        if (auto sem = ref_as<Semaphore>(h, pn::ObjType::Semaphore, s)) {
-            std::lock_guard lk(wait_mutex());
-            sem->add(1, nullptr);
-        }
-    if (auto slot = std::move(t_self->frame_slot); slot && !*gp<u64>(p + 0x160)) {
-        std::lock_guard lk(wait_mutex());
-        slot->add(1, nullptr);
-    }
-    if (*gp<u32>(p + 0x168) == 2) frame_shown(*gp<u64>(p + 0x180));
+    const u64 h = *gp<u64>(p + 0x160);
+    const auto named = h ? ref_as<Semaphore>(h, pn::ObjType::Semaphore, s) : nullptr;
+    const auto slot = std::move(t_self->frame_slot);
+    if (named) places.push_back(named);
+    else if (slot && !h) places.push_back(slot);
+    // The program has waited for a place already, before it drew. If the present names one, another semaphore is the program's own.
+    bool waited = slot && (!h || slot == named);
+    const bool chain = *gp<u32>(p + 0x168) == 2;
+    if (chain)
+        if (auto place = frame_slot_of(*gp<u64>(p + 0x180))) places.push_back(place), waited = true;
+    // How many pictures of the display the frame is to be seen: in the token, or beside the flags for the whole screen.
+    u32 interval = chain ? *gp<u32>(p + 0x1A0) : *gp<u32>(p + 0x58) & 4 ? *gp<u32>(p + 0x54) : 0;
+    if (interval > 4) interval = 0;
+    // One without a window is known by its surface, for which it can have a handle with each buffer.
+    u64 whose = *gp<u64>(p + 8);
+    if (auto f = !whose && chain ? shown_frame(*gp<u64>(p + 0x180)) : nullptr) whose = 1ull << 63 | f->surface;
+    const u64 seen = give_back(std::move(places), whose, interval);
+    // The object of a chain may be there and the program not wait for it: then it has more under way than there are places.
+    return interval ? seen - std::min(seen, (waited ? kMostFrames : kFrames - 1) * interval * kPicture) : 0;
 }
 
 // Memory for a frame, of an earlier one of the same size if there is one: new memory for each has to be cleared by
-// Linux first, a page at a time.
-static std::shared_ptr<Frame> new_frame(size_t pixels) {
+// Linux first, a page at a time. Best one of the same surface: `has` is which picture is still in it.
+static std::shared_ptr<Frame> new_frame(size_t pixels, u64 surface, Stamp& has) {
+    struct Spare {
+        std::vector<u32> pixels;
+        Stamp stamp;
+    };
     static auto& mu = *new std::mutex;  // never destroyed: frames may outlive everything
-    static auto& spare = *new std::vector<std::vector<u32>>;
+    static auto& spare = *new std::vector<Spare>;
     auto f = std::shared_ptr<Frame>(new Frame, [](Frame* old) {
         if (!old->pixels.empty()) {
             std::lock_guard lk(mu);
             if (spare.size() >= 4) spare.erase(spare.begin());
-            spare.push_back(std::move(old->pixels));
+            spare.push_back({std::move(old->pixels), old->stamp()});
         }
         delete old;
     });
     {
         std::lock_guard lk(mu);
-        for (auto& s : spare)
-            if (s.size() == pixels) {
-                f->pixels = std::move(s);
-                std::swap(s, spare.back());
-                spare.pop_back();
-                break;
-            }
+        auto best = spare.end();
+        for (auto s = spare.begin(); s != spare.end(); ++s)
+            if (s->pixels.size() == pixels && (best == spare.end() || (s->stamp.surface == surface && (best->stamp.surface != surface || s->stamp.serial > best->stamp.serial)))) best = s;
+        if (best != spare.end()) {
+            f->pixels = std::move(best->pixels);
+            has = best->stamp;
+            spare.erase(best);
+        }
     }
     f->pixels.resize(pixels);
     return f;
@@ -766,20 +839,28 @@ static NTSTATUS present_composed(u64 p, u32 flags, const std::shared_ptr<Object>
         return st::NOT_SUPPORTED;
     }
     auto& a = src->what;
-    auto f = new_frame(size_t(a.width) * a.height);
+    const auto last = shown_frame(*gp<u64>(p + 0x180));
+    Stamp has;
+    auto f = new_frame(size_t(a.width) * a.height, last ? last->surface : 0, has);
     f->width = static_cast<i32>(a.width);
     f->height = static_cast<i32>(a.height);
     // The program may have drawn only some rectangles {count@0x494, up to 16 of them}; the rest stays as it was.
     std::vector<Rect> parts{{0, 0, f->width, f->height}};
     if (u32 n = *gp<u32>(p + 0x494); n && n <= 16) {
-        auto last = shown_frame(*gp<u64>(p + 0x180));
         if (last && last->width == f->width && last->height == f->height && !last->pixels.empty()) {
-            f->pixels = last->pixels;
             parts.assign(gp<Rect>(p + 0x498), gp<Rect>(p + 0x498) + n);
+            // What the memory has of the last one is not to be copied, nor what is drawn now, as all of a page that scrolls.
+            Rect old = last->changed_since(has);
+            for (auto& r : parts)
+                if (r.left <= old.left && r.top <= old.top && r.right >= old.right && r.bottom >= old.bottom) old = Rect{};
+            for (i32 y = old.top; y < old.bottom; ++y)
+                std::copy_n(last->pixels.data() + size_t(y) * a.width + old.left, old.width(), f->pixels.data() + size_t(y) * a.width + old.left);
         }
     }
+    Rect changed;
     for (Rect r : parts) {
         r = intersect(r, {0, 0, f->width, f->height});
+        changed = unite(changed, r);
         for (i32 y = r.top; y < r.bottom; ++y) {
             const u32* in = made.empty() ? gp<u32>(src->memory + u64(y) * a.pitch) : made.data() + size_t(y) * a.width;
             u32* out = f->pixels.data() + size_t(y) * a.width;
@@ -789,8 +870,8 @@ static NTSTATUS present_composed(u64 p, u32 flags, const std::shared_ptr<Object>
         }
     }
     f->opaque = a.format == 88;
-    if (!show_frame(*gp<u64>(p + 0x180), f)) return st::INVALID_HANDLE;
-    frame_done(p);
+    if (!show_frame(*gp<u64>(p + 0x180), f, changed)) return st::INVALID_HANDLE;
+    sleep_until(frame_done(p));
     return st::SUCCESS;
 }
 
@@ -834,10 +915,16 @@ NTSYS(NtGdiDdDDIPresent) {
     // A flip without a window and without a token is of a program that has the whole screen for itself.
     const bool whole = (flags & 4) && !*gp<u64>(p + 8) && !*gp<u32>(p + 0x168);
     if (!(flags & 1) && !*gp<u64>(p + 8) && !whole) return present_composed(p, flags, src, rgba, made);  // not Blt
-    UserGuard lock;
+    std::optional<UserGuard> lock(std::in_place);
     Window* w = whole ? whole_screen_window() : window(*gp<u64>(p + 8));
-    if (!w && whole) return frame_done(p), st::SUCCESS;  // minimized: nobody sees it
-    if (!w) return st::INVALID_PARAMETER;
+    if (!w && !whole) return st::INVALID_PARAMETER;
+    auto done = [&] {
+        const u64 until = flags & 1 ? 0 : frame_done(p);
+        lock.reset();
+        sleep_until(until);
+        return st::SUCCESS;
+    };
+    if (!w) return done();  // minimized: nobody sees it
     if (!(flags & 0x40)) to = Rect{0, 0, w->client().width(), w->client().height()};  // DstRectValid
     if (!(flags & 0x80)) from = Rect{0, 0, static_cast<i32>(a.width), static_cast<i32>(a.height)};  // SrcRectValid
     // The token of a swap chain that flips: the colour beside the frame {r, g, b, a}@0x1E4, which is there only where the frame
@@ -865,8 +952,7 @@ NTSYS(NtGdiDdDDIPresent) {
         }
     }
     release_dc(h);
-    if (!(flags & 1)) frame_done(p);
-    return st::SUCCESS;
+    return done();
 }
 
 // D3DKMT_GETSCANLINE {hAdapter, source, in the vertical blank:8 @8 out, line@0xC out}: Direct3D 9 asks until
@@ -888,8 +974,7 @@ NTSYS(NtGdiDdDDIWaitForVerticalBlankEvent) {
     if (!p || !is_adapter(*gp<u32>(p)) || *gp<u32>(p + 8)) return st::INVALID_PARAMETER;
     const u64 now = display_clock(), height = static_cast<u64>(screen()->height), all = height + blank_lines(u32(height));
     const u64 blank = now / kPicture * kPicture + kPicture * height / all, until = blank > now ? blank : blank + kPicture;
-    timespec t{time_t(until / 1'000'000'000), long(until % 1'000'000'000)};
-    while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &t, nullptr) == EINTR) {}
+    sleep_until(until);
     return st::SUCCESS;
 }
 

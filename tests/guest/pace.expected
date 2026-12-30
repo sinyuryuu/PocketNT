@@ -1,0 +1,14 @@
+WARP
+window, interval 1: 0, in time
+window, interval 2: 0, in time
+window, interval 0: 0, in time
+window, interval 1, with work: 0, in time
+window, interval 1, with a semaphore: 0, in time
+window, interval 1, with an object nobody waits for: 0, in time
+composition, interval 1: 0, in time
+composition, interval 2: 0, in time
+composition, interval 0: 0, in time
+composition, interval 1, with work: 0, in time
+composition, interval 1, with a semaphore: 0, in time
+composition, interval 1, with an object nobody waits for: 0, in time
+[exit 0]

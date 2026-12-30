@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -92,12 +93,25 @@ struct Surface : pn::Object {
     Surface() : pn::Object(pn::ObjType::Other) { kind = kKind; }
     std::mutex mu;
     std::shared_ptr<Frame> frame;
-    std::shared_ptr<Semaphore> slot;  // of the swap chain, see frame_shown
+    std::shared_ptr<Semaphore> slot;  // of the swap chain, see frame_slot_of
+    const u64 id = [] {
+        static std::atomic<u64> last{0};
+        return ++last;
+    }();
+    u64 count = 0;
     static inline std::atomic<int> textured{0};  // those with a texture that the program draws on
     ~Surface() { set(nullptr); }
-    void set(std::shared_ptr<Frame> f) {
+    // changed: where it is not like the one before.
+    void set(std::shared_ptr<Frame> f, const Rect& changed = {}) {
         std::lock_guard lk(mu);
         textured += int(f && f->live) - int(frame && frame->live);
+        if (f && !f->live) {
+            const bool like = frame && frame->surface == id && frame->width == f->width && frame->height == f->height;
+            f->surface = id;
+            f->serial = ++count;
+            for (size_t i = 0; i < std::size(f->recent); ++i)
+                f->recent[i] = !like ? Rect{0, 0, f->width, f->height} : i ? unite(changed, frame->recent[i - 1]) : changed;
+        }
         frame = std::move(f);
     }
     std::shared_ptr<Frame> get() {
@@ -201,6 +215,39 @@ float Resource::number(u32 k, float otherwise, u64 now, bool& moves) const {
     return it == floats.end() ? otherwise : it->second;
 }
 
+struct Matrix {
+    float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    // First this, then n.
+    Matrix then(const Matrix& n) const {
+        return {a * n.a + b * n.c, a * n.b + b * n.d, c * n.a + d * n.c, c * n.b + d * n.d,
+                x * n.a + y * n.c + n.x, x * n.b + y * n.d + n.y};
+    }
+    bool operator==(const Matrix&) const = default;
+};
+struct Box {
+    float l, t, r, b;
+    bool empty() const { return !(l < r && t < b); }
+    bool operator==(const Box&) const = default;
+};
+
+// One of the pictures that a tree of visuals comes to: `from` of a frame at `to` (local coordinates) through m, or all of one colour.
+struct Picture {
+    std::shared_ptr<const Frame> frame;  // only until it is drawn: what a window shows is not to keep a program's memory
+    u32 colour = 0;
+    bool inverts = false;  // what is there, by the colour
+    Box from{0, 0, 1, 1}, to{};
+    Matrix m;
+    Box clip{};
+    float opacity = 1;
+    Stamp stamp{};
+    bool opaque = false;
+    Rect at;  // the pixels of the window it can cover
+    bool same_but_for_pixels(const Picture& o) const {
+        return colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip && opacity == o.opacity &&
+               opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
+    }
+};
+
 struct Channel : pn::Object {
     static constexpr char kKind[] = "composition channel";
     Channel() : pn::Object(pn::ObjType::Other) { kind = kKind; }
@@ -220,7 +267,12 @@ struct Channel : pn::Object {
     };
     std::vector<Binding> bindings;  // of trackers, by InteractionTracker.SetBindingMode
     std::shared_ptr<Event> done;    // hears of each commit
-    std::vector<u32> sheet;  // a window's picture while it is drawn
+    std::vector<u32> sheet;  // a window's picture while it is drawn; only the part that is drawn means something
+    std::map<u64, std::vector<Picture>> shown;  // what each window has, from the bottom up
+    const u64 id = [] {
+        static std::atomic<u32> last{0};
+        return u64{current_pid()} << 32 | ++last;
+    }();
     u32 run(u64 at, u64 end);
     void lead(Resource& r);
     bool draw();  // true: something in it moves
@@ -519,18 +571,6 @@ u32 Channel::run(u64 at, u64 end) {
 
 // ---- drawing ------------------------------------------------------------------------------
 
-struct Matrix {
-    float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
-    // First this, then n.
-    Matrix then(const Matrix& n) const {
-        return {a * n.a + b * n.c, a * n.b + b * n.d, c * n.a + d * n.c, c * n.b + d * n.d,
-                x * n.a + y * n.c + n.x, x * n.b + y * n.d + n.y};
-    }
-};
-struct Box {
-    float l, t, r, b;
-    bool empty() const { return !(l < r && t < b); }
-};
 Box moved(const Box& q, const Matrix& m) {
     float px[4] = {q.l, q.r, q.l, q.r}, py[4] = {q.t, q.t, q.b, q.b};
     Box o{1e9f, 1e9f, -1e9f, -1e9f};
@@ -542,11 +582,14 @@ Box moved(const Box& q, const Matrix& m) {
 }
 Box within(const Box& p, const Box& q) { return {std::max(p.l, q.l), std::max(p.t, q.t), std::min(p.r, q.r), std::min(p.b, q.b)}; }
 
+// What a tree comes to is collected first, and then drawn where the window is not as it was.
 struct Canvas {
     u32* px;
     i32 w, h;
     u64 now;
     bool moves = false;
+    std::vector<Picture> all;
+    Rect part;  // that is drawn
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
     float of(const Resource& r, u32 k, float otherwise = 0) { return r.number(k, otherwise, now, moves); }
@@ -562,24 +605,71 @@ u32 scaled(u32 p, u32 k) {  // k of 256
     return ((p & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((p >> 8 & 0xFF00FF) * k & 0xFF00FF00);
 }
 
-// Draws `from` of a picture at `to` (local coordinates) through m.
-void picture(Canvas& cv, const Frame& f, const Box& from, const Box& to, const Matrix& m, const Box& clip, float opacity) {
-    float w = to.r - to.l, h = to.b - to.t, det = m.a * m.d - m.b * m.c;
-    if (w <= 0 || h <= 0 || std::fabs(det) < 1e-9f || opacity <= 0) return;
-    auto [x0, y0, x1, y1] = pixels(cv, within(moved(to, m), clip));
-    if (x0 >= x1 || y0 >= y1) return;
-    u32 k = static_cast<u32>(std::lround(std::min(opacity, 1.f) * 256)), solid = f.opaque ? 0xFF000000 : 0;
+void picture(Canvas& cv, Picture p) {
+    if (p.to.r <= p.to.l || p.to.b <= p.to.t || std::fabs(p.m.a * p.m.d - p.m.b * p.m.c) < 1e-9f || p.opacity <= 0) return;
+    p.at = pixels(cv, within(moved(p.to, p.m), p.clip));
+    if (p.at.empty()) return;
+    if (p.frame) p.stamp = p.frame->stamp(), p.opaque = p.frame->opaque;
+    cv.all.push_back(std::move(p));
+}
+
+// Where these pixels of a picture's frame are in the window.
+Rect place_of(const Picture& p, const Rect& c) {
+    const float x = (p.to.r - p.to.l) / (p.from.r - p.from.l), y = (p.to.b - p.to.t) / (p.from.b - p.from.t);
+    if (!(std::fabs(x) < 1e5f && std::fabs(y) < 1e5f)) return p.at;  // a colour, or nearly: one pixel is everywhere
+    // One of the frame's pixels more on each side, as its first ones are also what is seen up to one before them, and one of
+    // the window's, for what is rounded.
+    Box q = moved({p.to.l + (float(c.left - 1) - p.from.l) * x, p.to.t + (float(c.top - 1) - p.from.t) * y,
+                   p.to.l + (float(c.right + 1) - p.from.l) * x, p.to.t + (float(c.bottom + 1) - p.from.t) * y}, p.m);
+    q = within(q, {float(p.at.left) - 2, float(p.at.top) - 2, float(p.at.right) + 2, float(p.at.bottom) + 2});
+    if (q.empty()) return {};
+    return intersect(p.at, Rect{i32(std::floor(q.l)) - 1, i32(std::floor(q.t)) - 1, i32(std::ceil(q.r)) + 1, i32(std::ceil(q.b)) + 1});
+}
+
+// Where the window is not as it was, when it has these pictures instead of those.
+Rect difference(const std::vector<Picture>& was, const std::vector<Picture>& now) {
+    Rect out;
+    for (size_t i = 0; i < std::max(was.size(), now.size()); ++i) {
+        const Picture *a = i < was.size() ? &was[i] : nullptr, *b = i < now.size() ? &now[i] : nullptr;
+        if (a && b && a->same_but_for_pixels(*b)) {
+            if (const Rect c = b->frame ? b->frame->changed_since(a->stamp) : Rect{}; !c.empty()) out = unite(out, place_of(*b, c));
+            continue;
+        }
+        if (a) out = unite(out, a->at);
+        if (b) out = unite(out, b->at);
+    }
+    return out;
+}
+
+// Draws what of a picture is in the canvas' part.
+void put(Canvas& cv, const Picture& p) {
+    const Rect r = intersect(p.at, cv.part);
+    if (r.empty()) return;
+    auto [x0, y0, x1, y1] = r;
+    if (p.inverts) {  // as a text cursor does it
+        for (i32 y = y0; y < y1; ++y)
+            for (i32 x = x0; x < x1; ++x) cv.px[size_t(y) * cv.w + x] ^= scaled(p.colour, u32(p.opacity * 256)) & 0xFFFFFF;
+        return;
+    }
+    const Frame plain_colour{1, 1, {}, nullptr, reinterpret_cast<const u8*>(&p.colour)};
+    const Frame& f = p.frame ? *p.frame : plain_colour;
+    const auto& [l, t, right, bottom] = p.to;
+    const Box &from = p.from, &to = p.to;
+    const Matrix& m = p.m;
+    float w = right - l, h = bottom - t, det = m.a * m.d - m.b * m.c;
+    u32 k = static_cast<u32>(std::lround(std::min(p.opacity, 1.f) * 256)), solid = f.opaque ? 0xFF000000 : 0;
     float sx = (from.r - from.l) / w, sy = (from.b - from.t) / h;
     bool plain = m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 && std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f;
     if (plain) {
         i32 dx = i32(std::lround(from.l - to.l - m.x)), dy = i32(std::lround(from.t - to.t - m.y));
         x0 = std::max(x0, -dx), x1 = std::min(x1, f.width - dx), y0 = std::max(y0, -dy), y1 = std::min(y1, f.height - dy);
         for (i32 y = y0; y < y1; ++y) {
-            const u32* s = f.row(y + dy) + dx;
-            u32* d = cv.px + size_t(y) * cv.w;
-            if (k == 256) over_row(d + x0, s + x0, x1 - x0, solid);
+            if (x0 >= x1) break;
+            const u32* s = f.row(y + dy) + (x0 + dx);
+            u32* d = cv.px + size_t(y) * cv.w + x0;
+            if (k == 256) over_row(d, s, x1 - x0, solid);
             else
-                for (i32 x = x0; x < x1; ++x) d[x] = over_one(scaled(s[x] | solid, k), d[x]);
+                for (i32 x = 0; x < x1 - x0; ++x) d[x] = over_one(scaled(s[x] | solid, k), d[x]);
         }
         return;
     }
@@ -651,7 +741,7 @@ void pieces(const Resource& r, F&& f) {
         return s ? s->get() : nullptr;
     };
     if (r.type == kSurfaceRef) {
-        if (auto all = frame(&r)) f(*all, Box{0, 0, float(all->width), float(all->height)}, Matrix{});
+        if (auto all = frame(&r)) f(all, Box{0, 0, float(all->width), float(all->height)}, Matrix{});
         return;
     }
     // A drawn one: 60 bytes, then 144 for each texture {.., 16: where its rectangles are, how many, .., 40: which it is}, then 148 for
@@ -676,7 +766,7 @@ void pieces(const Resource& r, F&& f) {
             Matrix into;
             std::memcpy(&where, p + at, sizeof where);
             std::memcpy(&into, p + at + 64, sizeof into);
-            f(*t, where, into.then({float(t->width), 0, 0, float(t->height), 0, 0}));
+            f(t, where, into.then({float(t->width), 0, 0, float(t->height), 0, 0}));
         }
     }
 }
@@ -685,9 +775,9 @@ void pieces(const Resource& r, F&& f) {
 void surface(Canvas& cv, const Resource& r, const Box& part, const Box& to, const Matrix& m, const Box& clip, float opacity) {
     const float x = (to.r - to.l) / (part.r - part.l), y = (to.b - to.t) / (part.b - part.t);
     const Matrix place{x, 0, 0, y, to.l - part.l * x, to.t - part.t * y};
-    pieces(r, [&](const Frame& f, const Box& where, const Matrix& into) {
+    pieces(r, [&](const std::shared_ptr<Frame>& f, const Box& where, const Matrix& into) {
         const Box q = within(where, part);
-        if (!q.empty()) picture(cv, f, moved(q, into), moved(q, place), m, clip, opacity);
+        if (!q.empty()) picture(cv, {.frame = f, .from = moved(q, into), .to = moved(q, place), .m = m, .clip = clip, .opacity = opacity});
     });
 }
 
@@ -700,20 +790,14 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     if (!s && !(of.type == kColourBrush && of.vector(colour::Rgba, q) && q[3] > 0)) return;
     auto byte = [](float v) { return u32(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
     const u32 one = byte(q[3]) << 24 | byte(q[0] * q[3]) << 16 | byte(q[1] * q[3]) << 8 | byte(q[2] * q[3]);
-    if (!s && inverts) {  // what is there, as a text cursor does it
-        const Rect p = pixels(cv, clip);
-        for (i32 y = p.top; y < p.bottom; ++y)
-            for (i32 x = p.left; x < p.right; ++x) cv.px[size_t(y) * cv.w + x] ^= scaled(one, u32(opacity * 256)) & 0xFFFFFF;
-        return;
-    }
-    const Frame plain{1, 1, {}, nullptr, reinterpret_cast<const u8*>(&one)};
+    if (!s && inverts) return picture(cv, {.colour = one, .inverts = true, .to = clip, .clip = clip, .opacity = opacity});
     auto draw = [&](const Box& from, const Box& to) {
         if (s) surface(cv, *s, from, to, m, clip, opacity);
-        else picture(cv, plain, {0, 0, 1, 1}, to, m, clip, opacity);
+        else picture(cv, {.colour = one, .to = to, .m = m, .clip = clip, .opacity = opacity});
     };
     i32 from[4]{};
     if (s && !of.vector(brush::Part, from))
-        pieces(*s, [&](const Frame&, const Box& all, const Matrix&) { from[2] = i32(all.r), from[3] = i32(all.b); });
+        pieces(*s, [&](const std::shared_ptr<Frame>&, const Box& all, const Matrix&) { from[2] = i32(all.r), from[3] = i32(all.b); });
     const Box part{float(from[0]), float(from[1]), float(from[2]), float(from[3])};
     if (cut) {  // corners as they are, edges stretched along the sides, the middle both ways
         const float l = cv.of(b, nine::Left), t = cv.of(b, nine::Top), r = cv.of(b, nine::Right), d = cv.of(b, nine::Bottom);
@@ -776,6 +860,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
 bool Channel::draw() {
     UserGuard user;  // first, as in every service that comes here
     std::lock_guard lk(mu);
+    std::erase_if(shown, [&](auto& s) { return !roots.contains(s.first) || !window(s.first); });
     size_t max_need = 0;
     for (auto& [hwnd, root] : roots) {
         if (!root) continue;
@@ -814,18 +899,27 @@ bool Channel::draw() {
             w->over_h = cy;
         }
         w->top()->overlays = true;
-        // Drawn aside first: only what is different from before goes to the screen.
-        sheet.assign(size_t(cx) * size_t(cy), 0);
+        if (sheet.size() < size_t(cx) * size_t(cy)) sheet.resize(size_t(cx) * size_t(cy));
         Canvas cv{sheet.data(), cx, cy, display_clock()};
         visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 1, 0);
         moves |= cv.moves;
+        const auto [before, first] = shown.try_emplace(hwnd);
+        cv.part = all || first || w->over_by != id ? Rect{0, 0, cx, cy} : difference(before->second, cv.all);
+        w->over_by = id;
+        // Drawn aside first: only what is different from before goes to the screen.
+        for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
+        for (auto& p : cv.all) {
+            put(cv, p);
+            p.frame = nullptr;
+        }
+        before->second = std::move(cv.all);
         Rect r{cx, cy, 0, 0};
-        for (i32 y = 0; y < cy; ++y) {
+        for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
             const u32* now = sheet.data() + size_t(y) * cx;
             u32* was = w->over + size_t(y) * cx;
-            i32 a = 0, b = cx;
+            i32 a = cv.part.left, b = cv.part.right;
             if (!all) {
-                if (std::memcmp(now, was, size_t(cx) * 4) == 0) continue;
+                if (std::memcmp(now + a, was + a, size_t(b - a) * 4) == 0) continue;
                 while (now[a] == was[a]) ++a;
                 while (now[b - 1] == was[b - 1]) --b;
             }
@@ -903,21 +997,19 @@ std::shared_ptr<Frame> shown_frame(u64 surface) {
     auto s = object_as<Surface>(surface);
     return s ? s->get() : nullptr;
 }
-bool show_frame(u64 surface, std::shared_ptr<Frame> f) {
+bool show_frame(u64 surface, std::shared_ptr<Frame> f, const Rect& changed) {
     auto s = object_as<Surface>(surface);
     if (!s) return false;
-    s->set(std::move(f));
+    s->set(std::move(f), changed);
     // A texture of surfaces is read where the program draws on it, which it does not while this runs.
     Surface::textured ? redraw() : redraw_soon();
     return true;
 }
 // A program may wait until its swap chain takes another frame (IDXGISwapChain2::GetFrameLatencyWaitableObject): for a semaphore,
 // up to 40, that DXGI makes just before the chain's surface, on the same thread. No present names it.
-void frame_shown(u64 surface) {
+std::shared_ptr<Semaphore> frame_slot_of(u64 surface) {
     auto s = object_as<Surface>(surface);
-    if (!s || !s->slot) return;
-    std::lock_guard lk(wait_mutex());
-    s->slot->add(1, nullptr);
+    return s ? s->slot : nullptr;
 }
 
 // ---- the services -------------------------------------------------------------------------
