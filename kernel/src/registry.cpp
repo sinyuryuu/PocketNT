@@ -1117,7 +1117,9 @@ static const std::unordered_set<std::u16string>& disabled_services() {
     // services.exe starts the first one by itself, whatever the registry says about when. It looks
     // after network adapters. The search index needs packaged apps.
     // Delivery Optimization and Windows Update Medic cannot run here and stall delayed-autostart services.
-    static const std::unordered_set<std::u16string> disabled = {u"NETSETUPSVC", u"WSEARCH", u"DOSVC", u"WAASMEDICSVC"};
+    // The Diagnostic Policy Service reads events as they happen, which trace sessions here do not have, and stops as soon as it has started.
+    // Who asks COM for what is in it, as Task Manager does, waits three times 7.5 seconds for it, but hears at once that it is disabled.
+    static const std::unordered_set<std::u16string> disabled = {u"NETSETUPSVC", u"WSEARCH", u"DOSVC", u"WAASMEDICSVC", u"DPS"};
     return disabled;
 }
 
