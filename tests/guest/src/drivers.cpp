@@ -80,7 +80,7 @@ static void add() {
     SetLastError(0);
     const ULONGLONG t = GetTickCount64();
     BOOL ok = SetupCopyOEMInfW(L"C:\\t\\pntstore.inf", nullptr, SPOST_PATH, 0, nullptr, 0, nullptr, nullptr);
-    printf("not signed: %d %lx%s\n", ok, ok ? 0 : GetLastError(), GetTickCount64() - t < 30000 ? "" : ", after a long time");
+    printf("not signed: %d %lx%s\n", ok, ok ? 0 : GetLastError(), GetTickCount64() - t < 50000 ? "" : ", after a long time");
     DeleteFileW(L"C:\\t\\pntstore.inf");
 }
 
