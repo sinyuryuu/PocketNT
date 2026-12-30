@@ -42,6 +42,9 @@ about this computer: error 0, told
 programs for 14c: run
 programs for 8664: run
 programs for aa64: run
+a semaphore: 00000000, 36 of 1000, 8 bytes
+a semaphore: 00000000, 36 of 1000, 8 bytes
+a semaphore: 00000000, 35275944 of 1073741824, 8 bytes
 no memory there: c0000005 c0000005 c0000005, then 0
 started: 1, runs its file: 0, by id 0, another with the same content: c0000001
 rights: to read only c0000022, limited c0000022; length c0000004, no file c0000008, a process c0000024

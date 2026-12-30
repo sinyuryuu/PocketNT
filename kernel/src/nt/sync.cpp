@@ -315,6 +315,21 @@ NTSYS(NtReleaseSemaphore) {
     return sem->add(n, out_ptr<i32>(c.arg(2))) ? st::SUCCESS : st::SEMAPHORE_LIMIT_EXCEEDED;
 }
 
+// NtQuerySemaphore(SemaphoreHandle, SemaphoreInformationClass, SemaphoreInformation, Length, ReturnLength): how many are
+// left, and of how many. Programs whose modules share something by a semaphore's count read it back with this.
+NTSYS(NtQuerySemaphore) {
+    NTSTATUS s;
+    auto sem = ref_as<Semaphore>(c.arg(0), ObjType::Semaphore, s);
+    if (!sem) return s;
+    if (c.arg32(1) != 0) return st::INVALID_INFO_CLASS;
+    if (c.arg32(3) != 8) return st::INFO_LENGTH_MISMATCH;
+    std::lock_guard lk(wait_mutex());
+    *gp<i32>(c.arg(2)) = sem->value();
+    *gp<i32>(c.arg(2) + 4) = sem->max;
+    if (c.arg(4)) *gp<u32>(c.arg(4)) = 8;
+    return st::SUCCESS;
+}
+
 // ---- waiting ------------------------------------------------------------------------------
 
 using Clock = std::chrono::steady_clock;

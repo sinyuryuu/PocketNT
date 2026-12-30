@@ -320,6 +320,22 @@ void ends() {
     }
 }
 
+// What a semaphore has: by its own handle, and by one that was opened by its name.
+static void counts() {
+    auto query = (NTSTATUS(NTAPI*)(HANDLE, int, LONG*, ULONG, ULONG*))(void*)GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySemaphore");
+    HANDLE made = CreateSemaphoreW(nullptr, 35, 1000, L"answers"), opened = OpenSemaphoreW(SEMAPHORE_ALL_ACCESS, FALSE, L"answers");
+    ReleaseSemaphore(made, 2, nullptr);
+    WaitForSingleObject(opened, 0);
+    HANDLE alone = CreateSemaphoreW(nullptr, 0x21a44a8, 0x40000000, nullptr);
+    for (HANDLE h : {made, opened, alone}) {
+        LONG has[2] = {-1, -1};  // now, at most
+        ULONG size = 0;
+        NTSTATUS s = query(h, 0, has, sizeof has, &size);
+        printf("a semaphore: %08lx, %ld of %ld, %lu bytes\n", s, has[0], has[1], size);
+        CloseHandle(h);
+    }
+}
+
 // An address where the program has no memory: an answer, and not the end of the program.
 static void addresses() {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
@@ -379,6 +395,7 @@ int main() {
     trace();
     processors();
     ends();
+    counts();
     addresses();
     runs();
     return 0;
