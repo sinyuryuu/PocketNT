@@ -497,11 +497,10 @@ static void give_update(u64 hrgn, u64 prect, const Rects& fresh, Window* w) {  /
     if (prect) *gp<Rect>(prect) = bounds(local);
 }
 
-// What came free shows what was there before until the program has painted: nobody is to see that. A program that takes longer
-// is not waited for the next time.
-static void scrolled(Window* w, const Rects& fresh) {
+// Nobody is to see a window that is not yet painted: one that has scrolled, where what came free shows what was there before, or one
+// that clears its ground first. A program that takes longer is not waited for the next time.
+void await_paint(Window* w) {
     constexpr u64 kPaintTime = 20;
-    if (fresh.empty()) return;
     const u64 now = now_ms();
     if (!w->paint_by) w->paint_by = now + kPaintTime;
     if (w->paints_late || now >= w->paint_by) return;
@@ -510,7 +509,11 @@ static void scrolled(Window* w, const Rects& fresh) {
     s.not_before = std::max(s.not_before, s.scroll_by);
 }
 
-// A part of w may have been painted last: whether that, or what it is in, is whole again after scrolling.
+static void scrolled(Window* w, const Rects& fresh) {
+    if (!fresh.empty()) await_paint(w);
+}
+
+// A part of w may have been painted last: whether that, or what it is in, is whole again.
 void painted(Window* w) {
     for (; w && w != desktop(); w = w->parent()) {
         if (!w->paint_by) continue;

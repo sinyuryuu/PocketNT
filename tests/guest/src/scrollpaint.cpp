@@ -1,5 +1,5 @@
 // A window that scrolls: what came free still shows what was there before until the program has painted it, and nobody is to see
-// that on the screen. A program that paints nothing is shown all the same. And what moves is right, whichever way it goes and
+// that on the screen. The same for one that clears its ground before it paints. A program that paints nothing is shown all the same. And what moves is right, whichever way it goes and
 // whatever is in the way.
 #include <windows.h>
 
@@ -11,7 +11,7 @@ static HWND g_window;
 static COLORREF g_colour = RGB(200, 0, 0);
 static HANDLE g_scrolled, g_seen;
 static COLORREF g_found[TRIES];
-static bool g_paints = true;
+static bool g_paints = true, g_clears = false;
 
 static void fill(HDC dc, const RECT& r, COLORREF colour) {
     HBRUSH b = CreateSolidBrush(colour);
@@ -20,9 +20,16 @@ static void fill(HDC dc, const RECT& r, COLORREF colour) {
 }
 
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
+    if (m == WM_ERASEBKGND && g_clears) {
+        RECT r;
+        GetClientRect(w, &r);
+        fill(reinterpret_cast<HDC>(wp), r, RGB(255, 255, 255));
+        return 1;
+    }
     if (m != WM_PAINT) return DefWindowProcW(w, m, wp, lp);
     PAINTSTRUCT p;
     HDC dc = BeginPaint(w, &p);
+    if (g_clears) SetEvent(g_scrolled), Sleep(4);  // someone looks at the screen now
     if (g_paints) fill(dc, p.rcPaint, g_colour);
     EndPaint(w, &p);
     return 0;
@@ -85,6 +92,27 @@ static void seen(bool by_dc) {
     CloseHandle(t);
     // Now and then a busy machine lets the program paint too late.
     printf("what came free, painted by %s: on the screen %s%s\n", by_dc ? "the program itself" : "WM_PAINT", old * 3 < TRIES ? "painted" : "AS BEFORE", other ? ", ANOTHER COLOUR" : "");
+}
+
+// Its ground is cleared first, and what is on it comes a moment later.
+static void cleared() {
+    g_scrolled = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_seen = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE t = CreateThread(nullptr, 0, eye, nullptr, 0, nullptr);
+    int empty = 0;
+    g_clears = true;
+    for (COLORREF& found : g_found) {
+        g_colour ^= RGB(200, 0, 200);
+        InvalidateRect(g_window, nullptr, TRUE);
+        UpdateWindow(g_window);
+        WaitForSingleObject(g_seen, INFINITE);
+        empty += found == RGB(255, 255, 255);
+        pump(30);
+    }
+    g_clears = false;
+    WaitForSingleObject(t, INFINITE);
+    CloseHandle(t);
+    printf("a window that clears its ground first: on the screen %s\n", empty * 3 < TRIES ? "painted" : "EMPTY");
 }
 
 static void unpainted() {
@@ -150,6 +178,7 @@ int main() {
     pump(300);
     seen(false);
     seen(true);
+    cleared();
     unpainted();
     moved();
     return 0;

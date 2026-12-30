@@ -458,6 +458,7 @@ NTSYS(NtUserBeginPaint) {
     w->painting = true;
     w->set_update(Rect{});
     w->erase = false;
+    if (!upd.empty() && really_visible(w)) await_paint(w);
     repaint_children(w, upd);
     erase_siblings(w, upd);
     u64 hdc = window_dc(w, false, &upd);

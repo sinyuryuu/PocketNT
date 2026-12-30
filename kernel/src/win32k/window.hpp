@@ -62,7 +62,8 @@ constexpr u32 WS_EX_DLGMODALFRAME = 0x1, WS_EX_TRANSPARENT = 0x20, WS_EX_TOPMOST
               WS_EX_NOPARENTNOTIFY = 0x4, WS_EX_COMPOSITED = 0x02000000;
 
 struct Window;
-void painted(Window* w);  // it or a part of it may be whole again after it has scrolled (paint.cpp)
+void await_paint(Window* w);  // it is about to paint: the screen waits for that, but not for long (paint.cpp)
+void painted(Window* w);      // it or a part of it may be whole again
 
 // All rectangles are in screen coordinates. A top-level window has a surface of its size
 // that it and its children draw on; the session host puts the surfaces on the screen.
@@ -123,7 +124,7 @@ struct Window {
     u8 alpha = 255;
     u32 colorkey = 0;
     bool own_picture = false;  // UpdateLayeredWindow gave all of it: what is painted into the window is not shown
-    // Scrolling (paint.cpp): until when, in now_ms(), it is to have painted what came free; 0: it has.
+    // Painting (paint.cpp): until when, in now_ms(), it is to be whole; 0: it is.
     u64 paint_by = 0;
     bool paints_late = false;  // it had not, the last time
     bool painting = false;     // between BeginPaint and EndPaint
@@ -584,8 +585,8 @@ struct Display {
     u32 mode_bits = 32;         // what it hears of the colors: they stay as they are
     i32 own_w = 0, own_h = 0;   // the size without it
     Rect dirty;
-    u64 not_before = 0;  // in now_ms(): a window has a new size or has scrolled, and is about to paint itself for it
-    u64 scroll_by = 0;   // the same for all that scrolled since the last picture: that comes then at the latest
+    u64 not_before = 0;  // in now_ms(): a window has a new size, has scrolled or paints, and is not whole until it has
+    u64 scroll_by = 0;   // the same for all that scrolled or paint since the last picture: that comes then at the latest
     ShmEvent ev;
     u64 background = 0, background_size = 0;  // the desktop's own pixels
     u32 views = 0;   // how many windows are in views of their own
