@@ -1,5 +1,6 @@
 // Textures that the processor maps: their rows begin at multiples of 64 bytes, whatever their width, and what is written
-// there, given at the start or copied from another texture is where it belongs. With the GPU's driver.
+// there, given at the start or copied from another texture is where it belongs. The multiples are what drivers of GPUs do:
+// WARP, which draws where there is no GPU, has rows of its own size, and only its bytes are looked at.
 #include <windows.h>
 #include <d3d11.h>
 #include <stdio.h>
@@ -10,6 +11,7 @@
 typedef unsigned char u8;
 static ID3D11Device* d;
 static ID3D11DeviceContext* c;
+static bool warp;
 struct Kind { const char* name; DXGI_FORMAT format; UINT bytes, block; };
 static u8 value(UINT level, UINT x, UINT y) { return u8(x * 7 + y * 13 + level * 50 + 1); }
 static UINT row_of(const Kind& k, UINT w) { return (w + k.block - 1) / k.block * k.bytes; }
@@ -34,7 +36,7 @@ static int wrong(const Kind& k, ID3D11Texture2D* t, UINT w, UINT h, UINT levels,
         D3D11_MAPPED_SUBRESOURCE m;
         if (FAILED(c->Map(s, l, D3D11_MAP_READ, 0, &m))) return -1;
         const UINT row = row_of(k, least(w >> l)), rows = (least(h >> l) + k.block - 1) / k.block;
-        if (m.RowPitch % 64 || m.RowPitch < row) *even = false;
+        if ((m.RowPitch % 64 && !warp) || m.RowPitch < row) *even = false;
         for (UINT y = 0; y < rows; ++y)
             for (UINT x = 0; x < row; ++x) n += ((u8*)m.pData)[y * m.RowPitch + x] != value(l, x, y);
         c->Unmap(s, l);
@@ -67,7 +69,7 @@ static void one(const Kind& k, UINT w, UINT h, UINT levels) {
         for (UINT l = 0; l < levels; ++l) {
             D3D11_MAPPED_SUBRESOURCE at;
             if (FAILED(c->Map(t, l, t == y ? D3D11_MAP_WRITE_DISCARD : D3D11_MAP_WRITE, 0, &at))) continue;
-            if (at.RowPitch % 64) even = false;
+            if (at.RowPitch % 64 && !warp) even = false;
             const UINT row = row_of(k, least(w >> l)), rows = (least(h >> l) + k.block - 1) / k.block;
             for (UINT j = 0; j < rows; ++j) memcpy((u8*)at.pData + j * at.RowPitch, bytes[l] + j * (row + 5), row);
             c->Unmap(t, l);
@@ -84,6 +86,11 @@ int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     HRESULT hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &d, nullptr, &c);
     if (FAILED(hr)) return printf("no device: %08lx\n", hr), 1;
+    IDXGIDevice* dxgi = nullptr;
+    IDXGIAdapter* adapter = nullptr;
+    DXGI_ADAPTER_DESC desc = {};
+    if (SUCCEEDED(d->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter))) adapter->GetDesc(&desc);
+    warp = desc.VendorId == 0x1414;
     const Kind kinds[] = {{"one byte", DXGI_FORMAT_R8_UNORM, 1, 1}, {"four bytes", DXGI_FORMAT_R8G8B8A8_UNORM, 4, 1}, {"BGRA", DXGI_FORMAT_B8G8R8A8_UNORM, 4, 1},
                           {"sixteen bytes", DXGI_FORMAT_R32G32B32A32_UINT, 16, 1}};
     for (const Kind& k : kinds) one(k, 43, 9, 1), one(k, 45, 21, 4), one(k, 64, 8, 1), one(k, 1, 1, 1);
