@@ -301,8 +301,16 @@ void ends() {
         GetNamedPipeServerProcessId(h, &server), GetNamedPipeClientProcessId(h, &client);
         GetNamedPipeServerSessionId(h, &there), GetNamedPipeClientSessionId(h, &here);
         printf("ends of a pipe: %d %d, sessions %lu %lu\n", server == GetCurrentProcessId(), client == GetCurrentProcessId(), there, here);
+        wchar_t computer[64];
+        BOOL other = GetNamedPipeClientComputerNameW(h, computer, sizeof computer);
+        printf("from another computer: %d, error %lu\n", other, other ? 0 : GetLastError());
     }
     CloseHandle(c), CloseHandle(s);
+    // The workstation service answers by a pipe, and only programs of this computer.
+    auto about = (DWORD(WINAPI*)(const wchar_t*, DWORD, BYTE**))(void*)GetProcAddress(LoadLibraryW(L"netapi32.dll"), "NetWkstaGetInfo");
+    BYTE* computer = nullptr;
+    DWORD refused = about(nullptr, 100, &computer);
+    printf("about this computer: error %lu, %s\n", refused, computer ? "told" : "nothing");
     using Attributes = HRESULT(WINAPI*)(USHORT, int*);
     auto of = (Attributes)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetMachineTypeAttributes");
     for (USHORT m : {0x14c, 0x8664, 0xaa64}) {

@@ -35,7 +35,10 @@ highest NUMA node: 1, 0
 registry: 1, room for more: 1
 reads and writes: 1, some 1, working set: 1, from 200 to 1380 KB
 ends of a pipe: 1 1, sessions 1 1
+from another computer: 0, error 229
 ends of a pipe: 1 1, sessions 1 1
+from another computer: 0, error 229
+about this computer: error 0, told
 programs for 14c: run
 programs for 8664: run
 programs for aa64: run
