@@ -1028,6 +1028,10 @@ i64 now_us() {
             display().workstation = 2;
             run_program("r\t--no-console\t--system\tsc.exe\tstart\tLanmanWorkstation", true);
         }
+        if (display().triggered && display().services == 3 && signalled(u"\\BaseNamedObjects\\SC_AutoStartComplete")) {
+            run_program("r\t--no-console\t--system\tsc.exe\tstart\t" + narrow(display().service), true);
+            display().triggered = 0;
+        }
         if (display().scheduler == 1 && display().services == 3 && signalled(u"\\BaseNamedObjects\\SC_AutoStartComplete")) {
             display().scheduler = 2;
             scheduler = run_program("r\t--no-console\t--system\tnet.exe\tstart\tSchedule", true);  // ends when the service runs
@@ -1300,6 +1304,18 @@ bool want_scheduler() {
     u32 none = 0;
     if (display().scheduler.compare_exchange_strong(none, 1)) display().ev.notify_all();
     return display().scheduler == 3;
+}
+
+void want_service(const std::u16string& name) {
+    if (name.empty() || name.size() >= std::size(display().service) || name.find(u'\t') != std::u16string::npos) return;
+    for (int tries = 0; tries < 200; ++tries, ::usleep(5000)) {
+        UserGuard g;
+        if (display().triggered) continue;  // another one is about to start
+        std::memcpy(display().service, name.c_str(), name.size() * 2 + 2);
+        display().triggered = 1;
+        display().ev.notify_all();
+        return;
+    }
 }
 
 void user_manager_starts() {

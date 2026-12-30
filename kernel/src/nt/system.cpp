@@ -20,6 +20,7 @@
 #include "../vm.hpp"
 #include "../win32k/host.hpp"
 #include "token.hpp"
+#include "triggers.hpp"
 
 namespace pn {
 
@@ -975,6 +976,7 @@ void write_trace_metrics(u32* w, const TraceSession& s) {
 
 }  // namespace
 
+static std::atomic<u64> g_triggers{0};  // the provider whose events start services, in the process that has it
 // NtTraceControl(Code, In, InLength, Out, OutLength, ReturnLength). No events flow through trace
 // sessions, but services and tools such as Resource Monitor start, query, update, flush, and stop
 // named sessions (including "NT Kernel Logger" and "EVENTLOG-*") and expect their handles and
@@ -982,10 +984,12 @@ void write_trace_metrics(u32* w, const TraceSession& s) {
 NTSYS(NtTraceControl) {
     const u32 code = c.arg32(0) & 0x7FFFFFFF;  // the highest bit: for a 32-bit program
     switch (code) {
-        case 0x0F: {  // register a provider: its handle, and that it is not enabled
+        case 0x0F: {  // register a provider: its handle, and that it is not enabled, but for one
             u64 out = c.arg(3);
             if (!out || c.arg32(4) < 0xA0) return st::BUFFER_TOO_SMALL;
+            const bool triggers = provider_of_triggers(out);
             *gp<u64>(out + 0x18) = handles().insert(std::make_shared<Event>(true, false), 0x1F0003);
+            if (triggers) g_triggers = *gp<u64>(out + 0x18);
             if (c.arg(5)) *gp<u32>(c.arg(5)) = 0xA0;
             return st::SUCCESS;
         }
@@ -1077,7 +1081,11 @@ NTSYS(NtTraceControl) {
     PN_INFO("[trace] control code %x not supported", c.arg32(0));
     return st::NOT_SUPPORTED;
 }
-NTSYS(NtTraceEvent) { return st::SUCCESS; }
+// NtTraceEvent(Provider, Flags, Size, Fields). Nobody reads events, but for those that start services.
+NTSYS(NtTraceEvent) {
+    if (c.arg(0) && c.arg(0) == g_triggers) trigger_services(c.arg(3), c.arg32(2));
+    return st::SUCCESS;
+}
 // NtQueryLicenseValue(Name, Type, Data, DataSize, ResultSize): what this edition of Windows has, from
 // the table its image keeps in ProductOptions\ProductPolicy: a header of 20 bytes, then for each value
 // its size, those of name and data, the type, flags, name and data.
