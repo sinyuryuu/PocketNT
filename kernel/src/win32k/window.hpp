@@ -568,6 +568,8 @@ struct Display {
     std::atomic<u32> workstation{0};  // the same for the one that knows the names of the computer and its workgroup
     std::atomic<u32> scheduler{0};    // the same for the Task Scheduler; 3 when that is done
     std::atomic<u32> sign_in{0};      // the same for the User Manager
+    std::atomic<u32> triggered{0};    // `service` is to start
+    char16_t service[128];
     std::atomic<u32> user_manager{0};  // 1 when that service starts, 2 while it is told who is logged on, then 0
     std::atomic<u32> services{0};  // Windows' services: 1 when a program wants them, 2 lsass runs, 3 all started
     std::atomic<u32> accounts{0};  // nt/accounts.cpp: kAccounts...

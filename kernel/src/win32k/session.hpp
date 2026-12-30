@@ -152,6 +152,7 @@ bool want_services();
 void want_event_log();  // after want_services
 void want_workstation();
 bool want_scheduler();  // whether it runs by now
+void want_service(const std::u16string& name);  // one that has a trigger (nt/triggers.cpp)
 void user_manager_starts();
 bool user_manager_ready();  // it does not start just now
 bool want_user_manager();   // whether it runs by now

@@ -1,5 +1,5 @@
 // The driver store: a package that nobody signed is refused for that, and not because the store is not there. And the database that
-// Windows keeps it in, asked for as setupapi asks.
+// Windows keeps it in, asked for as setupapi asks. The service that adds a package starts when somebody looks for it.
 #include <windows.h>
 #include <setupapi.h>
 #include <winternl.h>
@@ -68,8 +68,7 @@ static int listed(const wchar_t* name) {
     return n;
 }
 
-int main() {
-    setvbuf(stdout, nullptr, _IONBF, 0);
+static void add() {
     FILE* f = fopen("C:\\t\\pntstore.inf", "wb");
     fputs("[Version]\r\nSignature=\"$Windows NT$\"\r\nClass=System\r\nClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}\r\nProvider=%Me%\r\n"
           "DriverVer=01/01/2026,1.0.0.0\r\nCatalogFile=pntstore.cat\r\nPnpLockdown=1\r\n[Manufacturer]\r\n%Me%=Models,NTarm64\r\n[Models.NTarm64]\r\n"
@@ -80,6 +79,25 @@ int main() {
     BOOL ok = SetupCopyOEMInfW(L"C:\\t\\pntstore.inf", nullptr, SPOST_PATH, 0, nullptr, 0, nullptr, nullptr);
     printf("not signed: %d %lx\n", ok, ok ? 0 : GetLastError());
     DeleteFileW(L"C:\\t\\pntstore.inf");
+}
+
+// The service that adds packages ends by itself when it had nothing to do for some minutes, and starts again when it is needed.
+static DWORD end_service() {
+    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    SC_HANDLE service = OpenServiceW(manager, L"DeviceInstall", SERVICE_STOP | SERVICE_QUERY_STATUS);
+    SERVICE_STATUS s{};
+    ControlService(service, SERVICE_CONTROL_STOP, &s);
+    for (int i = 0; i < 100 && QueryServiceStatus(service, &s) && s.dwCurrentState != SERVICE_STOPPED; ++i) Sleep(100);
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return s.dwCurrentState;
+}
+
+int main(int argc, char**) {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 1) printf("the service has ended: %d\n", end_service() == SERVICE_STOPPED);
+    add();
+    if (argc > 1) return 0;
 
     UNICODE_STRING path;
     RtlInitUnicodeString(&path, L"\\Device\\DeviceApi\\CMApi");
