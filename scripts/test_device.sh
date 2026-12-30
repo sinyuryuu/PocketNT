@@ -75,6 +75,7 @@ if command -v zig >/dev/null; then
     guest pictures -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
+    guest captured -luser32
     guest resting -luser32
     guest guards
     guest layered -lgdi32 -luser32

@@ -207,6 +207,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
 | `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
+| `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `opening` | Files and links lead to a program that is there; the picture of the desktop is kept, and windows hear of a new one |

@@ -1,0 +1,10 @@
+let go: knows who has the mouse
+another window: knows who has the mouse
+disabled: knows who has the mouse
+WM_CANCELMODE: knows who has the mouse
+moved: knows who has the mouse
+scroll bar: knows who has the mouse
+close button: knows who has the mouse
+menu: knows who has the mouse
+waited for a drag: knows who has the mouse
+[exit 0]

@@ -311,7 +311,9 @@ void set_focus(Call& c, Window* w);
 bool shell_shown();  // a window that hears of other programs' windows, as a taskbar does, can be seen
 u32 shell_pid();  // the process of the desktop, 0 for none
 u32 foreground_thread();
-void set_capture(Queue& q, u64 hwnd);
+// Gives all of the mouse to a window of this thread, or lets it go (0). The window that had it is told, and may end any window.
+void change_capture(Call& c, Queue& q, u64 hwnd);
+void set_capture(Queue& q, u64 hwnd);  // tells nobody: for a window that is gone
 
 // Client pfn tables user32 gave ntdll (RtlRetrieveNtUserPfn): entries of PFNCLIENT.
 enum ClientPfn {

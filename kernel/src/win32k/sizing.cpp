@@ -38,8 +38,9 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
     bool top = hit == 12 || hit == 13 || hit == 14, bottom = hit == 15 || hit == 16 || hit == 17;
     MinMaxInfo mm = min_max_info(c, w);
     if (w->dead) return;
+    change_capture(c, q, h);
+    if (w->dead) return;
     Rect start = w->rect(), now = start;
-    set_capture(q, h);
     q.move_size = h;
     send_message(c, w, 0x231 /*WM_ENTERSIZEMOVE*/, 0, 0);
     bool moved = false, cancelled = false;
@@ -127,10 +128,9 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
         if (done) break;
         dispatch(c, m);
     }
-    Window* again = window(h);
     q.move_size = 0;
-    if (!again) return;
-    if (q.capture == h) set_capture(q, 0);
+    if (q.capture == h) change_capture(c, q, 0);
+    if (!window(h)) return;
     if (cancelled && moved) {
         const Rect at = to_parent(w, start);
         set_window_pos(c, w, 0, at.left, at.top, start.width(), start.height(), 0x14);
