@@ -42,6 +42,7 @@ struct RegNode {
     bool deleted = false;
     std::vector<std::pair<u64, u64>> later;  // from, to: records of the journal that reg_load applies
     std::u16string link;  // symbolic link target (a full registry path), if this key is a link
+    std::string security;  // the descriptor that a program gave it (nt/security.cpp)
 };
 
 namespace reg {
@@ -90,6 +91,7 @@ NTSTATUS reg_app_hive(const std::string& file, std::shared_ptr<RegNode>& out);
 // Whether a key is the root of the person's own registry, which is there from the start.
 bool reg_is_users(const RegNode& n);
 NTSTATUS reg_rename(RegNode& n, const std::u16string& name);
+NTSTATUS reg_set_security(RegNode& n, const std::string& descriptor);
 
 const RegValue* reg_value(RegNode& n, const std::u16string& name);
 NTSTATUS reg_set_value(RegNode& n, const std::u16string& name, u32 type, const u8* data, size_t size);
@@ -112,6 +114,7 @@ void reg_wait_change(u64 end);  // until the journal ends somewhere else
 // Key objects (nt/registry.cpp) by path, to pass one to another process.
 struct Object;
 std::u16string key_path(Object* key);
+std::shared_ptr<RegNode> key_node(Object* key);
 std::shared_ptr<Object> open_key_path(const std::u16string& path);
 
 }  // namespace pn

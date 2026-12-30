@@ -1,6 +1,7 @@
 // Security descriptors. Nothing here is enforced. An object is the user's and Everyone may do anything
 // with it, but for the folders of Windows and of its programs, which programs look at before they trust what is there; until a program gives a file or directory a descriptor: that one is kept beside the file, in
-// an extended attribute of the host's, because programs look at what they wrote (the Recycle Bin does).
+// an extended attribute of the host's, because programs look at what they wrote (the Recycle Bin does). That of a registry key is
+// kept with the key: crypt32 makes its list of the user's root certificates again if it does not have the one that it was given.
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -12,6 +13,7 @@
 #include "../file.hpp"
 #include "../fs.hpp"
 #include "../log.hpp"
+#include "../registry.hpp"
 #include "../syscall.hpp"
 #include "../thread.hpp"
 #include "../win32k/session.hpp"
@@ -29,7 +31,7 @@ constexpr size_t kMax = 3000;  // what the host keeps with the file at most
 
 struct Descriptor {
     u16 control = 0;  // of the DACL only
-    std::string owner, group, dacl, label;
+    std::string owner, group, dacl, label;  // of the SACL only the label is ever asked for
 };
 
 u32 sid_size(u64 sid) { return 8 + 4u * gp<u8>(sid)[1]; }
@@ -47,6 +49,7 @@ Descriptor read_descriptor(u64 sd) {
     d.control = control & kDaclBits;
     if (u64 p = part(0)) d.owner.assign(gp<char>(p), sid_size(p));
     if (u64 p = part(1)) d.group.assign(gp<char>(p), sid_size(p));
+    if (u64 p = part(2); p && (control & kSaclPresent)) d.label.assign(gp<char>(p), *gp<u16>(p + 2));
     if (u64 p = part(3); p && (control & kDaclPresent)) d.dacl.assign(gp<char>(p), *gp<u16>(p + 2));
     return d;
 }
@@ -154,6 +157,30 @@ Descriptor descriptor_of(const std::string& path) {
     return place ? system_descriptor(place, stat(path.c_str(), &sb) == 0 && S_ISDIR(sb.st_mode)) : default_descriptor();
 }
 
+// What NtSetSecurityObject changes of it.
+void change_descriptor(Descriptor& d, u64 sd, u32 what) {
+    Descriptor given = read_descriptor(sd);
+    if ((what & kOwner) && !given.owner.empty()) d.owner = given.owner;
+    if ((what & kGroup) && !given.group.empty()) d.group = given.group;
+    if ((what & kDacl) && (given.control & kDaclPresent)) {
+        d.dacl = given.dacl;
+        d.control = given.control;
+        if (what & kProtectDacl) d.control |= kDaclProtected;
+        if (what & kUnprotectDacl) d.control &= ~kDaclProtected;
+    }
+    if (what & kLabel) d.label = given.label;
+}
+
+std::shared_ptr<RegNode> key_of(u64 handle) {
+    auto o = handles().get(handle);
+    return o && o->type == ObjType::Key ? key_node(o.get()) : nullptr;
+}
+
+Descriptor descriptor_of(RegNode& key) {
+    RegistryLock lk;
+    return key.security.empty() ? default_descriptor(process_token()->account) : read_descriptor(reinterpret_cast<u64>(key.security.data()));
+}
+
 std::string path_of(u64 handle) {
     auto o = handles().get(handle);
     return o && o->type == ObjType::File ? static_cast<File*>(o.get())->host_path : std::string();
@@ -191,15 +218,8 @@ std::string label_of(u64 handle) {
 }  // namespace
 
 void set_file_security(const std::string& path, u64 sd, u32 what) {
-    Descriptor d = descriptor_of(path), given = read_descriptor(sd);
-    if ((what & kOwner) && !given.owner.empty()) d.owner = given.owner;
-    if ((what & kGroup) && !given.group.empty()) d.group = given.group;
-    if ((what & kDacl) && (given.control & kDaclPresent)) {
-        d.dacl = given.dacl;
-        d.control = given.control;
-        if (what & kProtectDacl) d.control |= kDaclProtected;
-        if (what & kUnprotectDacl) d.control &= ~kDaclProtected;
-    }
+    Descriptor d = descriptor_of(path);
+    change_descriptor(d, sd, what);
     std::string all = write_descriptor(d, kOwner | kGroup | kDacl);
     if (all.size() > kMax || setxattr(path.c_str(), kSecurity, all.data(), all.size(), 0) != 0)
         PN_INFO("[file] the security descriptor of %s is not kept (%zu bytes)", path.c_str(), all.size());
@@ -209,9 +229,10 @@ void set_file_security(const std::string& path, u64 sd, u32 what) {
 NTSYS(NtQuerySecurityObject) {
     if (!has_descriptor(c.arg(0))) return st::INVALID_HANDLE;
     const std::string path = path_of(c.arg(0));
+    const auto key = key_of(c.arg(0));
     // What is no file belongs to who asks: a service that makes a pipe looks whether it is its own.
-    Descriptor d = path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
-    if (c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
+    Descriptor d = key ? descriptor_of(*key) : path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
+    if (!key && c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
     std::string sd = write_descriptor(d, c.arg32(1));
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(sd.size());
     if (c.arg32(3) < sd.size()) return st::BUFFER_TOO_SMALL;
@@ -224,6 +245,12 @@ NTSYS(NtSetSecurityObject) {
     if (!has_descriptor(c.arg(0))) return st::INVALID_HANDLE;
     if (!c.arg(2)) return st::ACCESS_VIOLATION;
     if (std::string path = path_of(c.arg(0)); !path.empty()) set_file_security(path, c.arg(2), c.arg32(1));
+    if (const auto key = key_of(c.arg(0))) {
+        RegistryLock lk;
+        Descriptor d = descriptor_of(*key);
+        change_descriptor(d, c.arg(2), c.arg32(1));
+        return reg_set_security(*key, write_descriptor(d, kOwner | kGroup | kDacl | kLabel));
+    }
     return st::SUCCESS;
 }
 

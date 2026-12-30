@@ -45,6 +45,8 @@ u64 open_handle(std::shared_ptr<RegNode> n, u32 access, u32 attributes) {
 
 std::u16string key_path(Object* o) { return reg_path(*static_cast<Key*>(o)->node); }
 
+std::shared_ptr<RegNode> key_node(Object* o) { return static_cast<Key*>(o)->node; }
+
 std::shared_ptr<Object> open_key_path(const std::u16string& path) {
     RegistryLock lk;
     std::shared_ptr<RegNode> n;
