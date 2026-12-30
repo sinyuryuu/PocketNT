@@ -4,6 +4,8 @@ all of TCP: 0, listening 1, connected 2, of others 0
 connections: 0, listening 0, connected 2, of others 0
 listeners: 0, listening 1, connected 0, of others 0
 after the end: 0, listening 0, connected 0, of others 0
+closed in a wait: 0, listening 0, connected 0, of others 0
+then: connects 0, the port is free 1, still in the wait 1
 told of new addresses: 997, by now 258
 no longer: 1, 0
 adapters: 0, zones 1

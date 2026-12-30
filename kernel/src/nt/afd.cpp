@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstring>
 #include <functional>
 #include <list>
@@ -94,7 +95,7 @@ bool lives(i32 host_pid) { return kill(host_pid, 0) == 0 || errno == EPERM; }
 }  // namespace
 
 void Endpoint::list() {
-    if (fd < 0 || (family != AF_INET && family != AF_INET6)) return;
+    if (closed || fd < 0 || (family != AF_INET && family != AF_INET6)) return;
     ListedSocket r;
     r.pid = process().pid, r.tcp = stream(), r.listening = listening;
     socklen_t len = sizeof r.local;
@@ -151,6 +152,8 @@ struct Net {
     std::recursive_mutex mu;  // recursive: what is done under it may let go of a file for good, see afd_closed()
     std::list<std::shared_ptr<Request>> requests;
     std::vector<std::weak_ptr<Endpoint>> selects;
+    std::vector<pollfd> fds;             // what the thread is polling
+    std::condition_variable_any polled;  // it no longer is
     int wake = -1;
     bool started = false;
 };
@@ -341,13 +344,13 @@ void wake_net() {
 
 void* net_main(void*) {
     Net& n = net();
-    std::vector<pollfd> fds;
+    std::vector<pollfd>& fds = n.fds;
     for (;;) {
-        fds.assign(1, pollfd{n.wake, POLLIN, 0});
         bool timed = false;
         Clock::time_point next;
         {
             std::lock_guard lk(n.mu);
+            fds.assign(1, pollfd{n.wake, POLLIN, 0});
             for (auto& r : n.requests) {
                 if (r->ep && r->events && r->ep->fd >= 0) fds.push_back({r->ep->fd, r->events, 0});
                 for (auto& [ep, ev] : r->others)
@@ -374,6 +377,8 @@ void* net_main(void*) {
         std::vector<std::shared_ptr<Request>> gone;  // released outside the lock
         {
             std::lock_guard lk(n.mu);
+            fds.clear();
+            n.polled.notify_all();
             auto now = Clock::now();
             std::vector<std::pair<Endpoint*, short>> blocked;  // requests of one direction keep their order
             for (auto it = n.requests.begin(); it != n.requests.end();) {
@@ -460,7 +465,7 @@ NTSTATUS submit(const Io& io, const std::shared_ptr<Request>& r, bool may_wait) 
         });
         NTSTATUS s = st::SUCCESS;
         u64 info = 0;
-        if (!behind && r->attempt(s, info, 0)) {
+        if (!behind && r->attempt(s, info, r->ep && r->ep->closed ? S_CANCELLED : 0)) {
             lk.unlock();
             // Errors that come back at once complete nothing; the caller has the status.
             if (s >= 0xC0000000) return s;
@@ -886,7 +891,7 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
     }
     switch (code) {
         case 0x98000004: {  // SIO_KEEPALIVE_VALS {onoff, time, interval} in ms
-            if (data_len < 12) return st::INVALID_PARAMETER;
+            if (!data || data_len < 12) return st::INVALID_PARAMETER;
             int on = *gp<u32>(data) != 0;
             int idle = std::max<int>(1, *gp<u32>(data + 4) / 1000), every = std::max<int>(1, *gp<u32>(data + 8) / 1000);
             setsockopt(ep.fd, SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
@@ -897,8 +902,9 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
         case 0xC8000014: {  // SIO_ROUTING_INTERFACE_QUERY: the local address that reaches another
             sockaddr_storage a;
             socklen_t len;
-            if (data_len < 16 || !address_in(data, a, len)) return st::INVALID_PARAMETER;
+            if (!data || data_len < 16 || !address_in(data, a, len)) return st::INVALID_PARAMETER;
             int s = ::socket(a.ss_family, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+            if (s < 0) return net_status(errno);
             if (!reinterpret_cast<sockaddr_in&>(a).sin_port) reinterpret_cast<sockaddr_in&>(a).sin_port = htons(9);
             int rc = ::connect(s, reinterpret_cast<sockaddr*>(&a), len), e = errno;
             len = sizeof a;
@@ -910,10 +916,10 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
         }
         case 0xC8000019: {  // SIO_ADDRESS_LIST_SORT {int count; {sockaddr_in6*; int length}[]}: the best to connect to first
             const u32 head = g_wow ? 4 : 8, each = g_wow ? 8 : 16;
-            if (data_len < head) return st::INVALID_PARAMETER;
+            if (!data || data_len < head) return st::INVALID_PARAMETER;
             const u64 count = *gp<u32>(data);
             if (count > (data_len - head) / each) return st::INVALID_PARAMETER;
-            if (out_len < head + count * each) return st::BUFFER_TOO_SMALL;
+            if (!out || out_len < head + count * each) return st::BUFFER_TOO_SMALL;
             std::vector<std::pair<int, std::string>> all;
             for (u64 i = 0; i < count; ++i) {
                 const Fields e{data + head + i * each};
@@ -935,6 +941,7 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
         case 0x9800000C: case 0x98000010: case 0x9800000F: case 0x88000009:  // UDP reset reports, loopback fast path
         case 0x98000011: case 0x98000017:  // the first retransmission's time, how often to acknowledge: Linux decides
         case 0x98000016:                   // SIO_TCP_SET_ICW (_WSAIOW(IOC_VENDOR, 22)): initial congestion window, Linux decides
+        case 0x98000022:                   // SIO_SET_COMPATIBILITY_MODE (_WSAIOW(IOC_VENDOR, 34)): Linux decides
             return done(io, st::SUCCESS);
         default: break;
     }
@@ -1039,8 +1046,31 @@ void afd_closed(File& f) {
     if (f.sock.use_count() == 1 && f.sock->fd < 0) return;
     Net& n = net();
     std::lock_guard lk(n.mu);
+    if (f.sock->closed) return;
     f.sock->closed = true;
     if (n.started) wake_net();
+}
+
+void afd_close(const std::shared_ptr<File>& f, bool moved) {
+    Endpoint& ep = *f->sock;
+    Net& n = net();
+    if (!moved) afd_cancel(f, 0, nullptr);
+    if (f->dev != Device::Afd) return;
+    std::map<u32, int> accepted;
+    {
+        std::unique_lock lk(n.mu);
+        if (ep.closed || (moved && std::any_of(n.requests.begin(), n.requests.end(), [&](auto& r) { return r->ep == f->sock; }))) return;
+        ep.closed = true;
+        if (ep.listed >= 0) ep.unlist();
+        ep.accepted.swap(accepted);
+        if (n.started) wake_net();
+        // Linux keeps a socket open while somebody polls it.
+        n.polled.wait(lk, [&] { return std::none_of(n.fds.begin(), n.fds.end(), [&](auto& p) { return p.fd == ep.fd; }); });
+    }
+    for (auto& [seq, fd] : accepted) ::close(fd);
+    // Who still has the endpoint finds a socket that can do nothing under the same number.
+    static const int nothing = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (ep.fd >= 0 && nothing >= 0) dup3(nothing, ep.fd, O_CLOEXEC);
 }
 
 bool afd_cancel(const std::shared_ptr<File>& f, u64 iosb, Thread* thread) {

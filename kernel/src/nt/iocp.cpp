@@ -750,8 +750,10 @@ NTSYS(NtQueryInformationWorkerFactory) {
         return st::INVALID_INFO_CLASS;
     }
     constexpr u32 n = 0x78;
+    if (c.arg(4)) *gp<u32>(c.arg(4)) = n;
     if (c.arg32(3) < n) return st::INFO_LENGTH_MISMATCH;
     u64 b = c.arg(2);
+    if (!b) return st::ACCESS_VIOLATION;
     std::memset(gp<void>(b), 0, n);
     std::lock_guard lk(wait_mutex());
     *gp<u8>(b + 0x1B) = 1;  // MayCreate
@@ -767,7 +769,6 @@ NTSYS(NtQueryInformationWorkerFactory) {
     *gp<u64>(b + 0x60) = f->stack_reserve;
     *gp<u64>(b + 0x68) = f->stack_commit;
     *gp<u32>(b + 0x70) = f->last_create;
-    if (c.arg(4)) *gp<u32>(c.arg(4)) = n;
     return st::SUCCESS;
 }
 

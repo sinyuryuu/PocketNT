@@ -295,7 +295,7 @@ void stand_in_receive(AlpcMessage* m) {
         if (p->accepted <= 0) PN_INFO("[port] the session manager service refused process %llx", (unsigned long long)p->pid);
         else if (p->stand_in == Port::Csrss) stand_in_ask(p, {});
         else stand_in_bind(p);
-    } else if (m->type == LPC_PORT_CLOSED) {
+    } else if (m->type == LPC_PORT_CLOSED || m->type == LPC_CANCELED) {
     } else if (p->stand_in == Port::Csrss) {
         PN_TRACE("    session %u is told %u", p->pid == 0x28 ? 0 : 1, get32(m, pm::Size + 4));
         stand_in_ask(p, {m->data.begin(), m->data.end()});
@@ -324,6 +324,18 @@ void announce_close(Port* client, bool to_server) {
     deliver(m);
 }
 
+// Nobody will answer this message: its sender gets it back, marked so. By that rpcrt4 lets a call fail if no thread waits for the
+// answer in the system call itself. That the connection has ended tells it nothing about its calls.
+void give_back(AlpcMessage* m) {
+    if (Port* q = queue_port(m)) std::erase(q->queue, m);
+    m->to_server = !m->to_server;
+    m->type = LPC_CANCELED;
+    m->final = true;
+    m->view = 0;
+    m->attached.clear();
+    deliver(m);
+}
+
 // Ends a connection: what waits for the other side fails.
 void disconnect(Port* p) {
     if (p->kind == Port::Connection || p->disconnected) return;
@@ -337,6 +349,8 @@ void disconnect(Port* p) {
     for (AlpcMessage* m : of) {
         if (m->waited[0] || m->waited[1]) {
             if (!m->arrived) m->failed = true;
+        } else if (m->type == LPC_REQUEST && m->to_server == (p->kind == Port::Server)) {
+            give_back(m);
         } else if (Port* q = queue_port(m); !q || std::find(q->queue.begin(), q->queue.end(), m) == q->queue.end()) {
             destroy(m);  // waited for an answer that no one will give
         }
@@ -1053,6 +1067,21 @@ void alpc_task_scheduler() {
     for (int i = 0; i < 1000 && !win32k::want_scheduler(); ++i) ::usleep(15000);
 }
 
+// The User Manager knows of nobody until winlogon tells it who has logged on, and who asks it for the user hears that there is no such
+// logon session. It starts with the first program that has its client's DLL: then "pntshell.exe present" makes winlogon's call, and who
+// comes to ask waits for that.
+void alpc_user_manager(bool starts) {
+    const std::u16string who = upcase(process().image_path);
+    if (starts) {
+        if (who.ends_with(u"\\SVCHOST.EXE")) win32k::user_manager_starts();
+        return;
+    }
+    if (who.ends_with(u"\\PNTSHELL.EXE")) return;  // it may be the one that tells
+    if (win32k::want_services())  // not a service, which may be the one that is to start
+        for (int i = 0; i < 1000 && !win32k::want_user_manager(); ++i) ::usleep(15000);
+    for (int i = 0; i < 500 && !win32k::user_manager_ready(); ++i) ::usleep(10000);
+}
+
 bool PortObject::signaled(Thread*) const {
     Guard g;
     return port && (!port->queue.empty() || port->disconnected);
@@ -1070,6 +1099,8 @@ void alpc_port_gone(Port* p) {
             if (m->waited[0]) {
                 m->failed = true;
                 wake(m->client);
+            } else if (m->type == LPC_REQUEST) {
+                give_back(m);
             } else {
                 destroy(m);
             }

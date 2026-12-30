@@ -55,4 +55,17 @@ final class Help {
             return false;
         }
     }
+
+    /** Opens the page in the browser, also if another app takes the site's addresses: GitHub's has no forms once there is a title. */
+    static boolean browse(Activity a, String page) {
+        try {
+            Intent browser = new Intent(Intent.ACTION_VIEW, Uri.fromParts("https", "", null)).addCategory(Intent.CATEGORY_BROWSABLE);
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(page));
+            i.setSelector(browser);
+            a.startActivity(i);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return open(a, page);
+        }
+    }
 }

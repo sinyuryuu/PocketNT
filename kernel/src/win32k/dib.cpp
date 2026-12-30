@@ -26,6 +26,7 @@ struct Dib {
     u64 colors = 0;  // the colour table
     u32 ncolors = 0, color_size = 4;
     u32 masks[3] = {0x7C00, 0x3E0, 0x1F};
+    i32 per_meter[2] = {};
     std::vector<u32> palette;  // as pixels
 };
 
@@ -44,6 +45,7 @@ bool parse(u64 info, u32 usage, Dib& d) {
         d.height = *gp<i32>(info + 8);
         d.bpp = *gp<u16>(info + 14);
         d.compression = *gp<u32>(info + 16);
+        std::memcpy(d.per_meter, gp<void>(info + 24), sizeof d.per_meter);
         d.colors = info + size;
         if (d.compression == 3) {  // BI_BITFIELDS
             std::memcpy(d.masks, gp<void>(info + 40), 12);
@@ -277,14 +279,12 @@ std::shared_ptr<Bitmap> dib_decode(u64 info, u64 bits, u32 usage, i32 rows) {
 
 void Bitmap::load() {
     for (i32 y = 0; y < height; ++y)
-        read_row(gp<u8>(dib_bits + u64(bottom_up ? height - 1 - y : y) * dib_stride), width, bpp, colors, masks,
-                 pixels.data() + size_t(y) * width);
+        read_row(dib_row(y), width, bpp, colors, masks, pixels.data() + size_t(y) * width);
 }
 
 void Bitmap::store(i32 top, i32 bottom) {
     for (i32 y = std::max(top, 0); y < std::min(bottom, height); ++y)
-        write_row(gp<u8>(dib_bits + u64(bottom_up ? height - 1 - y : y) * dib_stride), width, bpp, colors, masks,
-                  pixels.data() + size_t(y) * width);
+        write_row(dib_row(y), width, bpp, colors, masks, pixels.data() + size_t(y) * width);
 }
 
 namespace {
@@ -311,6 +311,7 @@ std::shared_ptr<Bitmap> dib_like(const Bitmap& from, i32 width, i32 height) {
     b->bottom_up = true;
     b->colors = from.colors;
     std::memcpy(b->masks, from.masks, sizeof b->masks);
+    b->compression = from.compression;
     b->shadow = from.shadow;
     if (b->shadow) b->pixels.assign(size_t(width) * height, 0);
     return b;
@@ -332,6 +333,8 @@ NTSYS(NtGdiCreateDIBSection) {
                                                      sec->fd_base + from, true, sec)))
             return 0;
         base = b->view + (offset - from);
+        b->section = c.arg(1);
+        b->section_offset = static_cast<u32>(offset);
     } else if (!nt_success(AddressSpace::get().allocate(base, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE))) {
         return 0;
     }
@@ -343,6 +346,8 @@ NTSYS(NtGdiCreateDIBSection) {
     b->bottom_up = d.bottom_up;
     b->colors = d.palette;
     std::memcpy(b->masks, d.masks, sizeof b->masks);
+    b->compression = d.compression;
+    std::memcpy(b->per_meter, d.per_meter, sizeof b->per_meter);
     b->shadow = !(d.bpp == 32 && d.masks[0] == 0xFF0000 && d.masks[1] == 0xFF00 && d.masks[2] == 0xFF);
     if (b->shadow) b->pixels.assign(size_t(d.width) * d.height, 0);
     if (u64 out = c.arg(8)) *gp<u64>(out) = base;
@@ -355,7 +360,7 @@ namespace {
 struct SessionDib {
     u64 handle, bits;
     i32 width, height;
-    u32 bpp, stride, masks[3];
+    u32 bpp, stride, masks[3], compression;
     bool bottom_up;
     svector<u32> colors;
 };
@@ -389,6 +394,7 @@ void session_dib(u64 h) {
     b->bottom_up = d.bottom_up;
     b->colors.assign(d.colors.begin(), d.colors.end());
     std::memcpy(b->masks, d.masks, sizeof b->masks);
+    b->compression = d.compression;
     b->shadow = !(d.bpp == 32 && d.masks[0] == 0xFF0000 && d.masks[1] == 0xFF00 && d.masks[2] == 0xFF);
     if (b->shadow) b->pixels.assign(size_t(d.width) * d.height, 0);
     busy = true;
@@ -431,6 +437,7 @@ NTSYS(NtGdiCreateSessionMappedDIBSection) {
     e.stride = d.stride;
     e.bottom_up = d.bottom_up;
     std::memcpy(e.masks, d.masks, sizeof e.masks);
+    e.compression = d.compression;
     e.colors.assign(d.palette.begin(), d.palette.end());
     u64 h = e.handle;
     t.all.emplace(i, std::move(e));
@@ -547,31 +554,29 @@ NTSYS(NtGdiGetDIBitsInternal) {
     return n;
 }
 
-// NtGdiGetBitmapBits(hbm, size, buffer) and NtGdiSetBitmapBits: rows padded to 16 bits.
+// NtGdiGetBitmapBits(hbm, size, buffer) and NtGdiSetBitmapBits: rows from the top, padded to 16 bits. A size that ends within a row
+// is as good: GDI+ writes one pixel, to see from where it lands in memory which way up a DIB section is.
 static u64 raw_bits(Call& c, bool set) {
     auto b = gdi_get_as<Bitmap>(c.arg(0), GDI_BITMAP);
     if (!b) return 0;
     u32 stride = (u32(b->width) * b->bpp + 15) / 16 * 2, size = stride * u32(b->height);
     u64 p = c.arg(2);
     if (!p) return size;
-    if (b->shadow) b->load();
     static const std::vector<u32> two = {0, 0xFFFFFF};
+    static constexpr u32 k555[3] = {0x7C00, 0x3E0, 0x1F}, k888[3] = {0xFF0000, 0xFF00, 0xFF};
     std::vector<u8> line(stride);
     u32 n = std::min(size, c.arg32(1));
-    const u32 masks[3] = {b->bpp == 16 ? 0x7C00u : 0xFF0000u, b->bpp == 16 ? 0x3E0u : 0xFF00u, b->bpp == 16 ? 0x1Fu : 0xFFu};
+    const u32* masks = b->bpp == 16 ? k555 : k888;
     const auto& pal = b->bpp == 1 && b->colors.empty() ? two : b->colors;
     for (u32 at = 0; at < n; at += stride) {
-        i32 y = i32(at / stride);
-        u32 k = std::min(stride, n - at);
-        if (set) {
-            if (k < stride) break;
-            read_row(gp<u8>(p + at), b->width, b->bpp, pal, masks, b->row(y));
-        } else {
-            write_row(line.data(), b->width, b->bpp, pal, masks, b->row(y));
-            std::memcpy(gp<void>(p + at), line.data(), k);
-        }
+        const i32 y = i32(at / stride);
+        const u32 k = std::min(stride, n - at);
+        u8* raw = b->dib_bits ? b->dib_row(y) : line.data();  // a DIB section has them as they are
+        if (!b->dib_bits && (!set || k < stride)) write_row(raw, b->width, b->bpp, pal, masks, b->row(y));
+        if (set) std::memcpy(raw, gp<void>(p + at), k);
+        else std::memcpy(gp<void>(p + at), raw, k);
+        if (!b->dib_bits && set) read_row(raw, b->width, b->bpp, pal, masks, b->row(y));
     }
-    if (set && b->shadow) b->store(0, b->height);
     return n;
 }
 NTSYS(NtGdiGetBitmapBits) { return raw_bits(c, false); }

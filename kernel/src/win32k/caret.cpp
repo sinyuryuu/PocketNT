@@ -14,6 +14,17 @@ struct Caret {
     i32 x = 0, y = 0, width = 1, height = 16;
     i32 hidden = 1;  // a new caret starts hidden
     svector<u32> bits;  // a caret made from a bitmap: what is XORed in; otherwise all ones
+    // A console draws its caret itself, but tells where it is.
+    u64 console = 0;
+    Rect console_at;  // in its client area
+
+    void reset() {
+        const u64 w = console;
+        const Rect at = console_at;
+        *this = Caret{};
+        console = w;
+        console_at = at;
+    }
 };
 Caret& caret() { return shared_state<Caret>(SLOT_CARET); }
 
@@ -33,9 +44,34 @@ void changed(const Rect& before) {
 }  // namespace
 
 bool caret_position(Rect& r, Rect* in) {
-    r = place(caret());
-    if (Window* w = window(caret().hwnd); w && in) *in = w->client();
+    Caret& k = caret();
+    r = place(k);
+    if (Window* w = window(k.hwnd); w && in) *in = w->client();
+    if (!r.empty() || !k.console) return !r.empty();
+    Window* w = window(k.console);
+    if (!w) {
+        k.console = 0;
+        return false;
+    }
+    Queue* q = find_queue(foreground_thread());
+    Window* active = q ? window(q->active) : nullptr;
+    if (!active || active->top() != w->top() || !really_visible(w) || (w->top()->style() & WS_MINIMIZE)) return false;
+    r = intersect(w->client(), from_client(w, k.console_at));
+    if (in) *in = w->client();
     return !r.empty();
+}
+
+// NtUserConsoleControl(what, info, size): what a console host tells of its window: the caret, the foreground, which
+// program the window belongs to. Only the caret matters here: a phone's keyboard is to come when the console is touched.
+NTSYS(NtUserConsoleControl) {
+    constexpr u32 SET_CARET_INFO = 3;
+    struct Info { u64 hwnd; Rect at; };
+    if (c.arg32(0) != SET_CARET_INFO || !c.arg(1) || c.arg32(2) < sizeof(Info)) return st::SUCCESS;
+    const Info info = *gp<Info>(c.arg(1));
+    if (!window(info.hwnd)) return st::SUCCESS;
+    caret().console = info.hwnd;
+    caret().console_at = info.at;
+    return st::SUCCESS;
 }
 
 void draw_caret(u32* pixels, i32 width, i32 height, const Rect& part) {
@@ -62,7 +98,7 @@ NTSYS(NtUserCreateCaret) {
     if (!w) return 0;
     Caret& k = caret();
     Rect before = place(k);
-    k = Caret{};
+    k.reset();
     k.hwnd = w->hwnd;
     i32 cw = static_cast<i32>(c.arg32(2)), ch = static_cast<i32>(c.arg32(3));
     k.width = cw > 0 ? cw : 1;
@@ -85,7 +121,7 @@ NTSYS(NtUserDestroyCaret) {
     Window* w = window(k.hwnd);
     if (w && w->tid != w32(c).tid) return 0;  // another program's
     Rect before = place(k);
-    k = Caret{};
+    k.reset();
     changed(before);
     return 1;
 }

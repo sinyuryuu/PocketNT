@@ -49,6 +49,15 @@ u32 pen_pixel(Dc& d, bool& null) {
     return to_pixel(p->color);
 }
 
+// A DC's background or text colour as 0x00BBGGRR: PALETTEINDEX(i) is one of the palette's, and past its end the first, which is black.
+// The common controls fill the ground for an icon with CLR_NONE and count on that: no light and no alpha.
+u32 plain_color(u32 color) {
+    if (!(color & 0x1000000)) return color & 0xFFFFFF;
+    auto pal = gdi_get_as<Palette>(stock_object(15), GDI_PALETTE);
+    const u32 i = color & 0xFFFF;
+    return pal && i < pal->entries.size() ? pal->entries[i] & 0xFFFFFF : 0;
+}
+
 }  // namespace
 
 Rect dc_bounds(Dc& d) {
@@ -60,8 +69,12 @@ Rect dc_bounds(Dc& d) {
 void touched(Dc& d, const Rect& r) {
     if (r.empty()) return;
     if (d.bounds_on) d.bounds = unite(d.bounds, r);
-    if (d.hwnd) damage(offset(r, d.top_x, d.top_y));
-    else if (d.surface && d.surface->shadow) d.surface->store(r.top, r.bottom);
+    if (d.hwnd) {
+        d.drew = true;
+        damage(offset(r, d.top_x, d.top_y));
+    } else if (d.surface && d.surface->shadow) {
+        d.surface->store(r.top, r.bottom);
+    }
 }
 
 void fill(Dc& d, const Rect& r0, u32 pixel, u32 rop) {
@@ -93,8 +106,8 @@ void fill_brush(Dc& d, const Rect& r0, u64 hbrush, u32 rop) {
         i32 pw = p ? p->width : 8, ph = p ? p->height : 8;
         i32 bx = d.base_x + (d.user ? gp<i32>(d.user + dca::ptlBrushOrg)[0] : 0);
         i32 by = d.base_y + (d.user ? gp<i32>(d.user + dca::ptlBrushOrg)[1] : 0);
-        u32 fg = d.user ? to_pixel(*gp<u32>(d.user + dca::crForeground) & 0xFFFFFF) : 0;
-        u32 bg = d.user ? to_pixel(*gp<u32>(d.user + dca::crBackground) & 0xFFFFFF) : 0xFFFFFF;
+        u32 fg = d.user ? to_pixel(plain_color(*gp<u32>(d.user + dca::crForeground))) : 0;
+        u32 bg = d.user ? to_pixel(plain_color(*gp<u32>(d.user + dca::crBackground))) : 0xFFFFFF;
         bool opaque = !d.user || *gp<u32>(d.user + dca::lBkMode) == 2;
         u32 code = rop >> 16 & 0xFF;
         Rect done;
@@ -403,13 +416,13 @@ void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cx
     if (src && dst.mirrored() != src->mirrored() && !(dst.dir & 8 /*LAYOUT_BITMAPORIENTATIONPRESERVED*/)) mx = !mx;
     Bitmap* sb = src ? src->surface.get() : nullptr;
     // Monochrome sources map 0 to the destination's text colour and 1 to its background.
-    u32 fg = to_pixel(*gp<u32>(dst.user + dca::crForeground) & 0xFFFFFF);
-    u32 bg = to_pixel(*gp<u32>(dst.user + dca::crBackground) & 0xFFFFFF);
+    u32 fg = to_pixel(plain_color(*gp<u32>(dst.user + dca::crForeground)));
+    u32 bg = to_pixel(plain_color(*gp<u32>(dst.user + dca::crBackground)));
     Bitmap& db = *dst.surface;
     if (sb && sb == screen().get() && &db != sb) sb = shown_screen();
     bool mono = sb && sb->bpp == 1 && db.bpp != 1;
     bool to_mono = sb && sb->bpp != 1 && db.bpp == 1;  // the source's background becomes 1, the rest 0
-    u32 src_bg = to_mono && src->user ? to_pixel(*gp<u32>(src->user + dca::crBackground) & 0xFFFFFF) : 0;
+    u32 src_bg = to_mono && src->user ? to_pixel(plain_color(*gp<u32>(src->user + dca::crBackground))) : 0;
     if (sb && code == 0xCC && !mono && !to_mono && !op && !mx && !my && *gp<u8>(dst.user + dca::jStretchBltMode) == 4 &&
         cxs >= cx && cys >= cy && (cxs > cx || cys > cy)) {
         if (part.left >= 0 && part.top >= 0 && part.right <= sb->width && part.bottom <= sb->height) {
@@ -622,8 +635,8 @@ NTSYS(NtGdiExtTextOutW) {
     if ((align & 24) == 24) { baseline = y; top = y - f->ascent; }  // TA_BASELINE
     else if (align & 8) { baseline = y - f->descent; top = y - h; }  // TA_BOTTOM
     else baseline = y + f->ascent;
-    u32 fg = to_pixel(*gp<u32>(d->user + dca::crForeground) & 0xFFFFFF);
-    u32 bg = to_pixel(*gp<u32>(d->user + dca::crBackground) & 0xFFFFFF);
+    u32 fg = to_pixel(plain_color(*gp<u32>(d->user + dca::crForeground)));
+    u32 bg = to_pixel(plain_color(*gp<u32>(d->user + dca::crBackground)));
     Rects saved = d->clips;
     if (prc) {
         Rect r = *gp<Rect>(prc);
@@ -1039,16 +1052,22 @@ NTSYS(NtGdiExtGetObjectW) {
             auto put = [&](int at, u32 v) { std::memcpy(dib + at, &v, 4); };
             put(0x20, 40);
             put(0x24, static_cast<u32>(b->width));
-            put(0x28, static_cast<u32>(b->bottom_up ? b->height : -b->height));
+            put(0x28, static_cast<u32>(b->height));  // positive from the top down, too
             put(0x2c, 1 | (u32(b->bpp) << 16));
+            put(0x30, b->compression);
             put(0x34, b->dib_stride * static_cast<u32>(b->height));
+            std::memcpy(dib + 0x38, b->per_meter, sizeof b->per_meter);
+            if (b->bpp <= 8) put(0x40, 1u << b->bpp);  // all of them, however many the program gave
+            if (b->compression) std::memcpy(dib + 0x48, b->masks, sizeof b->masks);  // without: zeros
+            std::memcpy(dib + 0x58, &b->section, 8);
+            put(0x60, b->section_offset);
             std::memcpy(gp<void>(buf), dib, 0x68);
             return 0x68;
         }
         if (b->dib_stride) *reinterpret_cast<i32*>(tmp + 12) = static_cast<i32>(b->dib_stride);
-        i32 n = std::min(size, 0x20);
-        std::memcpy(gp<void>(buf), tmp, n);
-        return n;
+        if (size < 0x20) return 0;
+        std::memcpy(gp<void>(buf), tmp, 0x20);
+        return 0x20;
     }
     case GDI_FONT: {
         auto f = std::static_pointer_cast<Font>(o);

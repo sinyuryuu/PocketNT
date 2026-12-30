@@ -50,13 +50,17 @@ void display_init(int w, int h) {
     display().dirty = Rect{0, 0, w, h};
 }
 
-void resize_screen(i32 w, i32 h) {
+void resize_screen(i32 w, i32 h, u32 dpi) {
     Display& d = display();
-    if (w == d.w && h == d.h) return;
+    const bool resized = w != d.w || h != d.h;
+    const u32 before = system_dpi();
+    const bool scaled = dpi && dpi != before;
+    if (!resized && !scaled) return;
+    if (scaled) d.dpi = dpi;
     const Rect old{0, 0, d.w, d.h};
     d.w = w;
     d.h = h;
-    paint_background(w, h);
+    if (resized) paint_background(w, h);
     d.dirty = Rect{0, 0, w, h};
     if (!session_has(SLOT_SHARED) || !session_has(SLOT_WINDOWS) || !session_has(SLOT_QUEUES)) return;
     // What the taskbar takes stays as wide.
@@ -64,13 +68,20 @@ void resize_screen(i32 w, i32 h) {
     const Rect took{work.left, work.top, old.right - work.right, old.bottom - work.bottom};
     screen_in_monitor();
     work_area() = Rect{took.left, took.top, w - took.right, h - took.bottom};
-    fill_screen_metrics(server_info());
+    if (scaled) {
+        fill_server_metrics(server_info());
+        update_window_dpi();
+    } else {
+        fill_screen_metrics(server_info());
+    }
     desktop()->rect() = desktop()->client() = Rect{0, 0, w, h};
     set_cursor_pos(input_state().x, input_state().y);
     ++layout_generation();
     for (Window* k = desktop()->first_child(); k; k = k->next()) {
         if (k->server_proc) continue;
+        if (scaled && !k->previous_dpi) k->previous_dpi = before;
         fit_later(k);
+        if (scaled) post_message(k, 0x1A /*WM_SETTINGCHANGE*/, 0, 0);
         post_message(k, 0x7E /*WM_DISPLAYCHANGE*/, d.mode_bits, u64(u32(w & 0xFFFF) | u32(h) << 16));
     }
 }
@@ -111,9 +122,10 @@ bool set_screen_mode(const ScreenMode* mode) {
     return true;
 }
 
-void own_screen(i32 w, i32 h) {
+void own_screen(i32 w, i32 h, u32 dpi) {
     Display& d = display();
-    if (!d.mode_pid) return resize_screen(w, h);
+    if (!d.mode_pid) return resize_screen(w, h, dpi);
+    if (dpi) resize_screen(d.w, d.h, dpi);
     d.own_w = w;
     d.own_h = h;
 }
@@ -173,6 +185,11 @@ Rect screen_for(Window* w) {
 
 // Puts a window where it belongs after its view or the screen has another size. On its own thread.
 void fit_window(Call& c, Window* w) {
+    if (u32 before = w->previous_dpi) {
+        w->previous_dpi = 0;
+        notify_window_dpi(c, w, before);
+        if (w->dead) return;
+    }
     const bool sizes = (w->style() & WS_THICKFRAME) != 0;
     if (w->view_w) {
         if (w->style() & WS_MINIMIZE) show_window(c, w, 9);

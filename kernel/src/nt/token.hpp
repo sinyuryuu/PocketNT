@@ -43,7 +43,7 @@ u32 generic_rights(u32 mask, const u32* generic);
 // The rights that opening a file or pipe, or a registry key, with this mask gives.
 u32 file_rights(u32 mask);
 u32 key_rights(u32 mask);
-u32 allowed_access(u64 sd, const Token& who, const u32* generic);
+u32 allowed_access(u64 sd, const Token& who, const u32* generic, u64 self = 0);
 
 u32 write_sid(u64 at, u8 authority, std::initializer_list<u32> subs);
 u32 write_account_sid(u64 at, Account a);

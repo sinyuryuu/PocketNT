@@ -812,29 +812,50 @@ SectionImageInformation image_information(const ImageInfo& img) {
     return i;
 }
 
-void pe_exports(u64 base, const std::function<void(const char*, u64)>& fn) {
-    u32 lfanew = *gp<u32>(base + 0x3C);
-    u64 oh = base + lfanew + 24;
-    const u32 dirs = *gp<u16>(oh) == 0x20B ? 0x70 : 0x60;
-    u32 rva = *gp<u32>(oh + dirs), size = *gp<u32>(oh + dirs + 4);
-    if (!rva || !size) return;
-    u64 ed = base + rva;
-    u32 nnames = *gp<u32>(ed + 0x18);
-    u64 funcs = base + *gp<u32>(ed + 0x1C);
-    u64 names = base + *gp<u32>(ed + 0x20);
-    u64 ords = base + *gp<u32>(ed + 0x24);
-    for (u32 i = 0; i < nnames; ++i) {
-        const char* name = gp<const char>(base + *gp<u32>(names + 4 * i));
-        u16 ord = *gp<u16>(ords + 2 * i);
-        u32 frva = *gp<u32>(funcs + 4 * ord);
-        if (frva >= rva && frva < rva + size) continue;  // forwarder
+namespace {
+struct Exports {
+    u64 base, dir = 0;  // the export directory, 0: none
+    u32 rva, size;
+
+    explicit Exports(u64 b) : base(b) {
+        const u64 oh = base + *gp<u32>(base + 0x3C) + 24;
+        const u32 dirs = *gp<u16>(oh) == 0x20B ? 0x70 : 0x60;
+        rva = *gp<u32>(oh + dirs), size = *gp<u32>(oh + dirs + 4);
+        if (rva && size) dir = base + rva;
+    }
+    // Where one is, by its place in the table; 0 for one of another DLL (a forwarder).
+    u64 at(u32 index) const {
+        u32 frva = *gp<u32>(base + *gp<u32>(dir + 0x1C) + 4 * index);
+        if (!frva || (frva >= rva && frva < rva + size)) return 0;
         if (const u64 m = g_ec ? chpe_of(base) : 0) {
             const u32 r = *gp<u32>(m + 0x10), rn = *gp<u32>(m + 0x34);
             for (u32 k = 0; k < rn; ++k)
                 if (*gp<u32>(base + r + 8 * k) == frva) { frva = *gp<u32>(base + r + 8 * k + 4); break; }
         }
-        fn(name, base + frva);
+        return base + frva;
     }
+};
+}  // namespace
+
+void pe_exports(u64 base, const std::function<void(const char*, u64)>& fn) {
+    const Exports all(base);
+    const u64 ed = all.dir;
+    if (!ed) return;
+    u32 nnames = *gp<u32>(ed + 0x18);
+    u64 names = base + *gp<u32>(ed + 0x20);
+    u64 ords = base + *gp<u32>(ed + 0x24);
+    for (u32 i = 0; i < nnames; ++i) {
+        const char* name = gp<const char>(base + *gp<u32>(names + 4 * i));
+        u16 ord = *gp<u16>(ords + 2 * i);
+        if (const u64 va = all.at(ord)) fn(name, va);
+    }
+}
+
+u64 pe_export(u64 base, u32 ordinal) {
+    const Exports all(base);
+    if (!all.dir) return 0;
+    const u32 index = ordinal - *gp<u32>(all.dir + 0x10);
+    return index < *gp<u32>(all.dir + 0x14) ? all.at(index) : 0;
 }
 
 u64 pe_export(u64 base, const char* want) {
@@ -843,6 +864,24 @@ u64 pe_export(u64 base, const char* want) {
         if (!found && std::strcmp(name, want) == 0) found = va;
     });
     return found;
+}
+
+u64 loaded_dll(const char16_t* want) {
+    // PEB.Ldr, its InLoadOrderModuleList, and DllBase and BaseDllName of the LDR_DATA_TABLE_ENTRYs there
+    const u32 ldr = g_wow ? 0xC : 0x18, list = g_wow ? 0xC : 0x10, dll = g_wow ? 0x18 : 0x30, name = g_wow ? 0x2C : 0x58, ptr = g_wow ? 4 : 8;
+    auto at = [](u64 p) { return g_wow ? *gp<u32>(p) : *gp<u64>(p); };
+    auto& as = AddressSpace::get();
+    const u64 data = at(process().peb + (g_wow ? kWowPeb : 0) + ldr), head = data + list;
+    if (!data) return 0;
+    int left = 1024;  // other threads may load something meanwhile
+    for (u64 e = at(head); e != head && left-- && as.readable(e, name + 2 * ptr); e = at(e)) {
+        const u64 text = at(e + name + ptr);
+        const u32 size = *gp<u16>(e + name);
+        if (size == 2 * std::char_traits<char16_t>::length(want) && as.readable(text, size) &&
+            upcase(std::u16string(gp<char16_t>(text), size / 2)) == want)
+            return at(e + dll);
+    }
+    return 0;
 }
 
 std::vector<u8> pe_section_bytes(const std::string& host_path, const char* name) {

@@ -217,7 +217,7 @@ static void to_emulator(ucontext_t* uc) {
     uc->uc_mcontext.pc = g_ntdll.KiUserEmulationDispatcher;
 }
 
-bool deliver_apc(ucontext_t* uc, u32 status_for_x0) {
+bool deliver_apc(ucontext_t* uc, u64 x0) {
     Thread* th = t_self;
     if (!th) return false;
     Apc apc;
@@ -229,7 +229,7 @@ bool deliver_apc(ucontext_t* uc, u32 status_for_x0) {
     }
     Context ctx;
     context_from_uc(uc, ctx);
-    ctx.X[0] = status_for_x0;
+    ctx.X[0] = x0;
     u64 sp = align_down(ctx.Sp - (0x30 + sizeof(Context)), 16);
     std::memset(gp<void>(sp), 0, 0x30);
     *gp<u64>(sp + 0x00) = apc.routine;
@@ -1214,7 +1214,7 @@ u64 next_client_id() {
     return next.fetch_add(4);
 }
 
-[[noreturn]] void run_initial_thread(Thread* th, const Context& ctx) {
+void run_initial_thread(Thread* th, const Context& ctx) {
     t_self = th;
     trap_thread_init(th);
     // The thread starts in LdrInitializeThunk with a CONTEXT on its stack that NtContinue
@@ -1222,6 +1222,7 @@ u64 next_client_id() {
     u64 sp = align_down(ctx.Sp - sizeof(Context), 16);
     std::memcpy(gp<void>(sp), &ctx, sizeof(Context));
     if (sigsetjmp(th->exit_jmp, 1) == 0) {
+        if (th->ending) exit_current_thread(th->ending_status);  // it never began: none of its code runs, which could take locks
         u64 regs[33] = {};
         regs[0] = sp;
         regs[1] = g_ntdll.base;  // LdrInitializeThunk(Context, NtdllBase)
@@ -1231,12 +1232,22 @@ u64 next_client_id() {
         pn_enter(regs);
     }
     // NtTerminateThread jumped back here.
+    {
+        std::unique_lock lk(wait_mutex());
+        wait_cv().wait(lk, [&] { return th->suspend_count == 0 || th->ending; });  // who suspended it may be looking at its stack
+        th->ending = true;
+    }
     if (th->win32) win32k::thread_gone(static_cast<u32>(th->tid));
     power_thread_gone(*th);
     unregister_thread(th);
     ke::thread_ended(th->tid);
+    HostThread used;
+    host_thread(getpid(), th->tid, used);
+    free_thread_memory(th);  // before anybody hears of the end: who waited for it may need the room for the next one
     {
         std::lock_guard lk(wait_mutex());
+        th->used = used;
+        th->ended = std::max(shown_time_100ns(), used.created);  // a short one may begin after the time that is shown
         th->exited = true;
         wake_waiters();
     }
@@ -1253,18 +1264,9 @@ u64 next_client_id() {
     sigaltstack(&ss, nullptr);
     munmap(th->altstack, kAltStack);
     for (void* s : th->callout_stacks) munmap(s, kAltStack);
-    u64 b = th->stack_alloc, z = 0;
-    if (b) AddressSpace::get().free(b, z, MEM_RELEASE);
-    if (g_ec) {  // what the translator had for it, its stack too
-        u64 area;
-        {
-            std::lock_guard lk(wait_mutex());  // for who looks for the doorbell
-            area = std::exchange(*gp<u64>(th->teb + kTebChpeV2CpuAreaInfo), 0);
-        }
-        if (area) AddressSpace::get().free(area, z = 0, MEM_RELEASE);
-    }
     while (main_thread) pause();
-    pthread_exit(nullptr);
+    t_self = nullptr;  // the object may go now, and with it what x18 points to
+    ENTER_HOST();
 }
 
 void exit_current_thread(u32 status) {
@@ -1324,6 +1326,7 @@ static void* host_thread_main(void* p) {
         update_control(*th);
     }
     run_initial_thread(th.get(), ctx);
+    return nullptr;
 }
 
 NTSTATUS create_thread(u64 start, u64 param, bool suspended, u64 reserve, u64 commit, std::shared_ptr<Thread>& out) {
@@ -1331,8 +1334,10 @@ NTSTATUS create_thread(u64 start, u64 param, bool suspended, u64 reserve, u64 co
     th->start = start;
     th->param = param;
     th->suspend_count = suspended ? 1 : 0;
-    NTSTATUS s = setup_thread_memory(th.get(), reserve, commit);
-    if (!nt_success(s)) return s;
+    if (NTSTATUS s = setup_thread_memory(th.get(), reserve, commit); !nt_success(s)) {
+        free_thread_memory(th.get());
+        return s;
+    }
     StartInfo si;
     si.th = th;
     update_control(*th);
@@ -1355,7 +1360,10 @@ NTSTATUS create_thread(u64 start, u64 param, bool suspended, u64 reserve, u64 co
     pthread_t t;
     int rc = pthread_create(&t, &attr, host_thread_main, &si);
     pthread_attr_destroy(&attr);
-    if (rc != 0) return st::INSUFFICIENT_RESOURCES;
+    if (rc != 0) {
+        free_thread_memory(th.get());
+        return st::INSUFFICIENT_RESOURCES;
+    }
     sem_wait(&si.started);
     sem_destroy(&si.started);
     out = th;

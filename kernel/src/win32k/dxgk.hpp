@@ -57,6 +57,9 @@ bool shared_known(u32 h);  // an allocation of a shared resource, by the handle 
 // What a handle that NtGdiDdDDIShareObjects made stands for.
 std::vector<std::shared_ptr<Object>> shared_objects(u64 handle, NTSTATUS& s);
 
+// The adapter that the display is on: its name, and what it is called below ROOT.
+std::pair<std::u16string, std::u16string> shown_adapter();
+
 // The program has done the commands that a context started last.
 void commands_done(const std::shared_ptr<Object>& context);
 void signal(const std::shared_ptr<Object>& fence, u64 value);

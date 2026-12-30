@@ -881,7 +881,7 @@ NTSYS(NtUserChangeWindowMessageFilterEx) { return 1; }  // every process has the
 NTSYS(NtUserTraceLoggingSendMixedModeTelemetry) { return 0; }
 
 
-// Every window is at the DPI of the session and nothing changes that.
+// Every window is at the current DPI of the session.
 NTSYS(NtUserIsWindowBroadcastingDpiToChildren) { return 0; }
 NTSYS(NtUserIsChildWindowDpiMessageEnabled) { return 0; }
 // What the process says about DPI: 0 unaware, 1 of the system, 2 per monitor, 3 the same, version 2; 0x10; and from
@@ -908,8 +908,10 @@ u32 thread_dpi_context() {
 static void tell_threads(u32 before) {
     const u32 now = thread_dpi_context();
     if (now == before) return;
-    for (auto& t : live_threads())
+    for (auto& t : live_threads()) {
+        std::lock_guard lk(wait_mutex());  // for the TEB
         if (u32* at = gp<u32>(t->teb + ci::Teb + ci::dpiContext); t->teb && *at == before) *at = now;
+    }
 }
 // A program may free user32 and load it again, as Steam's web helper does. What it said before still holds and it cannot say it
 // again, but the new user32 has it for unaware.
@@ -943,6 +945,8 @@ NTSYS(NtUserGetActiveProcessesDpis) {  // (count of what follows, *u32): one
 NTSYS(NtUserThreadMessageQueueAttached) { return 0; }
 
 NTSYS(NtUserRegisterTouchHitTestingWindow) { return 1; }
+NTSYS(NtUserModifyWindowTouchCapability) { return 1; }        // RegisterTouchWindow: a finger is a mouse here
+NTSYS(NtUserSetProcessLaunchForegroundPolicy) { return 1; }  // any program may bring its window to the front
 // Direct Manipulation asks for a window's touches before the program sees them. It gets none: a finger that scrolls comes as the
 // mouse's wheel here, which programs understand anyway. But those that use it (Zed) want it to start.
 NTSYS(NtUserDelegateInput) { return window(c.arg(3)) != nullptr; }
@@ -1014,9 +1018,5 @@ NTSYS(NtUserGetCurrentInputMessageSource) {
     gp<u32>(c.arg(0))[1] = key || mouse || touch ? 1 : 0;        // IMO_HARDWARE, IMO_UNAVAILABLE
     return 1;
 }
-
-// NtUserConsoleControl(what, info, size): what a console host tells of its window: the caret, the foreground,
-// which program the window belongs to. Nothing here depends on it.
-NTSYS(NtUserConsoleControl) { return st::SUCCESS; }
 
 }  // namespace pn::win32k

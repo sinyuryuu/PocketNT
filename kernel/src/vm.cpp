@@ -28,8 +28,8 @@ bool valid_protection(u32 prot) {
 }
 
 // PAGE_TARGETS_INVALID and PAGE_TARGETS_NO_UPDATE, one bit: which addresses of code indirect calls may go to. Programs
-// that write code pass it (V8 does); no process here has that guard.
-static u32 without_targets(u32 prot) { return prot & 0xF0 ? prot & ~0x40000000u : prot; }
+// that write code pass it (V8 does); no process here has that guard. 0x20000000 comes with it in 32-bit programs (#610).
+static u32 without_targets(u32 prot) { return prot & 0xF0 ? prot & ~0x60000000u : prot; }
 
 int host_prot(u32 p) {
     if (p & PAGE_GUARD) return PROT_NONE;

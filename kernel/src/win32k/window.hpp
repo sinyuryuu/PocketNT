@@ -59,7 +59,10 @@ constexpr u32 WS_POPUP = 0x80000000, WS_CHILD = 0x40000000, WS_MINIMIZE = 0x2000
               WS_MINIMIZEBOX = 0x00020000, WS_MAXIMIZEBOX = 0x00010000;
 constexpr u32 WS_EX_DLGMODALFRAME = 0x1, WS_EX_TRANSPARENT = 0x20, WS_EX_TOPMOST = 0x8, WS_EX_TOOLWINDOW = 0x80,
               WS_EX_WINDOWEDGE = 0x100, WS_EX_CLIENTEDGE = 0x200, WS_EX_STATICEDGE = 0x20000,
-              WS_EX_NOPARENTNOTIFY = 0x4;
+              WS_EX_NOPARENTNOTIFY = 0x4, WS_EX_COMPOSITED = 0x02000000;
+
+struct Window;
+void painted(Window* w);  // it or a part of it may be whole again after it has scrolled (paint.cpp)
 
 // All rectangles are in screen coordinates. A top-level window has a surface of its size
 // that it and its children draw on; the session host puts the surfaces on the screen.
@@ -74,11 +77,13 @@ struct Window {
     u64 text_buf = 0;  // the window text in the desktop heap, for user32
     Rect update;               // what is to be painted (screen coordinates); see set_update
     bool erase = false, ncpaint = false;
+    bool cleared = false;  // its ground was cleared ahead of its WM_PAINT; see erase_now
     bool internal_paint = false;  // a program wants WM_PAINT though nothing is to be painted (RDW_INTERNALPAINT)
     bool destroying = false, dead = false;
     bool telling = false;  // WM_DESTROY is with its procedure, which may destroy the window itself
     bool tell_size = false;  // WM_SIZE and WM_MOVE are due when it is first shown
     bool thin = false;         // of a program older than Windows Vista: fixed frames have no padding
+    u32 previous_dpi = 0;  // before the first scale change still waiting for this thread
     bool server_proc = false;  // messages are handled by the kernel (menus)
     bool frame_ours = true;    // WM_NCPAINT came to us; otherwise uxtheme draws the frame, but for the scroll bars
     bool nc_active = false;    // the caption shows the window as active
@@ -117,6 +122,10 @@ struct Window {
     u8 alpha = 255;
     u32 colorkey = 0;
     bool own_picture = false;  // UpdateLayeredWindow gave all of it: what is painted into the window is not shown
+    // Scrolling (paint.cpp): until when, in now_ms(), it is to have painted what came free; 0: it has.
+    u64 paint_by = 0;
+    bool paints_late = false;  // it had not, the last time
+    bool painting = false;     // between BeginPaint and EndPaint
 
     template <typename T>
     T& f(u64 off) const { return *gp<T>(pwnd + off); }
@@ -129,7 +138,9 @@ struct Window {
     // user32 answers GetUpdateRect itself when the window has no update region.
     void set_update(const Rect& r) {
         update = r;
+        cleared = cleared && !r.empty();
         f<u64>(wnd::hrgnUpdate) = r.empty() ? 0 : 1 /*HRGN_FULL*/;
+        if (paint_by && r.empty()) painted(this);
     }
     Window* parent() const;
     Window* owner() const;
@@ -325,6 +336,7 @@ void find_narrow_procedures();  // those of a 32-bit program, once
 // ---- painting (paint.cpp) -----------------------------------------------------------------
 
 void repaint_children(Window* w, const Rect& area);  // before w is drawn
+void erase_siblings(Window* w, const Rect& area);
 void invalidate(Window* w, const Rect* r, bool erase, bool children);
 // A window of the thread that needs painting, or null.
 Window* window_to_paint(Call& c, u32 tid);
@@ -539,12 +551,13 @@ struct DisplayRequest {
 
 struct Display {
     i32 w = 0, h = 0;  // the screen
-    u32 dpi = 96;      // of the whole session: every program is told that it draws at it
+    std::atomic<u32> dpi{96};  // shared by the desktop and all its views
     u32 mode_pid = 0;  // the program that wanted a screen of another size, which w and h are then
     u32 mode_bits = 32;         // what it hears of the colors: they stay as they are
     i32 own_w = 0, own_h = 0;   // the size without it
     Rect dirty;
-    u64 not_before = 0;  // in now_ms(): a window has a new size, and is about to paint itself for it
+    u64 not_before = 0;  // in now_ms(): a window has a new size or has scrolled, and is about to paint itself for it
+    u64 scroll_by = 0;   // the same for all that scrolled since the last picture: that comes then at the latest
     ShmEvent ev;
     u64 background = 0, background_size = 0;  // the desktop's own pixels
     u32 views = 0;   // how many windows are in views of their own
@@ -553,6 +566,8 @@ struct Display {
     std::atomic<u32> event_log{0};  // the event log service: 1 when a program wants it, 2 when it was started
     std::atomic<u32> workstation{0};  // the same for the one that knows the names of the computer and its workgroup
     std::atomic<u32> scheduler{0};    // the same for the Task Scheduler; 3 when that is done
+    std::atomic<u32> sign_in{0};      // the same for the User Manager
+    std::atomic<u32> user_manager{0};  // 1 when that service starts, 2 while it is told who is logged on, then 0
     std::atomic<u32> services{0};  // Windows' services: 1 when a program wants them, 2 lsass runs, 3 all started
     std::atomic<u32> accounts{0};  // nt/accounts.cpp: kAccounts...
     std::atomic<u32> theme{0};     // the visual style: 1 wanted, 2 being loaded, 3 done
@@ -596,7 +611,9 @@ i32 screen_w();
 i32 screen_h();
 u32 system_dpi();
 i32 dp(i32 v);  // a length at 96 DPI, at the DPI of the session
-void resize_screen(i32 w, i32 h);
+void resize_screen(i32 w, i32 h, u32 dpi = 0);
+void update_window_dpi();
+void notify_window_dpi(Call& c, Window* w, u32 before);
 struct ScreenMode {
     i32 w, h;
     u32 bits;
@@ -604,7 +621,7 @@ struct ScreenMode {
 std::vector<ScreenMode> screen_modes();       // those a program can choose from, the screen's own last
 bool set_screen_mode(const ScreenMode* mode);  // for this process, until it ends; null: the screen's own
 void mode_gone(u32 pid);
-void own_screen(i32 w, i32 h);  // the screen's own size is this now
+void own_screen(i32 w, i32 h, u32 dpi = 0);  // the screen's own size is this now
 void fill_screen_metrics(u64 psi);  // sysparams.cpp
 void screen_in_monitor();           // shared.cpp
 bool main_window(Window* w);        // one a taskbar would list

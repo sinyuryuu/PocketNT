@@ -4,6 +4,7 @@
 #include "power.hpp"
 
 #include <cstring>
+#include <iterator>
 #include <mutex>
 
 #include "../hostinfo.hpp"
@@ -11,6 +12,7 @@
 #include "../syscall.hpp"
 #include "../win32k/session.hpp"
 #include "../win32k/window.hpp"
+#include "wnf.hpp"
 
 namespace pn {
 namespace {
@@ -134,10 +136,44 @@ NTSYS(NtSetThreadExecutionState) {
     return st::SUCCESS;
 }
 
+// The power settings of which we know the value; Microsoft's "Power Setting GUIDs" says what the numbers mean.
+struct PowerSetting {
+    u32 guid[4];
+    u32 (*now)(u32 battery);
+};
+constexpr PowerSetting kSettings[] = {
+    {{0x5D3E9A59, 0x4B00E9D5, 0x34FFBDA6, 0x486551FF}, [](u32 b) { return u32((b & 0x300) == 0x100); }},  // the source: 0 the mains, 1 the battery
+    {{0xA7AD8041, 0x4CAEB45A, 0xCBEEA387, 0xE1A968B4}, [](u32 b) { return b & 0x100 ? b & 255 : 100; }},  // what is left in the battery
+    {{0xE00958C0, 0x4ACEC213, 0xCCFE77AC, 0xA5EE2EED}, [](u32) { return 0u; }},  // battery saver
+    {{0x6FE69556, 0x47A0704A, 0x8DC2248F, 0x47DA6F93}, [](u32) { return 1u; }},  // the display
+    {{0x02731015, 0x45264510, 0xA1E5E699, 0xEA1ABD7E}, [](u32) { return 1u; }},  // the monitor
+    {{0x2B84C20E, 0x4DDFAD23, 0xFF05DB93, 0xA5FC7EBD}, [](u32) { return 1u; }},  // the session's display
+    // Standby; it has no public name. On the battery BITS says BG_E_STANDBY_MODE while this is 1 or not known.
+    {{0xE1233993, 0x470FEAA4, 0x51A3E79D, 0x71FBB6C1}, [](u32) { return 0u; }},
+};
+
+// Who watches a setting (PowerSettingRegisterNotification) asks for the name of a WNF state, and waits for its first value.
+// Seen from the outside: the state holds a number, the value's length and the value, once for a computer on the mains and once for
+// one on the battery. The callback gets the value if the number is not 0 and not the last one it saw.
+static u64 setting_state(const u32* guid) {
+    u32 i = 0;
+    while (i < std::size(kSettings) && std::memcmp(kSettings[i].guid, guid, sizeof kSettings[i].guid)) ++i;
+    return wnf_name(i);  // the one after the last never holds anything
+}
+
+void power_changed() {
+    const u32 battery = display().battery;
+    for (const PowerSetting& s : kSettings) {
+        const u32 value = s.now(battery), state[13] = {value + 1, sizeof value, value, value + 1, sizeof value, value};
+        wnf_set(setting_state(s.guid), state, sizeof state);
+    }
+}
+
 // NtPowerInformation(Level, In, InLength, Out, OutLength). Questions that are not here get zeros (no sleep
 // states), and orders are obeyed by doing nothing.
 NTSYS(NtPowerInformation) {
-    constexpr u32 ProcessorInformation = 11, ProcessorInformationEx = 46, SystemExecutionState = 16, PowerRequestCreate = 43, PowerRequestAction = 44, PlmPowerRequestCreate = 72;
+    constexpr u32 ProcessorInformation = 11, ProcessorInformationEx = 46, SystemExecutionState = 16, PowerRequestCreate = 43, PowerRequestAction = 44;
+    constexpr u32 PowerSettingNotificationName = 58, PlmPowerRequestCreate = 72;
     const u32 level = c.arg32(0), len = c.arg(3) ? c.arg32(4) : 0;
     PN_TRACE("    power level 0x%x, %u bytes in, %u out", level, c.arg32(2), len);
     if (len) std::memset(gp<void>(c.arg(3)), 0, len);
@@ -159,7 +195,12 @@ NTSYS(NtPowerInformation) {
     }
     if ((level == PowerRequestCreate || level == PlmPowerRequestCreate) && len >= 8)
         put_word(c.arg(3), handles().insert(std::make_shared<PowerRequest>(), 0x1F0003));
-    if (level == 0x3A && len >= 8) put_word(c.arg(3), handles().insert(std::make_shared<Event>(true, false), 0x1F0003));
+    if (level == PowerSettingNotificationName && len >= 8 && c.arg(1) && c.arg32(2) >= 16) {
+        const u32* g = gp<u32>(c.arg(1));
+        PN_TRACE("    power setting %08x-%08x-%08x-%08x", g[0], g[1], g[2], g[3]);
+        power_changed();
+        put_word(c.arg(3), setting_state(g));
+    }
     if (level == ProcessorInformation || level == ProcessorInformationEx) {  // {number, MHz at most, now, allowed, deepest idle state, the one now} of each
         const auto cpus = cpu_times();
         for (u32 i = 0; i < cpus.size() && (i + 1) * 24 <= len; ++i) {

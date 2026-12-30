@@ -187,10 +187,21 @@ u16 name_server_port() {
         a.sin_family = AF_INET;
         a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         socklen_t len = sizeof a;
-        if (s < 0 || ::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) return u16{53};
-        getsockname(s, reinterpret_cast<sockaddr*>(&a), &len);
+        if (s < 0) return u16{53};
+        if (::bind(s, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+            ::close(s);
+            return u16{53};
+        }
+        if (getsockname(s, reinterpret_cast<sockaddr*>(&a), &len) != 0) {
+            ::close(s);
+            return u16{53};
+        }
         pthread_t t;
-        if (pthread_create(&t, nullptr, serve, reinterpret_cast<void*>(static_cast<intptr_t>(s))) == 0) pthread_detach(t);
+        if (pthread_create(&t, nullptr, serve, reinterpret_cast<void*>(static_cast<intptr_t>(s))) != 0) {
+            ::close(s);
+            return u16{53};
+        }
+        pthread_detach(t);
         return ntohs(a.sin_port);
     }();
     return port;

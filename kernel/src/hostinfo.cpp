@@ -80,6 +80,13 @@ bool stat_fields(const char* s, size_t len, char& state, u64 (&f)[53]) {
     return true;
 }
 
+// The time of a process or a thread by its own clock, which has no steps. Linux tells a process' to all, a thread's to its process only.
+u64 cpu_time(int id, bool thread, u64 otherwise) {
+    timespec t;
+    if (clock_gettime(static_cast<clockid_t>(~static_cast<u32>(id) << 3 | (thread ? 6 : 2)), &t) != 0) return otherwise;
+    return static_cast<u64>(t.tv_sec) * 10'000'000 + static_cast<u64>(t.tv_nsec) / 100;
+}
+
 u64 number_after(const char* s, const char* name) {
     const char* p = std::strstr(s, name);
     return p ? strtoull(p + std::strlen(name), nullptr, 10) : 0;
@@ -341,6 +348,7 @@ bool host_process(int pid, HostProcess& out, bool with_threads, u32 fields) {
         out.user = ticks(f[14]);
         out.kernel = ticks(f[15]);
         out.created = created_at(f[22]);
+        out.cpu = cpu_time(pid, false, out.user + out.kernel);
         out.virtual_size = f[23];
         out.faults = static_cast<u32>(f[10] + f[12]);
         any = true;
@@ -389,6 +397,12 @@ bool host_process(int pid, HostProcess& out, bool with_threads, u32 fields) {
     return any;
 }
 
+HostUsage host_usage(int host_pid, u32 fields) {
+    HostProcess h;
+    host_process(host_pid, h, false, fields);
+    return h;
+}
+
 bool host_thread(int host_pid, u64 win_tid, HostThread& out) {
     char path[64], buf[1024], state;
     const int tid = static_cast<int>(win_tid / 8);
@@ -398,6 +412,7 @@ bool host_thread(int host_pid, u64 win_tid, HostThread& out) {
     u64 g[53] = {};
     if (n <= 0 || !stat_fields(buf, static_cast<size_t>(n), state, g)) return false;
     out = {win_tid, ticks(g[14]), ticks(g[15]), created_at(g[22]), state == 'R'};
+    out.cpu = cpu_time(tid, true, out.user + out.kernel);
     return true;
 }
 

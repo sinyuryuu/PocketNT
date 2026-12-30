@@ -18,6 +18,9 @@ NTSTATUS afd_read_write(Call& c, const std::shared_ptr<File>& f, bool write);
 // iosb: only that request; thread: only what it asked for. False if there was none.
 bool afd_cancel(const std::shared_ptr<File>& f, u64 iosb, Thread* thread);
 void afd_closed(File& f);
+// The last handle in this program has gone: requests end, and a socket is closed, whoever in here still waits on it. `moved`: another program
+// has it now. With a request under way the socket is then left as it is; the request ends with the file.
+void afd_close(const std::shared_ptr<File>& f, bool moved);
 
 // The same machinery for other files whose descriptor can be polled (pipes). `attempt` tries once and
 // says whether the request is finished; with `end` set it has to be, with that status.

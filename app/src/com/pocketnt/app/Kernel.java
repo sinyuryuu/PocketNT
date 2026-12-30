@@ -222,6 +222,7 @@ final class Kernel {
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log()));
         pb.environment().put("TMPDIR", ctx.getCacheDir().getAbsolutePath());
         pb.environment().put("POCKETNT_SCREEN_SIZE", width + "x" + height);
+        pb.environment().put("POCKETNT_PRIVATE_GROUP", "1");
         pb.environment().put("POCKETNT_DPI", String.valueOf(dpi));
         pb.environment().put("POCKETNT_LOG_LIMIT", "2000000");
         pb.environment().put("POCKETNT_SERVICES", Services.setting(ctx));

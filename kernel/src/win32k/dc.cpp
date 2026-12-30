@@ -169,6 +169,7 @@ void release_dc(u64 hdc) {
     auto d = gdi_get_as<Dc>(hdc, GDI_DC);
     if (!d || d->memory) return;
     gdi_delete(hdc);
+    if (d->drew) painted(window(d->hwnd));
 }
 
 // NtUserWindowFromDC(hdc)
@@ -452,9 +453,11 @@ NTSYS(NtUserBeginPaint) {
     }
     Rect upd = intersect(w->update, w->client());
     bool erase = w->erase;
+    w->painting = true;
     w->set_update(Rect{});
     w->erase = false;
     repaint_children(w, upd);
+    erase_siblings(w, upd);
     u64 hdc = window_dc(w, false, &upd);
     if (erase) {
         erase = send_message(c, w, 0x14 /*WM_ERASEBKGND*/, hdc, 0) == 0;
@@ -473,17 +476,22 @@ NTSYS(NtUserBeginPaint) {
 NTSYS(NtUserEndPaint) {
     u64 ps = c.arg(1);
     if (ps) release_dc(*gp<u64>(ps));
-    if (Window* w = window(c.arg(0))) match_scroll_bars(w);
+    if (Window* w = window(c.arg(0))) {
+        w->painting = false;
+        painted(w);
+        match_scroll_bars(w);
+    }
     return 1;
 }
 
 NTSYS(NtGdiGetDCDpiScaleValue) { return 1; }
 
-// NtGdiGetDCDword(hdc, index, *result): 7 = LAYOUT_*, ...; the rest zero here
+// NtGdiGetDCDword(hdc, index, *result): 7 = whether it is a memory DC, which GetObjectType tells programs; the rest zero here.
+// GDI+ draws as far as the bitmap goes in a memory DC, and no further than the screen's size in any other.
 NTSYS(NtGdiGetDCDword) {
     auto d = dc_get(c.arg(0));
     if (!d || !c.arg(2)) return 0;
-    *gp<u32>(c.arg(2)) = c.arg32(1) == 7 ? d->dir : 0;
+    *gp<u32>(c.arg(2)) = c.arg32(1) == 7 && d->memory;
     return 1;
 }
 

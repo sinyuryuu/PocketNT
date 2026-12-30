@@ -922,6 +922,47 @@ static void reap(Window* w) {
     bury(w);
 }
 
+// Window records are shared with user32, including those of child windows.
+void update_window_dpi() {
+    const u32 dpi = system_dpi();
+    for (u64 p : handle_objects(TYPE_WINDOW)) {
+        Window* w = at(p);
+        if (!w) continue;
+        w->f<u16>(wnd::dpi) = w->f<u16>(wnd::dpi + 2) = static_cast<u16>(dpi);
+        u32& context = w->f<u32>(wnd::dpiContext);
+        if ((context & 0xF) < 2) context = (context & 0xFF) | (dpi << 8);
+    }
+}
+
+// Run on the window's thread. A suggested rectangle must live through the
+// procedure call, so it cannot be the lParam of a posted message.
+void notify_window_dpi(Call& c, Window* w, u32 before) {
+    const u32 dpi = system_dpi();
+    if (dpi == before) return;
+    if ((w->f<u32>(wnd::dpiContext) & 0xF) >= 2) {
+        Rect r = w->rect();
+        auto scale = [&](i32 n) { return static_cast<i32>((i64(n) * dpi + before / 2) / before); };
+        if (!(w->style() & (WS_MINIMIZE | WS_MAXIMIZE))) {
+            r.right = r.left + scale(r.width());
+            r.bottom = r.top + scale(r.height());
+        }
+        send_struct(c, w, 0x2E0 /*WM_DPICHANGED*/, dpi | (dpi << 16), r);
+    }
+    if (!w->dead && w->visible()) {
+        if ((w->style() & WS_CAPTION) == WS_CAPTION) {
+            const Rect client = w->client();
+            set_window_pos(c, w, 0, 0, 0, 0, 0, 0x37 /*SWP_FRAMECHANGED, no move, size, z or activation*/);
+            // Fixed dialogs lay their controls out once. Keep their client area
+            // intact when the new caption takes up more or less space.
+            if (!w->dead && !(w->style() & (WS_MINIMIZE | WS_MAXIMIZE | WS_THICKFRAME))) {
+                const i32 dx = client.width() - w->client().width(), dy = client.height() - w->client().height();
+                if (dx || dy) set_window_pos(c, w, 0, 0, 0, w->rect().width() + dx, w->rect().height() + dy, 0x16);
+            }
+        }
+        if (!w->dead) invalidate(w, nullptr, true, true);
+    }
+}
+
 void thread_gone(u32 tid) {
     UserGuard g;
     std::vector<Window*> mine;

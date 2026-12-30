@@ -414,7 +414,7 @@ static void explorer() { ui::open(L"explorer.exe", L"C:\\"); }
 
 static void menu(POINT at) {
     enum { kExplorer = 1, kTasks, kRun, kDesktop, kOff, kRestart };
-    HMENU m = CreatePopupMenu();
+    HMENU m = ui::popup_menu();
     AppendMenuW(m, MF_STRING, kExplorer, ui::word(ui::Word::FileExplorer));
     AppendMenuW(m, MF_STRING, kTasks, ui::word(ui::Word::TaskManager));
     AppendMenuW(m, MF_STRING, kRun, ui::word(ui::Word::Run));
@@ -552,7 +552,9 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             files::look_at_drives();
             return 0;
         case WM_DISPLAYCHANGE:
+            ui::refresh_dpi();
             place();
+            changed();
             wallpaper::paint();
             return 0;
         case WM_SETTINGCHANGE:

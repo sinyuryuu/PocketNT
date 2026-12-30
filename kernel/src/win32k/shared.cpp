@@ -57,6 +57,7 @@ struct Shared {
         *gp<u32>(server_info + srv::dwLastInput) = tick_count();  // who starts Windows is there
         fill_code_page_tables(server_info);
         fill_server_metrics(server_info);
+        fill_message_box_strings(server_info);
     }
 };
 
@@ -168,6 +169,7 @@ void screen_in_monitor() {
     the_monitor();
     Shared& s = shared();
     const u64 m = *gp<u64>(s.disp_info + 8);
+    *gp<u16>(m + 0x3c) = *gp<u16>(m + 0x3e) = static_cast<u16>(system_dpi());
     for (u64 at : {m + 0x1c, s.disp_info + 0x18}) *gp<Rect>(at) = Rect{0, 0, screen_w(), screen_h()};
 }
 

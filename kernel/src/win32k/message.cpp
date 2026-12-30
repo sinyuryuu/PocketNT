@@ -286,12 +286,12 @@ u64 call_client_proc(Call& c, Window* w, u64 proc, bool ansi, u32 msg, u64 wp, u
         u64 pwnd;
         u32 msg, pad;
         u64 wParam, lParam, xParam, xpfnProc;
-    } in{w->pwnd, msg, 0, wp, lp, proc, pfn};
+    } in{w ? w->pwnd : 0, msg, 0, wp, lp, proc, pfn};
     u64 cinfo = c.th->teb + ci::Teb;
     u64 saved_h = *gp<u64>(cinfo + ci::CallbackWnd), saved_p = *gp<u64>(cinfo + ci::CallbackWnd + 8), saved_c = *gp<u64>(cinfo + ci::CallbackWnd + 16);
-    *gp<u64>(cinfo + ci::CallbackWnd) = w->hwnd;
-    *gp<u64>(cinfo + ci::CallbackWnd + 8) = w->pwnd;
-    *gp<u64>(cinfo + ci::CallbackWnd + 16) = w->f<u64>(wnd::actctx);
+    *gp<u64>(cinfo + ci::CallbackWnd) = w ? w->hwnd : 0;
+    *gp<u64>(cinfo + ci::CallbackWnd + 8) = in.pwnd;
+    *gp<u64>(cinfo + ci::CallbackWnd + 16) = w ? w->f<u64>(wnd::actctx) : 0;
     std::vector<u8> out;
     NTSTATUS s = user_callback(c, CB_fnDWORD, &in, sizeof(in), &out);
     *gp<u64>(cinfo + ci::CallbackWnd) = saved_h;
@@ -1104,12 +1104,21 @@ static bool points(Window* w, u32 msg, u64 lp) {
     return lp && !in_session(lp) && w->pid != current_pid() && (msg == 0x0C || msg == 0x0D || msg == 0x1A || msg == 0x4A);
 }
 
+static void post_to_all(u32 msg, u64 wp, u64 lp) {
+    for (Window* w = desktop()->first_child(); w; w = w->next())
+        if (!points(w, msg, lp)) post_message(w, msg, wp, lp);
+}
+void tell_of_devices() {
+    if (!session_has(SLOT_WINDOWS)) return;
+    UserGuard g;
+    post_to_all(0x219 /*WM_DEVICECHANGE*/, 7 /*DBT_DEVNODES_CHANGED*/, 0);
+}
+
 // NtUserPostMessage(hwnd, msg, wParam, lParam)
 NTSYS(NtUserPostMessage) {
     u64 h = c.arg(0);
     if (h == 0xFFFF) {  // HWND_BROADCAST
-        for (Window* w = desktop()->first_child(); w; w = w->next())
-            if (!points(w, c.arg32(1), c.arg(3))) post_message(w, c.arg32(1), c.arg(2), c.arg(3));
+        post_to_all(c.arg32(1), c.arg(2), c.arg(3));
         return 1;
     }
     if (!h) {
@@ -1464,6 +1473,9 @@ NTSYS(NtUserGetMessagePos) {
 
 u64 dispatch(Call& c, const Msg& m) {
     Window* w = window(m.hwnd);
+    // A TIMERPROC is called instead of the window's procedure, and needs no window. In a program's own loop user32 does this,
+    // but not in ours, while a menu is open or a window is moved.
+    if (m.message == WM_TIMER && m.lParam && (w || !m.hwnd)) return call_client_proc(c, w, m.lParam, false, WM_TIMER, m.wParam, tick_count());
     if (!w) return 0;
     u64 r = send_message(c, w, m.message, m.wParam, m.lParam);
     if (m.message == WM_PAINT && !w->dead) {

@@ -48,6 +48,18 @@ A program may have half of the phone's memory for its pictures, whatever Vulkan 
 the GPU (`POCKETNT_GPU=0`, no driver or a failed check) there is the *Microsoft Basic Render Driver* alone, by which programs know
 that the processor draws, and the phone's GPU is not asked.
 
+## Devices
+
+Device Manager, SetupAPI and `cfgmgr32.dll` get a small tree (`kernel/src/nt/devices.cpp`): the computer, each processor with its name, the
+display adapter, the disk, the network interfaces, the sound, and game controllers while they are connected. The same is in
+`HKLM\SYSTEM\CurrentControlSet\Enum` and `Control\Class\{...}\0000`. None has a driver file, and only controllers have an interface to open.
+
+Uninstall takes a device out of the list for all programs until somebody scans for hardware changes, or Windows starts again; the device goes on
+working. None can be disabled. A network card that comes later is listed when a program asks for the list again, or scans.
+
+Queries (`DevGetObjects`, `DevCreateObjectQuery`; `pnputil` lists with them) find the same devices and the setup classes
+(`kernel/src/nt/devquery.cpp`). A query that stays open is not told of later changes.
+
 ## Limits
 
 - Android does not give apps access to the GPU driver's privileged registers, sensors (temperature, power,

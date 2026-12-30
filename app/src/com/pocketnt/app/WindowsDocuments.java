@@ -188,7 +188,7 @@ public final class WindowsDocuments extends DocumentsProvider {
     }
 
     /** A name Windows can have, and which nothing in the folder has yet, whatever the case of its letters. */
-    private static File free(File folder, String name, File but) {
+    static File free(File folder, String name, File but) {
         name = name.replaceAll("[\\x00-\\x1f<>:\"/\\\\|?*]", "_").replaceAll("[. ]+$", "");
         if (name.isEmpty()) name = "_";
         String[] there = folder.list();

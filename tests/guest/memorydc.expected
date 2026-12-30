@@ -1,0 +1,15 @@
+screen: 3
+memory: 10
+screen from the right: 3, layout 1
+all of the bitmap: 1
+first and last pixel: c80000 c80000
+letter, compatible: ffffff 000000 ffffff
+letter, top-down: ffffff 000000 ffffff
+letter, bottom-up: ffffff 000000 ffffff
+letter from the right, top-down: 000000 ffffff ffffff
+letter from the right, bottom-up: 000000 ffffff ffffff
+565: 10 high, compression 3, masks f800 7e0 1f, ffff f800 1f
+red and blue swapped: 10 high, compression 3, masks ff ff00 ff0000, ffffff ff ff0000
+part of a row, top-down: 2, aa bb 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f
+part of a row, bottom-up: 2, 00 01 02 03 04 05 06 07 aa bb 0a 0b 0c 0d 0e 0f
+[exit 0]

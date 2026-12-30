@@ -239,6 +239,7 @@ static void CALLBACK space_icons(HWND progman, UINT, UINT_PTR timer, DWORD) {
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     if (!wcscmp(line, L"logon")) return log_user_on();
+    if (!wcscmp(line, L"present")) return present_user();
     if (!wcscmp(line, L"native")) return native::run(true);
     if (!wcscmp(line, L"programs")) return programs::list_for_android();
     int count = 0;

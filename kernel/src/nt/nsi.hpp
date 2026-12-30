@@ -43,6 +43,7 @@ struct Interface {
     u64 luid() const { return static_cast<u64>(type) << 48 | static_cast<u64>(index) << 24; }
 };
 std::vector<Interface> interfaces();
+std::u16string interface_description(const Interface& i);  // the adapter's name
 
 // The virtual name server (dns.cpp): programs see kNameServer:53; its socket is on a port of the
 // loopback interface, which the socket layer puts in place of it.

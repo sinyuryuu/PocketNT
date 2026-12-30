@@ -71,7 +71,7 @@ static NTSTATUS process_list(u64 buf, u32 len, u32* ret, ProcessList kind) {
     Entry idle{u"", 0, 0, {}};
     u32 cpus = 0;
     for (const CpuTimes& t : cpu_times()) {
-        idle.host.kernel += t.idle;
+        idle.host.kernel = idle.host.cpu += t.idle;
         idle.host.threads.push_back({cpus++ * 8ull, 0, t.idle, 0, true});
     }
     all.push_back(std::move(idle));
@@ -140,7 +140,7 @@ static NTSTATUS process_list(u64 buf, u32 len, u32* ret, ProcessList kind) {
         *gp<u32>(p) = i + 1 < all.size() ? size : 0;
         *gp<u32>(p + 4) = *gp<u32>(p + 0x14) = static_cast<u32>(h.threads.size());
         *gp<u64>(p + 8) = h.private_size;                    // WorkingSetPrivateSize
-        *gp<u64>(p + 0x18) = (h.user + h.kernel) * 200;      // CycleTime, at 2 GHz
+        *gp<u64>(p + 0x18) = h.cpu * 200;                    // CycleTime, at 2 GHz
         *gp<u64>(p + 0x20) = h.created;
         *gp<u64>(p + 0x28) = h.user;
         *gp<u64>(p + 0x30) = h.kernel;
@@ -434,6 +434,10 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
             const u8 kdbg[3] = {0, 0, 0};
             return put_fixed(buf, len, ret, kdbg);
         }
+        case 0x73: {  // SystemErrorPortTimeouts {StartTimeout, CommTimeout}
+            const u32 timeouts[2] = {0, 0};
+            return put_fixed(buf, len, ret, timeouts);
+        }
         case 0x5A: {  // SystemBootEnvironmentInformation {BootIdentifier, FirmwareType, BootFlags}
             struct {
                 u8 id[16];
@@ -687,6 +691,8 @@ NTSYS(NtGetNlsSectionPtr) {
         if (id == 5) name = "normnfkc.nls";
         if (id == 6) name = "normnfkd.nls";
         if (id == 13) name = "normidna.nls";
+    } else if (type == 14) {
+        name = "l_intl.nls";
     } else {
         PN_INFO("[nls] section type %u id %u not supported", type, id);
         return st::OBJECT_NAME_NOT_FOUND;

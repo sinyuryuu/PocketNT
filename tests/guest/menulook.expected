@@ -1,0 +1,11 @@
+plain: border f9f9f9 f9f9f9 f9f9f9 f9f9f9, item f9f9f9, separator f9f9f9, 7 high
+brush: border 202122 202122 202122 202122, item 202122, separator 202122, 7 high
+null brush: border f9f9f9 f9f9f9 f9f9f9 f9f9f9, item f9f9f9, separator f9f9f9, 7 high
+own items: border 202122 202122 202122 202122, item 0000c8, separator c80000, 15 high
+separator measured 1, drawn yes
+00030201 fills with 00010203
+02030201 fills with 00010203
+01000013 fills with 00ffffff
+010003e8 fills with 00000000
+ffffffff fills with 00000000
+[exit 0]

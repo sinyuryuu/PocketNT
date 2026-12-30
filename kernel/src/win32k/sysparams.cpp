@@ -105,7 +105,6 @@ void fill_server_metrics(u64 psi) {
         const i32 metrics[11] = {all, up, all - up, inner, 0, at_dpi(7, dpi), at_dpi(14, dpi), 700, 0, aspect, aspect};
         std::memcpy(gp<void>(e + srv::dpiInfo_tmSysFont), metrics, sizeof metrics);
     }
-    fill_message_box_strings(psi);
 }
 
 void fill_server_brushes(u64 psi, const std::function<u64(u32)>& make) {

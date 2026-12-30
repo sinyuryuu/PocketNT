@@ -177,15 +177,22 @@ static NTSTATUS create_named(Call& c, u64 handle_out, u32 access, u64 attrs, Obj
     return result;
 }
 
+NTSTATUS close_handle(u64 h, bool moved) {
+    HandleEntry e;
+    handles().entry(h, e);
+    const NTSTATUS s = handles().close(h);
+    // What waits on the file ends now: once this returns, the program may use the memory for something else.
+    if (e.obj && e.obj->type == ObjType::File && static_cast<File*>(e.obj.get())->sock && !handles().holds(e.obj.get()))
+        afd_close(std::static_pointer_cast<File>(e.obj), moved);
+    return s;
+}
+
 NTSYS(NtClose) {
     u64 h = c.arg(0);
     if (h == kCurrentProcess || h == kCurrentThread) return st::SUCCESS;
     HandleEntry e;
     if (handles().entry(h, e) && e.attributes & OBJ_PROTECT_CLOSE) return st::HANDLE_NOT_CLOSABLE;
-    NTSTATUS s = handles().close(h);
-    // What waits on the file ends now: once this returns, the program may use the memory for something else.
-    if (e.obj && e.obj->type == ObjType::File && static_cast<File*>(e.obj.get())->sock && !handles().holds(e.obj.get()))
-        afd_cancel(std::static_pointer_cast<File>(e.obj), 0, nullptr);
+    NTSTATUS s = close_handle(h);
     if (e.obj && e.obj->type == ObjType::Port) alpc_closed(e.obj);
     return s;
 }
@@ -659,7 +666,7 @@ NTSYS(NtDuplicateObject) {
     } else if (out) {
         put_word(out, handles().insert(obj, access, c.arg32(5)));
     }
-    if ((options & DUPLICATE_CLOSE_SOURCE) && !src_proc) handles().close(src);
+    if ((options & DUPLICATE_CLOSE_SOURCE) && !src_proc) close_handle(src, dst_proc != nullptr);
     return result;
 }
 
@@ -698,13 +705,14 @@ NTSYS(NtQueryObject) {
     };
     switch (cls) {
         case 0: {  // ObjectBasicInformation
+            if (ret) *ret = 0x38;
             if (len < 0x38) return st::INFO_LENGTH_MISMATCH;
+            if (!buf) return st::ACCESS_VIOLATION;
             std::memset(gp<void>(buf), 0, 0x38);
             *gp<u32>(buf + 0) = e.attributes;
             *gp<u32>(buf + 4) = obj->type == ObjType::File ? file_rights(e.access) : obj->type == ObjType::Key ? key_rights(e.access) : e.access;
             *gp<u32>(buf + 8) = 1;  // HandleCount
             *gp<u32>(buf + 12) = 2;  // PointerCount
-            if (ret) *ret = 0x38;
             return st::SUCCESS;
         }
         case 1: {  // ObjectNameInformation
@@ -722,10 +730,11 @@ NTSYS(NtQueryObject) {
             return put_name(tn, 0x58);
         }
         case 4: {  // ObjectHandleFlagInformation
+            if (ret) *ret = 2;
             if (len < 2) return st::INFO_LENGTH_MISMATCH;
+            if (!buf) return st::ACCESS_VIOLATION;
             gp<u8>(buf)[0] = (e.attributes & OBJ_INHERIT) != 0;
             gp<u8>(buf)[1] = (e.attributes & OBJ_PROTECT_CLOSE) != 0;
-            if (ret) *ret = 2;
             return st::SUCCESS;
         }
     }

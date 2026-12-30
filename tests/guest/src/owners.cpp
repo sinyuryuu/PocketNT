@@ -32,6 +32,35 @@ static void show(const wchar_t* path) {
     printf("%ls: %ls, %ls, %s\n", path, use == SidTypeUser ? L"the user" : name, text, may ? "may write" : "may not write");
 }
 
+// Rights for PRINCIPAL_SELF are for whom the caller of the check names. COM asks so whether a service may call a program back.
+static void self() {
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:SYG:SYD:(A;;0x3;;;PS)", SDDL_REVISION_1, &sd, nullptr);
+    HANDLE token = nullptr, copy = nullptr;
+    OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &token);
+    DuplicateToken(token, SecurityImpersonation, &copy);
+    alignas(8) BYTE user[256], system[SECURITY_MAX_SID_SIZE];
+    DWORD n = 0, size = sizeof system;
+    GetTokenInformation(token, TokenUser, user, sizeof user, &n);
+    CreateWellKnownSid(WinLocalSystemSid, nullptr, system, &size);
+    PSID const all[] = {reinterpret_cast<TOKEN_USER*>(user)->User.Sid, system, nullptr};
+    const char* const names[] = {"the user", "the system", "nobody"};
+    for (int i = 0; i < 3; ++i) {
+        GENERIC_MAPPING map{};
+        PRIVILEGE_SET set;
+        DWORD room = sizeof set, granted = 0;
+        BOOL may = FALSE;
+        AccessCheckByType(sd, all[i], copy, MAXIMUM_ALLOWED, nullptr, 0, &map, &set, &room, &granted, &may);
+        // The same for a list of objects, with an answer for each.
+        GUID kinds[2] = {{1}, {2}};
+        OBJECT_TYPE_LIST list[2] = {{ACCESS_OBJECT_GUID, 0, &kinds[0]}, {ACCESS_PROPERTY_SET_GUID, 0, &kinds[1]}};
+        DWORD each[2] = {9, 9}, status[2] = {9, 9};
+        room = sizeof set;
+        const BOOL ok = AccessCheckByTypeResultList(sd, all[i], copy, MAXIMUM_ALLOWED, list, 2, &map, &set, &room, each, status);
+        printf("self is %s: %d, %lx; of a list %d: %lu %lx, %lu %lx\n", names[i], may, granted, ok, status[0], each[0], status[1], each[1]);
+    }
+}
+
 int main() {
     const wchar_t* const all[] = {L"C:\\", L"C:\\Windows", L"C:\\Program Files", L"C:\\Windows\\System32", L"C:\\Windows\\System32\\ntdll.dll", L"C:\\Windows\\Temp"};
     for (const wchar_t* p : all) show(p);
@@ -43,4 +72,5 @@ int main() {
     printf("set: %d\n", SetFileSecurityW(L"C:\\Program Files\\Pnt Owners", DACL_SECURITY_INFORMATION, sd));
     show(L"C:\\Program Files\\Pnt Owners");
     RemoveDirectoryW(L"C:\\Program Files\\Pnt Owners");
+    self();
 }

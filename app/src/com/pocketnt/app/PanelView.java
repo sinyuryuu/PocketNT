@@ -78,7 +78,12 @@ final class PanelView extends View {
     /** Input goes to this link from now on, to a Windows of this DPI. */
     void attach(Link l, int dpi) {
         link = l;
+        displayDpi(dpi);
+    }
+
+    void displayDpi(int dpi) {
         unit = dpi / 96f;
+        invalidate();
     }
 
     private boolean zoomable = true;  // with two fingers
@@ -233,9 +238,7 @@ final class PanelView extends View {
         Bitmap b = shown;
         if (b == null || getWidth() <= 0 || getHeight() <= 0) return;
         float scale = updateDst();
-        synchronized (b) {
-            canvas.drawBitmap(b, null, dst, paint);
-        }
+        Link.draw(canvas, b, dst, paint);
         if (!composing.isEmpty() && typed == null) drawComposing(canvas, scale);
         if (ownPointer() && (!pointerHidden || hasPointerCapture())) drawCursor(canvas);
         tellPointer();

@@ -85,10 +85,8 @@ public final class MainActivity extends PanelActivity {
         long now = SystemClock.uptimeMillis();
         if (firstFrame == 0) firstFrame = now;
         boolean seen = now - firstFrame > 3000;
-        synchronized (frame) {
-            for (int i = 1; i < 8 && !seen; i++)
-                seen = (frame.getPixel(frame.getWidth() * i / 8, frame.getHeight() / 2) & 0xFFFFFF) != 0;
-        }
+        for (int i = 1; i < 8 && !seen; i++)
+            seen = (frame.getPixel(frame.getWidth() * i / 8, frame.getHeight() / 2) & 0xFFFFFF) != 0;
         if (seen) seen();
     }
 
@@ -444,6 +442,8 @@ public final class MainActivity extends PanelActivity {
     @Override
     protected void onSize() {
         if (panel == null || !session.isDesktop(this)) return;  // the other one is seen, though this one stops
+        if (session.running() && panel.getWidth() > 0 && panel.getHeight() > 0)
+            session.displayDpi(configuredDpi());
         if (session.external().isActive()) {
             session.external().syncSize();
             return;
@@ -1028,17 +1028,6 @@ public final class MainActivity extends PanelActivity {
                         session.external().checkAutoConnect();
                     }
                     onSize();  // the shape or external resolution
-                    boolean scaleChanged = configuredDpi() != session.dpi() || (chosen[0] > 0) != sessionUsedCustomScale();
-                    if (session.running() && scaleChanged) {
-                        new AlertDialog.Builder(this)
-                                .setMessage(R.string.display_restart_about)
-                                .setPositiveButton(R.string.drive_restart, (d2, w2) -> {
-                                    session.stop();
-                                    launch(null);
-                                })
-                                .setNegativeButton(R.string.later, null)
-                                .show();
-                    }
                 })
                 .setNegativeButton(R.string.cancel, null)
                 .show();
