@@ -1,0 +1,112 @@
+// The driver store: a package that nobody signed is refused for that, and not because the store is not there. And the database that
+// Windows keeps it in, asked for as setupapi asks.
+#include <windows.h>
+#include <setupapi.h>
+#include <winternl.h>
+
+#include <cstdio>
+#include <cstring>
+
+struct Key { GUID format; ULONG id; };
+
+// {bytes, flags, kind, name, its bytes, ...}
+struct Open { ULONG size, flags, kind; const wchar_t* name; ULONG bytes, access, how, room, none; };
+struct Property { ULONG size, flags, kind; const wchar_t* name; ULONG bytes; Key key; ULONG type; const void* value; ULONG value_bytes, room; };
+struct Delete { ULONG size, flags, kind; const wchar_t* name; ULONG bytes, none, room, more; };
+struct List { ULONG size, flags, kind, none[5], room, more; };
+
+static HANDLE g_manager;
+static union { ULONG word[1024]; BYTE byte[4096]; } g_answer;
+
+template <class T>
+static ULONG ask(ULONG code, T& in, ULONG room) {
+    in.size = sizeof in, in.room = room;
+    memset(&g_answer, 0, sizeof g_answer);
+    IO_STATUS_BLOCK io;
+    const NTSTATUS s = NtDeviceIoControlFile(g_manager, nullptr, nullptr, nullptr, &io, code, &in, sizeof in, &g_answer, room);
+    return s ? s : g_answer.word[1];
+}
+
+static ULONG open(const wchar_t* name, ULONG how) {
+    Open in{0, 0, 0x10002, name, static_cast<ULONG>(wcslen(name) + 1) * 2, KEY_READ, how, 0, 0};
+    const ULONG s = ask(0x47086B, in, 16);
+    if (!s) {
+        HANDLE key;
+        memcpy(&key, g_answer.byte + 8, sizeof key);
+        DWORD subkeys = 99;
+        const LONG e = RegQueryInfoKeyW(static_cast<HKEY>(key), nullptr, nullptr, nullptr, &subkeys, nullptr, nullptr, nullptr, nullptr, nullptr,
+                                        nullptr, nullptr);
+        printf("  a key %ld with %s\n", e, subkeys ? "properties" : "nothing in it");
+        CloseHandle(key);
+    }
+    return s;
+}
+
+static ULONG remove(const wchar_t* name) {
+    Delete in{0, 0, 0x10002, name, static_cast<ULONG>(wcslen(name) + 1) * 2, 0, 0, 0};
+    return ask(0x470873, in, 8);
+}
+
+static Property property(const wchar_t* name) {
+    constexpr Key provider = {{0x8163eb01, 0x142c, 0x4f7a, {0x94, 0xe1, 0xa2, 0x74, 0xcc, 0x47, 0xdb, 0xba}}, 3};
+    return {0, 0, 0x10002, name, static_cast<ULONG>(wcslen(name) + 1) * 2, provider, 0, nullptr, 0, 0};
+}
+
+static int listed(const wchar_t* name) {
+    List in{0, 0, 0x10002, {}, 0, 0};
+    ULONG s = ask(0x470877, in, 20);
+    const ULONG bytes = g_answer.word[2];
+    if (s != 0xC0000023) return printf("  the size of the list: %lx\n", s), -1;
+    BYTE* all = static_cast<BYTE*>(calloc(1, bytes + 16));
+    IO_STATUS_BLOCK io;
+    in.room = bytes + 16;
+    s = NtDeviceIoControlFile(g_manager, nullptr, nullptr, nullptr, &io, 0x470877, &in, sizeof in, all, bytes + 16);
+    int n = 0;
+    if (!s && !reinterpret_cast<ULONG*>(all)[1])
+        for (auto* p = reinterpret_cast<wchar_t*>(all + 16); *p; p += wcslen(p) + 1) n += !wcscmp(p, name);
+    free(all);
+    return n;
+}
+
+int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    FILE* f = fopen("C:\\t\\pntstore.inf", "wb");
+    fputs("[Version]\r\nSignature=\"$Windows NT$\"\r\nClass=System\r\nClassGuid={4d36e97d-e325-11ce-bfc1-08002be10318}\r\nProvider=%Me%\r\n"
+          "DriverVer=01/01/2026,1.0.0.0\r\nCatalogFile=pntstore.cat\r\nPnpLockdown=1\r\n[Manufacturer]\r\n%Me%=Models,NTarm64\r\n[Models.NTarm64]\r\n"
+          "%Me%=Install,ROOT\\PNTSTORE\r\n[Install.NT]\r\n[Install.NT.Services]\r\nAddService=,2\r\n[Strings]\r\nMe=\"PocketNT test\"\r\n", f);
+    fclose(f);
+    SetupSetNonInteractiveMode(TRUE);
+    SetLastError(0);
+    BOOL ok = SetupCopyOEMInfW(L"C:\\t\\pntstore.inf", nullptr, SPOST_PATH, 0, nullptr, 0, nullptr, nullptr);
+    printf("not signed: %d %lx\n", ok, ok ? 0 : GetLastError());
+    DeleteFileW(L"C:\\t\\pntstore.inf");
+
+    UNICODE_STRING path;
+    RtlInitUnicodeString(&path, L"\\Device\\DeviceApi\\CMApi");
+    OBJECT_ATTRIBUTES oa;
+    InitializeObjectAttributes(&oa, &path, OBJ_CASE_INSENSITIVE, nullptr, nullptr);
+    IO_STATUS_BLOCK io;
+    printf("the manager: %lx\n", NtOpenFile(&g_manager, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &oa, &io, 3, FILE_SYNCHRONOUS_IO_NONALERT));
+    const wchar_t *plain = L"pntstore.inf_test", *added = L"@DRIVERS:pntstore.inf_test", *own = L"@SYSTEM:pntstore.inf_test";
+    printf("before: %lx, listed %d\n", open(plain, 2), listed(plain));
+    printf("made: %lx\n", open(added, 1));
+    printf("there: %lx, among Windows' own: %lx, listed %d\n", open(plain, 2), open(own, 2), listed(plain));
+
+    auto p = property(added);
+    printf("a property: %lx", ask(0x470813, p, 64));
+    p.type = 0x12, p.value = L"PocketNT", p.value_bytes = 18;
+    printf(", set %lx", ask(0x470817, p, 8));
+    p = property(plain);
+    printf(", then %lx", ask(0x470813, p, 64));
+    printf(" type %lx, %lu bytes: %ls", g_answer.word[3], g_answer.word[2], reinterpret_cast<wchar_t*>(g_answer.word + 4));
+    printf(", without room %lx\n", ask(0x470813, p, 24));
+    p = property(added);
+    printf("taken away: %lx", ask(0x470817, p, 8));
+    printf(", then %lx\n", ask(0x470813, p, 64));
+
+    printf("deleted: %lx", remove(added));
+    printf(", again %lx, listed %d\n", remove(added), listed(plain));
+    const wchar_t* names[] = {L"", L"@DRIVERS:", L"@NOWHERE:pntstore.inf_test", L"..\\pntstore.inf_test"};
+    for (auto* wrong : names)
+        printf("not a name: made %lx", open(wrong, 1)), printf(", deleted %lx\n", remove(wrong));
+}
