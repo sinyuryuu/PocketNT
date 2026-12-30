@@ -3,7 +3,6 @@
 #include <unistd.h>
 
 #include <chrono>
-#include <optional>
 #include <string_view>
 
 #include "../boot.hpp"
@@ -235,7 +234,7 @@ static NTSTATUS event_op(Call& c, int op, bool tells = true) {  // 0 set, 1 rese
     if (tells && c.arg(1)) *gp<u32>(c.arg(1)) = ev->get();
     ev->set(op != 1);
     if (op == 0 && making_accounts()) accounts_event(ev->name);
-    if (op == 2) ev->set(false);  // waiters that run before this see the pulse; good enough
+    if (op == 2) ev->set(false);  // who waited has it already (wake_object)
     return st::SUCCESS;
 }
 
@@ -378,6 +377,9 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
     std::unique_lock lk(wait_mutex());
     Waiter waiter;
     waiter.objects = &objs;
+    waiter.takes = true;
+    waiter.all = all;
+    waiter.thread = me;
     for (;;) {
         if (me && me->ending) return st::THREAD_IS_TERMINATING;
         if (alertable && me && !me->apcs.empty()) {
@@ -390,33 +392,15 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
             me->alerted = false;
             return st::ALERTED;
         }
-        bool shared = false;
-        for (auto& o : objs) shared |= o->cell != nullptr;
-        std::optional<ke::Guard> g;
-        if (shared) g.emplace();  // looking and taking are one step for every process
-        auto ready = [&](Object* o) { return !o->waitable() || o->signaled(me); };
-        if (all) {
-            bool ok = true;
-            for (auto& o : objs) ok = ok && ready(o.get());
-            if (ok) {
-                for (auto& o : objs) o->consume(me);
-                return st::SUCCESS;
-            }
-        } else {
-            for (size_t i = 0; i < objs.size(); ++i) {
-                if (ready(objs[i].get())) {
-                    objs[i]->consume(me);
-                    return static_cast<NTSTATUS>(i);
-                }
-            }
-        }
-        g.reset();
+        NTSTATUS result;
+        if (take_signaled(objs, all, me, result)) return result;
         if (timed) {
             if (Clock::now() >= deadline) return st::TIMEOUT;
             waiter.wait(lk, &deadline);
         } else {
             waiter.wait(lk);
         }
+        if (waiter.taken) return waiter.result;
     }
 }
 

@@ -51,14 +51,23 @@ struct Waiter {
     // Until something wakes it, or the deadline. wait_mutex() held. The caller looks for itself whether that was it.
     void wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_clock::time_point* deadline = nullptr);
 
+    // With `takes`, what is signaled goes to this wait at once, before the thread runs: who signals an object and then waits for it
+    // does not get it back. The wait has ended then, with `result`.
+    bool takes = false, all = false;
+    Thread* thread = nullptr;
+    bool taken = false;
+    NTSTATUS result = 0;
+
     std::condition_variable cv;
     Waiter *next = nullptr, *prev = nullptr;
     bool listed = false, woken = false;
 };
+// Whether a wait for these can end now. If so, it has what it waited for. wait_mutex() held.
+bool take_signaled(const std::vector<std::shared_ptr<Object>>& objects, bool all, Thread* thread, NTSTATUS& result);
 // All of these with wait_mutex() held, after the change.
 void wake_waiters();          // everyone: when it is not known whom a change is for
 void wake_shared();           // who waits for something that other processes change too
-void wake_object(Object& o);  // who waits for this object
+void wake_object(Object& o);  // who waits for this object, the longest first
 void wake_port(Object& port); // one thread that takes packets there, and who waits for the port itself
 void wake_alerted(Thread& t);
 // Waits that have no Waiter: only wake_waiters() ends them.

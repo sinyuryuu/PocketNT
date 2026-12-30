@@ -110,12 +110,36 @@ void wake_shared() {
     }
 }
 
+bool take_signaled(const std::vector<std::shared_ptr<Object>>& objects, bool all, Thread* thread, NTSTATUS& result) {
+    bool shared = false;
+    for (auto& o : objects) shared |= o->cell != nullptr;
+    ke::Guard g(shared);  // looking and taking are one step for every process
+    auto ready = [&](Object* o) { return !o->waitable() || o->signaled(thread); };
+    if (all) {
+        for (auto& o : objects)
+            if (!ready(o.get())) return false;
+        for (auto& o : objects) o->consume(thread);
+        result = st::SUCCESS;
+        return true;
+    }
+    for (size_t i = 0; i < objects.size(); ++i) {
+        if (!ready(objects[i].get())) continue;
+        objects[i]->consume(thread);
+        result = static_cast<NTSTATUS>(i);
+        return true;
+    }
+    return false;
+}
+
 void wake_object(Object& o) {
-    for (Waiter* w = g_waiters; w; w = w->next) {
-        if (w->woken || !w->objects) continue;
+    Waiter* oldest = g_waiters;
+    while (oldest && oldest->next) oldest = oldest->next;
+    for (Waiter* w = oldest; w; w = w->prev) {
+        if (!w->objects || w->taken) continue;
         for (auto& x : *w->objects)
             if (x.get() == &o || (o.cell && x->cell == o.cell)) {
-                wake(*w);
+                if (!w->takes) wake(*w);
+                else if ((w->taken = take_signaled(*w->objects, w->all, w->thread, w->result))) wake(*w);
                 break;
             }
     }
