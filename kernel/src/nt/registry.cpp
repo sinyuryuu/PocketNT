@@ -332,13 +332,33 @@ static bool setup_for_lsass(const std::u16string& value) {
     return making_accounts() && upcase(value) == u"SYSTEMSETUPINPROGRESS";
 }
 
-// services.exe asks whether a service is to start after the others. One that a program installed always is: Windows' own come
-// first, and programs that use COM wait for all that start by themselves.
-static bool starts_later(const std::u16string& name, RegNode& key) {
+// services.exe asks about a service that a program installed, and that starts by itself.
+static bool asks_of_programs(RegNode& key) {
     static const bool asks = narrow(process().image_path).ends_with("services.exe");
-    if (!asks || key.hive || upcase(name) != u"DELAYEDAUTOSTART") return false;
+    if (!asks || key.hive) return false;
     const RegValue *start = reg_value(key, u"Start"), *group = reg_value(key, u"Group");
     return start && !group && start->data.size() == 4 && start->data[0] == 2;
+}
+
+// Whether it is to start after the others: always. Windows' own come first, and programs that use COM wait for all that start by
+// themselves.
+static bool starts_later(const std::u16string& name, RegNode& key) { return upcase(name) == u"DELAYEDAUTOSTART" && asks_of_programs(key); }
+
+// Those that start later start one by one, each when the one before runs, and the local session manager is one of them. A service that
+// asks for the sessions before it says that it runs would wait for the session manager, and that for the service, until the service
+// manager gives up after two minutes. On Windows the session manager runs long before, so here they need it.
+static bool needs_sessions(const std::u16string& name, RegNode& key, const RegValue* v, RegValue& needs) {
+    if (upcase(name) != u"DEPENDONSERVICE" || (v && v->type != reg::REG_MULTI_SZ) || !asks_of_programs(key)) return false;
+    static const bool there = [] {
+        ResolvedPath lsm;
+        return nt_success(resolve_nt_path(u"\\SystemRoot\\System32\\lsm.dll", lsm)) && lsm.exists;
+    }();
+    if (!there) return false;
+    const std::u16string one(u"LSM\0\0", v && v->data.size() > 2 ? 4 : 5);
+    auto* p = reinterpret_cast<const u8*>(one.data());
+    needs = {name, reg::REG_MULTI_SZ, std::vector<u8>(p, p + one.size() * 2)};
+    if (one.size() == 4) needs.data.insert(needs.data.end(), v->data.begin(), v->data.end());
+    return true;
 }
 
 NTSYS(NtQueryValueKey) {
@@ -352,6 +372,8 @@ NTSYS(NtQueryValueKey) {
     PN_TRACE("    value %s\\%s%s", narrow(k->name).c_str(), narrow(name).c_str(), v ? "" : " (none)");
     static const RegValue kLater{u"DelayedAutostart", reg::REG_DWORD, {1, 0, 0, 0}};
     if (!v && starts_later(name, *k->node)) v = &kLater;
+    RegValue needs;
+    if (needs_sessions(name, *k->node, v, needs)) v = &needs;
     if (!v) return st::OBJECT_NAME_NOT_FOUND;
     std::vector<u8> blob;
     u32 fixed;
