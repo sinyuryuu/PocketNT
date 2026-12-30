@@ -812,6 +812,14 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
     return false;
 }
 
+// One that is made only when the program asks. It says where the pointer is, as the others do: a tip that a timer brings up goes
+// there (GetMessagePos).
+Msg message_now(u64 hwnd, u32 msg, u64 wp = 0, u64 lp = 0) {
+    Msg m{hwnd, msg, wp, lp, static_cast<u32>(now_ms())};
+    cursor_pos(m.x, m.y);
+    return m;
+}
+
 }  // namespace
 
 bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m) {
@@ -836,7 +844,7 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
         return true;
     }
     if (q.quit) {
-        m = Msg{0, WM_QUIT, static_cast<u64>(static_cast<i64>(q.exit_code)), 0, static_cast<u32>(now_ms())};
+        m = message_now(0, WM_QUIT, static_cast<u64>(static_cast<i64>(q.exit_code)));
         if (remove) q.quit = false;
         return true;
     }
@@ -844,7 +852,7 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
     receive_sent(c, q);
     if (q.paint_pending && in_range(lo, hi, WM_PAINT, WM_PAINT)) {
         if (Window* w = window_to_paint(c, q.tid)) {
-            Msg pm{w->hwnd, WM_PAINT, 0, 0, static_cast<u32>(now_ms())};
+            const Msg pm = message_now(w->hwnd, WM_PAINT);
             if (filter_ok(pm, hwnd, lo, hi)) {
                 if (remove) w->internal_paint = false;  // told once
                 m = pm;
@@ -868,14 +876,14 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
     }
     for (auto& tm : q.timers) {
         if (tm.due > t) continue;
-        Msg tmsg{tm.hwnd, tm.system ? WM_SYSTIMER : WM_TIMER, tm.id, tm.proc, static_cast<u32>(t)};
+        const Msg tmsg = message_now(tm.hwnd, tm.system ? WM_SYSTIMER : WM_TIMER, tm.id, tm.proc);
         if (!filter_ok(tmsg, hwnd, lo, hi)) continue;
         m = tmsg;
         if (remove) tm.due = t + std::max<u32>(tm.elapse, 10);
         return true;
     }
     for (auto it = q.idle.begin(); it != q.idle.end(); ++it) {  // tell_when_idle
-        Msg im{*it, 0x60, 0, 0, static_cast<u32>(t)};
+        const Msg im = message_now(*it, 0x60);
         if (!filter_ok(im, hwnd, lo, hi)) continue;
         m = im;
         if (remove) q.idle.erase(it);

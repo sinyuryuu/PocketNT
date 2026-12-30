@@ -82,6 +82,7 @@ if command -v zig >/dev/null; then
     guest layered -lgdi32 -luser32
     guest memorydc -lgdiplus -lgdi32 -luser32
     guest messages -luser32
+    guest messagepos -luser32
     guest automation -lole32 -loleaut32 -luser32
     guest msgwait -luser32
     guest threads -lgdi32 -luser32

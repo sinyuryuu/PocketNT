@@ -782,7 +782,7 @@ NTSYS(NtUserTranslateMessage) {
     q.accent = t.dead ? t.text[0] : 0;
     // WM_CHAR, WM_DEADCHAR and the same with Alt
     for (auto ch = t.text.rbegin(); ch != t.text.rend(); ++ch)
-        q.posted.push_front(Msg{w->hwnd, (alt ? 0x106u : 0x102u) + (t.dead ? 1 : 0), *ch, *gp<u64>(m + 0x18), static_cast<u32>(now_ms()), 0, 0, false});
+        q.posted.push_front(Msg{w->hwnd, (alt ? 0x106u : 0x102u) + (t.dead ? 1 : 0), *ch, *gp<u64>(m + 0x18), static_cast<u32>(now_ms()), input_state().x, input_state().y, false});
     return 1;
 }
 
