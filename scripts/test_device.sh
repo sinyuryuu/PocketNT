@@ -68,6 +68,7 @@ if command -v zig >/dev/null; then
     [ -n "${X86:-}" ] || guest atomics
     guest changes
     guest keyrights -ladvapi32 -lntdll
+    guest keysecurity -ladvapi32
     guest starting
     guest errormode -lntdll
     guest suspend -luser32

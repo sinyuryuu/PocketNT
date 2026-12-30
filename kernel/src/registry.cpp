@@ -324,7 +324,8 @@ std::vector<std::u16string> split(const std::u16string& path) {
 
 enum JournalOp : u32 { kCreateKey = 1, kDeleteKey = 2, kSetValue = 3, kDeleteValue = 4, kRenameKey = 5,
                        kCompacted = 6,    // the first record of a journal that compact_journal wrote
-                       kLater = 7 };      // its data are records, all of them of the key or below it
+                       kLater = 7,        // its data are records, all of them of the key or below it
+                       kSecurity = 8 };   // its data is a security descriptor
 
 // All processes of the session have the registry in their own memory and learn of each other's
 // changes from the journal: before anything is read, records others have added are applied.
@@ -472,6 +473,9 @@ u64 apply_records(u64 from, u64 to, size_t& applied) {
             case kRenameKey:
                 if (nt_success(reg_open(path, true, n))) reg_rename(*n, name);
                 break;
+            case kSecurity:
+                if (nt_success(reg_open(path, true, n))) reg_set_security(*n, std::string(reinterpret_cast<const char*>(data), size));
+                break;
             case kLater:
                 if (nt_success(reg_open(path, true, n)) && same_name(reg_path(*n), path)) {
                     n->later.push_back({from + at - size, from + at});
@@ -512,7 +516,7 @@ size_t record_size(const std::vector<u8>& in, size_t at) {
     auto num = [&](size_t i) { return u64{rd<u32>(in.data(), static_cast<u32>(i))}; };
     if (at + 20 > in.size()) return 0;
     const u64 op = num(at) & ~u64{kVolatile};
-    if (op < kCreateKey || op > kLater) return 0;
+    if (op < kCreateKey || op > kSecurity) return 0;
     size_t p = at + 8;
     for (int i = 0; i < 2; ++i) {
         if (p + 4 > in.size()) return 0;
@@ -685,6 +689,8 @@ void compact_journal(const std::string& path, const std::u16string& user_sid) {
         if (r.op == kSetValue || r.op == kDeleteValue) {
             std::u16string v = r.key + u'\0' + r.name;
             r.keep = !below_gone(r.key, true) && values.insert(v).second;
+        } else if (r.op == kSecurity) {  // like a value whose name no value can have
+            r.keep = !below_gone(r.key, true) && values.insert(r.key + u'\0' + u'\\' + u'\0').second;
         } else if (r.op == kCreateKey) {
             r.keep = !below_gone(r.key, true);
         } else if (r.op == kDeleteKey) {
@@ -983,7 +989,7 @@ void reg_wait_change(u64 end) {
 }
 
 u64 reg_find_changes(u64 from, const std::vector<RegWatch*>& watches) {
-    constexpr u32 kNames = 1, kValues = 4;  // REG_NOTIFY_CHANGE_NAME, _LAST_SET
+    constexpr u32 kNames = 1, kValues = 4, kDescriptors = 8;  // REG_NOTIFY_CHANGE_NAME, _LAST_SET, _SECURITY
     const u64 to = shared().end;
     if (from >= to || g_journal < 0) return to;
     if (std::all_of(watches.begin(), watches.end(), [](const RegWatch* w) { return w->changed; })) return to;
@@ -996,7 +1002,7 @@ u64 reg_find_changes(u64 from, const std::vector<RegWatch*>& watches) {
     std::u16string path;
     for (size_t at = 0, size; (size = record_size(in, at)); at += size) {
         const u32 op = rd<u32>(in.data(), static_cast<u32>(at)) & ~kVolatile, length = rd<u32>(in.data(), static_cast<u32>(at + 8));
-        if (op > kRenameKey) continue;
+        if (op > kRenameKey && op != kSecurity) continue;
         path.resize(length / 2);
         std::memcpy(path.data(), &in[at + 12], length);
         const bool value = op == kSetValue || op == kDeleteValue;
@@ -1005,6 +1011,7 @@ u64 reg_find_changes(u64 from, const std::vector<RegWatch*>& watches) {
             if (w->changed || path.size() < w->path.size() || !within(path, w->path)) continue;
             const bool self = path.size() == w->path.size();
             if (value) w->changed = (w->filter & kValues) && (self || w->tree);
+            else if (op == kSecurity) w->changed = (w->filter & kDescriptors) && (self || w->tree);
             else if (self) w->changed = op == kDeleteKey;  // whatever it listens for
             else w->changed = (w->filter & kNames) && (w->tree || parent == w->path.size());
         }
@@ -1831,6 +1838,14 @@ NTSTATUS reg_rename(RegNode& n, const std::u16string& name) {
     erase_kid(*n.parent, place_of(n));
     n.name = name;
     insert_kid(*n.parent, self);
+    return st::SUCCESS;
+}
+
+NTSTATUS reg_set_security(RegNode& n, const std::string& descriptor) {
+    RegistryLock lk;
+    if (n.deleted) return reg::KEY_DELETED;
+    n.security = descriptor;
+    journal(kSecurity, n, u"", 0, reinterpret_cast<const u8*>(descriptor.data()), descriptor.size());
     return st::SUCCESS;
 }
 
