@@ -68,8 +68,32 @@ static void setup(const GUID& what, const char* name) {
         SetupDiGetDeviceInstanceIdW(h, &v, id, 256, nullptr);
         SetupDiGetDeviceRegistryPropertyW(h, &v, SPDRP_DEVICEDESC, nullptr, reinterpret_cast<BYTE*>(text), sizeof text, nullptr);
         printf("%s: %ls\n  %ls, %ls\n", name, t->DevicePath, id, text);
+        // Its class has a key in the registry, or Device Manager leaves it out.
+        WCHAR cls[64] = L"-", key[128] = L"SYSTEM\\CurrentControlSet\\Control\\Class\\", in_registry[64] = L"-";
+        WCHAR* guid = key + wcslen(key);
+        DWORD n = sizeof in_registry;
+        SetupDiClassNameFromGuidW(&v.ClassGuid, cls, 64, nullptr);
+        SetupDiGetDeviceRegistryPropertyW(h, &v, SPDRP_CLASSGUID, nullptr, reinterpret_cast<BYTE*>(guid), 80, nullptr);
+        RegGetValueW(HKEY_LOCAL_MACHINE, key, L"Class", RRF_RT_REG_SZ, nullptr, in_registry, &n);
+        printf("  its class: %ls, in the registry %ls\n", cls, in_registry);
     }
     SetupDiDestroyDeviceInfoList(h);
+}
+
+// Its two devices in the list of all, as Device Manager has it.
+static void among_all(const char* when) {
+    static WCHAR ids[1 << 14];
+    CM_Get_Device_ID_ListW(nullptr, ids, 1 << 14, CM_GETIDLIST_FILTER_PRESENT);
+    int others = 0;
+    printf("among all devices %s:", when);
+    for (WCHAR* p = ids; *p; p += wcslen(p) + 1) {
+        if (!wcsstr(p, L"VID_045E")) { ++others; continue; }
+        DEVINST d = 0, up = 0;
+        WCHAR parent[200] = L"-";
+        if (!CM_Locate_DevNodeW(&d, p, CM_LOCATE_DEVNODE_NORMAL) && !CM_Get_Parent(&up, d, 0)) CM_Get_Device_IDW(up, parent, 200, 0);
+        printf(" %ls below %ls,", p, parent);
+    }
+    printf(" others %d\n", others > 5);
 }
 
 static void xinput(const char* when) {
@@ -147,6 +171,7 @@ int main() {
     printf("shaken %lu %lu\n", XInputSetState(0, &v), XInputSetState(1, &v));
     setup(kXusb, "controller");
     setup(kHid, "HID");
+    among_all("now");
 
     RAWINPUTDEVICELIST all[16];
     UINT n = 16, got = GetRawInputDeviceList(all, &n, sizeof all[0]);
@@ -204,6 +229,7 @@ int main() {
     for (int i = 0; i < 1500 && !g_gone; ++i) pump(), Sleep(10);
     printf("gone %d\n", g_gone);
     xinput("at last");
+    among_all("at last");
     send("j 0 0 0 0 0 0 0 0");
     for (int i = 0; i < 1500 && !g_told[0]; ++i) pump(), Sleep(10);
     Sleep(300), pump();

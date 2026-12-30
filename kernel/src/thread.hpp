@@ -16,6 +16,7 @@ namespace pn { extern bool g_ec; }
 #include <vector>
 #include <string>
 
+#include "hostinfo.hpp"
 #include "image.hpp"
 #include "object.hpp"
 
@@ -55,12 +56,14 @@ struct Apc {
 struct Thread : Object {
     Thread() : Object(ObjType::Thread) {}
     u64 tid = 0;
-    u64 teb = 0;
+    u64 teb = 0;          // 0 once it has ended: others read it, and what it points to, with wait_mutex() held
     u64 stack_base = 0;   // high end
     u64 stack_alloc = 0;  // allocation base
     u64 start = 0, param = 0;
     u32 exit_status = st::PENDING;
     bool exited = false;
+    u64 ended = 0;    // when, and
+    HostThread used;  // what it had used by then
     std::atomic<bool> hidden{false};  // ThreadHideFromDebugger: once set, it stays
     bool alerted = false;        // NtAlertThread
     u32 execution_state = 0;     // SetThreadExecutionState's flags that last
@@ -135,8 +138,8 @@ void trap_report_init();  // SIGUSR2 makes a thread log where it is
 // Per-thread setup: alternate signal stack and host x18 area.
 void trap_thread_init(Thread* th);
 
-// Starts a Windows thread at ntdll!LdrInitializeThunk; never returns.
-[[noreturn]] void run_initial_thread(Thread* th, const Context& ctx);
+// Runs a Windows thread from ntdll!LdrInitializeThunk to its end. Does not return for the first one of the process.
+void run_initial_thread(Thread* th, const Context& ctx);
 // Creates a host thread for a Windows thread.
 NTSTATUS create_thread(u64 start, u64 param, bool suspended, u64 stack_reserve, u64 stack_commit,
                        std::shared_ptr<Thread>& out);
@@ -172,8 +175,8 @@ NTSTATUS user_callback(Call& c, u32 api, const void* in, u32 len, std::vector<u8
 // returns its x0. Up to 8 arguments.
 u64 guest_call(Call& c, u64 fn, std::initializer_list<u64> args);
 
-// Delivers one pending user APC if any. Returns true when the context was redirected.
-bool deliver_apc(ucontext_t* uc, u32 status_for_x0);
+// Delivers one pending user APC if any; the thread goes on with x0 after it. Returns true when the context was redirected.
+bool deliver_apc(ucontext_t* uc, u64 x0);
 
 struct NtdllEntry {
     u64 base = 0;
@@ -184,6 +187,7 @@ extern NtdllEntry g_ntdll;
 
 // Allocates a TEB and stack for a new thread.
 NTSTATUS setup_thread_memory(Thread* th, u64 stack_reserve, u64 stack_commit);
+void free_thread_memory(Thread* th);  // when it runs no more, or never did
 u64 next_client_id();
 
 // Live threads of this process, by thread id.

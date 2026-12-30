@@ -7,4 +7,7 @@ C:\Windows\Temp: the user, D:P(A;OICI;FA;;;WD), may write
 C:\Program Files\Pnt Owners: Administrators, D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU), may write
 set: 1
 C:\Program Files\Pnt Owners: Administrators, D:P(A;OICI;FA;;;WD), may write
+self is the user: 1, 3; of a list 1: 0 3, 0 3
+self is the system: 0, 0; of a list 1: 5 0, 5 0
+self is nobody: 0, 0; of a list 1: 5 0, 5 0
 [exit 0]

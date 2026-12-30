@@ -18,7 +18,7 @@ struct BootConfig {
     u32 build = 26100;
     u32 cpus = 1;
     i32 screen_w = 1280, screen_h = 800;  // the display win32k draws on
-    u32 dpi = 96;                         // and its DPI, the same for as long as the session lasts
+    u32 dpi = 96;                         // and its initial DPI
 };
 extern BootConfig g_config;
 
@@ -33,6 +33,7 @@ std::vector<u8> default_activation_context(const std::u16string& program, u64 ba
 
 std::shared_ptr<Section> open_image_section(const std::u16string& nt_path, NTSTATUS& status);
 u64 system_time_100ns();
+u64 shown_time_100ns();  // as programs read it: up to a step behind
 bool deadline_of(u64 timeout_ptr, std::chrono::steady_clock::time_point& out);  // of an NT timeout; false: none
 u64 interrupt_time_100ns();
 u32 tick_count();

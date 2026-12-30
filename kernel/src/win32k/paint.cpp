@@ -1,4 +1,5 @@
 // Painting: visible regions, update areas, WM_PAINT, scrolling, and the window frame.
+#include <algorithm>
 #include <cstring>
 
 #include "../boot.hpp"
@@ -76,6 +77,16 @@ void repaint_children(Window* w, const Rect& area) {
         if (k->visible() && !intersect(area, k->rect()).empty()) invalidate(k, &area, true, true);
 }
 
+// w draws over the siblings below it that do not clip it. One of them whose ground was cleared ahead of its WM_PAINT, which is
+// still to come, clears it again then.
+void erase_siblings(Window* w, const Rect& area) {
+    if (!w->child() || area.empty() || (w->exstyle() & WS_EX_TRANSPARENT)) return;
+    for (Window* p = w->parent(); p; p = p->parent())
+        if (p->exstyle() & WS_EX_COMPOSITED) return;  // the other way round there
+    for (Window* k = w->next(); k; k = k->next())
+        if (k->visible() && k->cleared && !(k->style() & WS_CLIPSIBLINGS) && !intersect(area, k->update).empty()) k->erase = true;
+}
+
 void paint_frame(Call& c, Window* w) {
     w->ncpaint = false;
     w->frame_ours = false;
@@ -125,7 +136,7 @@ void erase_now(Call& c, Window* w) {
         if (!u.empty()) {
             repaint_children(w, u);
             u64 hdc = window_dc(w, false, &u);
-            if (send_message(c, w, 0x14 /*WM_ERASEBKGND*/, hdc, 0)) w->erase = false;
+            if (send_message(c, w, 0x14 /*WM_ERASEBKGND*/, hdc, 0)) w->erase = false, w->cleared = true;
             release_dc(hdc);
             if (w->dead) return;
         }
@@ -457,19 +468,15 @@ static Rects scroll_bits(Window* w, i32 dx, i32 dy, const Rect& area, const Rect
     ensure_surface(t);
     i32 ox = t->rect().left, oy = t->rect().top;
     if (!ok.empty() && !t->own_picture) {
-        Rect b = intersect(bounds(ok), offset(Rect{0, 0, t->surf_w, t->surf_h}, ox, oy));
-        std::vector<u32> copy(size_t(std::max(b.width(), 0)) * std::max(b.height(), 0));
-        for (i32 y = b.top; y < b.bottom; ++y)
-            for (i32 x = b.left; x < b.right; ++x) {
-                i32 sx = x - dx - ox, sy = y - dy - oy;
-                if (sx >= 0 && sy >= 0 && sx < t->surf_w && sy < t->surf_h)
-                    copy[size_t(y - b.top) * b.width() + (x - b.left)] = t->surf[size_t(sy) * t->surf_w + sx];
-            }
-        for (const Rect& r0 : ok) {
-            Rect r = intersect(r0, b);
-            for (i32 y = r.top; y < r.bottom; ++y)
-                std::memcpy(t->surf + size_t(y - oy) * t->surf_w + (r.left - ox),
-                            copy.data() + size_t(y - b.top) * b.width() + (r.left - b.left), size_t(r.width()) * 4);
+        const Rect all{ox, oy, ox + t->surf_w, oy + t->surf_h}, b = intersect(intersect(bounds(ok), all), offset(all, dx, dy));
+        // In place: first the rows, and in a row the parts, that nothing is still to be read from.
+        std::sort(ok.begin(), ok.end(), [&](const Rect& p, const Rect& q) { return dx > 0 ? p.left > q.left : p.left < q.left; });
+        for (i32 i = 0; i < b.height(); ++i) {
+            const i32 y = dy > 0 ? b.bottom - 1 - i : b.top + i;
+            u32* row = t->surf + ptrdiff_t(y - oy) * t->surf_w - ox;
+            for (const Rect& r0 : ok)
+                if (const Rect r = intersect(r0, b); y >= r.top && y < r.bottom)
+                    std::memmove(row + r.left, row - ptrdiff_t(dy) * t->surf_w + r.left - dx, size_t(r.width()) * 4);
         }
         damage(b);
     }
@@ -487,6 +494,35 @@ static void give_update(u64 hrgn, u64 prect, const Rects& fresh, Window* w) {  /
         region_changed(*rg);
     }
     if (prect) *gp<Rect>(prect) = bounds(local);
+}
+
+// What came free shows what was there before until the program has painted: nobody is to see that. A program that takes longer
+// is not waited for the next time.
+static void scrolled(Window* w, const Rects& fresh) {
+    constexpr u64 kPaintTime = 20;
+    if (fresh.empty()) return;
+    const u64 now = now_ms();
+    if (!w->paint_by) w->paint_by = now + kPaintTime;
+    if (w->paints_late || now >= w->paint_by) return;
+    Display& s = display();
+    if (!s.scroll_by) s.scroll_by = now + kPaintTime;  // not later for one that scrolls on and on
+    s.not_before = std::max(s.not_before, s.scroll_by);
+}
+
+// A part of w may have been painted last: whether that, or what it is in, is whole again after scrolling.
+void painted(Window* w) {
+    for (; w && w != desktop(); w = w->parent()) {
+        if (!w->paint_by) continue;
+        bool whole = !w->painting && w->update.empty();
+        each_descendant(w, [&](Window* k) { whole = whole && !k->painting && k->update.empty(); });
+        if (!whole) return;
+        w->paints_late = now_ms() > w->paint_by;
+        w->paint_by = 0;
+        Display& s = display();
+        if (!s.scroll_by || s.not_before != s.scroll_by) continue;
+        s.not_before = 0;
+        s.ev.notify_all();
+    }
 }
 
 // NtUserScrollWindowEx(hwnd, dx, dy, RECT* scroll, RECT* clip, hrgnUpdate, RECT* update, flags)
@@ -517,6 +553,7 @@ NTSYS(NtUserScrollWindowEx) {
     give_update(c.arg(5), c.arg(6), fresh, w);
     if (fl & 6 /*SW_INVALIDATE | SW_ERASE*/)
         for (const Rect& r : fresh) invalidate(w, &r, (fl & 4) != 0, true);
+    scrolled(w, fresh);
     return fresh.empty() ? 1 : fresh.size() == 1 ? 2 : 3;
 }
 
@@ -544,7 +581,10 @@ NTSYS(NtUserScrollDC) {
     Rect cl = w->client();
     Rect area = c.arg(3) ? from_client(w, *gp<Rect>(c.arg(3))) : cl;
     Rect clip = c.arg(4) ? from_client(w, *gp<Rect>(c.arg(4))) : cl;
-    give_update(c.arg(5), c.arg(6), scroll_bits(w, mirrored(w) ? -dx : dx, dy, area, clip), w);
+    const Rects fresh = scroll_bits(w, mirrored(w) ? -dx : dx, dy, area, clip);
+    give_update(c.arg(5), c.arg(6), fresh, w);
+    d->drew = false;
+    scrolled(w, fresh);
     return 1;
 }
 

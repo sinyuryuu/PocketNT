@@ -1,0 +1,13 @@
+devices: 0, as many as CM_Get_Device_ID_List 1, each by its name 1
+all properties: 0, some of each 1
+classes: 0, many 1, in words 1
+interfaces: 0
+the disk: by its class 1 1, by name 1 1, in the wrong case 0, by hardware 1 1; the others 1
+the disk or the root: 2; not started: 0 0; without a name: 0
+the disk, 2000 times not: 0 1; a number of no bytes (0): 0 0
+one: 0, 2, ROOT\DISK\0000
+one: 80070002, 0, -
+by a callback: 0, told 0, of the disk 1, of the end 1, closed
+and what changes: 0, told 0, of the disk 1, of the end 1, closed
+those of a list: 0, told 0, of the disk 1, of the end 1
+[exit 0]

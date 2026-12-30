@@ -1,0 +1,24 @@
+without a battery
+  power source: 4 bytes, 0
+  battery left: 4 bytes, 100
+  battery saver: 4 bytes, 0
+  display: 4 bytes, 1
+  monitor: 4 bytes, 1
+  session's display: 4 bytes, 1
+  standby: 4 bytes, 0
+on the battery
+  power source: 4 bytes, 1
+  battery left: 4 bytes, 83
+a little later
+  battery left: 4 bytes, 82
+a program that comes now
+  power source: 4 bytes, 1
+  battery left: 4 bytes, 82
+  battery saver: 4 bytes, 0
+  display: 4 bytes, 1
+  monitor: 4 bytes, 1
+  session's display: 4 bytes, 1
+  standby: 4 bytes, 0
+on the mains
+  power source: 4 bytes, 0
+[exit 0]

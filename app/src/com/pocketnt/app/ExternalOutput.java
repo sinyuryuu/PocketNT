@@ -604,9 +604,7 @@ final class ExternalOutput {
             if (b == null || getWidth() <= 0 || getHeight() <= 0) return;
             float scale = updateDst();
             if (dst.isEmpty()) return;
-            synchronized (b) {
-                canvas.drawBitmap(b, null, dst, paint);
-            }
+            Link.draw(canvas, b, dst, paint);
             if (!composing.isEmpty()) drawComposing(canvas, scale);
             drawCursor(canvas, b);
         }

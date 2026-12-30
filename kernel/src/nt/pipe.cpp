@@ -75,7 +75,7 @@ std::string address_base(const std::u16string& name) {
         struct stat sb;
         return fstat(win32k::kSessionFd, &sb) == 0 ? static_cast<u64>(sb.st_ino) : static_cast<u64>(getpid());
     }();
-    std::u16string upper = upcase(name);
+    std::u16string upper = fold(name);
     // Other names of the pipe of lsass, as the registry has them for the driver (Services\Npfs\Aliases).
     for (const char16_t* alias : {u"LSARPC", u"SAMR", u"NETLOGON"})
         if (upper == alias) upper = u"LSASS";
@@ -133,11 +133,11 @@ u32 instances(const std::u16string& name) {
 void remember_name(const std::u16string& name) {
     if (name.empty() || name.size() > 256) return;
     PipeNames& all = win32k::shared_state<PipeNames>(win32k::SLOT_PIPES);
-    const std::u16string up = upcase(name);
+    const std::u16string up = fold(name);
     all.lock.lock();
     const auto text = [&](u32 i) { return std::u16string(all.names[i].text, all.names[i].length); };
     u32 at = 0;
-    while (at < all.count && (all.names[at].length != name.size() || upcase(text(at)) != up)) ++at;
+    while (at < all.count && (all.names[at].length != name.size() || fold(text(at)) != up)) ++at;
     if (at < all.count && instances(name) > 1) {  // it stays as its first instance has it
         all.lock.unlock();
         return;

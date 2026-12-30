@@ -1,0 +1,31 @@
+neither clips
+  the line is above: yes
+  shown: painted LP, the page is seen
+  the line anew: painted L, the line is seen
+  the page anew: painted P, the page is seen
+  both anew: painted LP, the page is seen
+  both anew, the ground stays: painted LP, the line is seen
+  the page hidden: painted L, the line is seen
+  the page shown, the line anew: painted LP, the page is seen
+  the page anew, which wants the line: painted PL, the line is seen
+the page clips
+  the line is above: yes
+  shown: painted LP, the line is seen
+  the line anew: painted L, the line is seen
+  the page anew: painted P, the line is seen
+  both anew: painted LP, the line is seen
+  both anew, the ground stays: painted LP, the line is seen
+  the page hidden: painted L, the line is seen
+  the page shown, the line anew: painted LP, the line is seen
+  the page anew, which wants the line: painted PL, the line is seen
+the line clips
+  the line is above: yes
+  shown: painted LP, the page is seen
+  the line anew: painted L, the line is seen
+  the page anew: painted P, the page is seen
+  both anew: painted LP, the page is seen
+  both anew, the ground stays: painted LP, the line is seen
+  the page hidden: painted L, the line is seen
+  the page shown, the line anew: painted LP, the page is seen
+  the page anew, which wants the line: painted PL, the line is seen
+[exit 0]

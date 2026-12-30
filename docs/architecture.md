@@ -88,6 +88,7 @@ to be. What was not replaced traps, and the handler does its work.
 | Windows Notification Facility | `nt/wnf.cpp` |
 | File locks, share modes | `nt/lock.cpp` |
 | The mount manager | `nt/mount.cpp` |
+| Plug and Play: the devices that Device Manager lists | `nt/devices.cpp` |
 | The store of drivers: which packages there are. None of them runs | `nt/drivers.cpp` |
 
 **Waits.** One lock guards all signal states of a process. A thread that blocks registers a
@@ -227,8 +228,8 @@ GDI. It lives in `kernel/src/win32k`.
   characters the chosen font lacks.
 - **Game controllers** (`nt/pad.cpp`, `rawinput.cpp`). The app sends each state of one. For programs it is what an Xbox 360 controller
   is on Windows, two devices: an XUSB interface, which `XInput1_4.dll` finds, opens and asks, and a HID device with a description that
-  `hid.dll` can read, for DirectInput and raw input. The configuration manager's requests, which SetupAPI makes too, know these devices
-  and no others; who registered for news of devices gets them through a WNF state.
+  `hid.dll` can read, for DirectInput and raw input. The configuration manager's requests, which SetupAPI makes too, find these
+  interfaces and no others, and list the two among the other devices (`nt/devices.cpp`); who registered for news of devices gets them through a WNF state.
 - **Input** (`input.cpp`). Pointer, key and character events come from the app, or as lines from
   `POCKETNT_INPUT`. `TranslateMessage` maps a US layout; text from the phone's keyboard
   arrives as characters. The host also tells the app where the pointer is and its shape; with the
@@ -363,6 +364,7 @@ private files, or makes one on the phone (below). `libpntsound.so` is `pntsound`
 `Session` starts the kernel (`--session`) and lives as long as the app, kept alive by a foreground service.
 `MainActivity` shows the desktop, `ProgramActivity` one program's window. Each connects to the host's socket on its
 own, gets a frame buffer as shared memory with the rectangles that changed, and sends input (`Link`, `PanelView`).
+The host draws the next picture into that memory only when `Link` has said that it copied the last one.
 The desktop's connection also carries clipboard text, the list of windows, and requests to start programs.
 
 **Setup.** `setup/` is `pntsetup`, an Android program that reads Windows images: UDF in ISO files, and WIM with

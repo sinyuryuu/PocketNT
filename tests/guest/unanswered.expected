@@ -1,0 +1,7 @@
+a server ends in a call: the call fails
+a server ends after one callback: the call fails
+a server ends after three callbacks: the call fails
+a server ends in a callback: the call fails
+a server ends in an asynchronous call: the call fails
+a client ends in a callback: the callback fails
+[exit 0]

@@ -147,6 +147,19 @@ void wnf_forget(u64 name) {
     sh.states.erase(name);
 }
 
+u64 wnf_name(u32 number) { return static_cast<u32>((1 | number << 11) ^ kNameKey); }
+
+void wnf_set(u64 name, const void* data, u32 size) {
+    auto* bytes = static_cast<const u8*>(data);
+    {
+        Shared& sh = shared();
+        ke::Guard g;
+        const WnfState& state = sh.states[name];
+        if (state.stamp && std::equal(state.data.begin(), state.data.end(), bytes, bytes + size)) return;
+    }
+    wnf_publish(name, bytes, size);
+}
+
 // NtUpdateWnfStateData(name, data, size, type, scope, matching stamp, check stamp)
 NTSYS(NtUpdateWnfStateData) {
     const u64 name = *gp<u64>(c.arg(0));

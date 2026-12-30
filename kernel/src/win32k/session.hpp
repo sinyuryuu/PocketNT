@@ -32,6 +32,7 @@ void session_register();
 
 // A window of CoreMessaging's gets message 0x60 with 0 once nothing else is left in its thread's queue: it does what could wait.
 void tell_when_idle(u64 window);
+void tell_of_devices();  // all windows: there are more or fewer than before (WM_DEVICECHANGE)
 
 // ---- shared memory ------------------------------------------------------------------------
 
@@ -126,7 +127,7 @@ enum Slot {
     SLOT_SHARED, SLOT_USER_ATOMS, SLOT_GLOBAL_ATOMS, SLOT_CLASSES, SLOT_WINDOWS, SLOT_QUEUES, SLOT_MENUS,
     SLOT_CURSORS, SLOT_INPUT, SLOT_CARET, SLOT_ACCELS, SLOT_SCROLL, SLOT_CLIPBOARD, SLOT_DISPLAY, SLOT_HOOKS, SLOT_MSGMAPS,
     SLOT_SOCKETS, SLOT_KE, SLOT_ALPC, SLOT_REGISTRY, SLOT_LOGONS, SLOT_SESSION_DIBS, SLOT_API_HOOK, SLOT_PROC_HANDLES,
-    SLOT_WNF, SLOT_WINDOW_HOOKS, SLOT_GPU_INFO, SLOT_PIPES, SLOT_PIPE_WRITES, SLOT_PADS,
+    SLOT_WNF, SLOT_WINDOW_HOOKS, SLOT_GPU_INFO, SLOT_PIPES, SLOT_PIPE_WRITES, SLOT_DEVICES, SLOT_PADS,
     SLOT_COUNT = 32,
 };
 u64& session_slot(int i);
@@ -151,6 +152,9 @@ bool want_services();
 void want_event_log();  // after want_services
 void want_workstation();
 bool want_scheduler();  // whether it runs by now
+void user_manager_starts();
+bool user_manager_ready();  // it does not start just now
+bool want_user_manager();   // whether it runs by now
 // Waits until the desktop's visual style is loaded, which the host has UXInit.dll do when a program
 // first looks for it. Without a theme in the image it does nothing.
 void want_theme();

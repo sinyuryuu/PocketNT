@@ -111,6 +111,27 @@ static void accept_with_data() {
     closesocket(l);
 }
 
+// A closed socket is gone at once, also while a thread still waits for it: here for both of two, of which one never comes.
+static void closed_in_a_wait() {
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (sockaddr*)&a, sizeof a);
+    listen(l, 2);
+    a = name(l);
+    HANDLE both[] = {(HANDLE)l, CreateEventW(nullptr, TRUE, FALSE, nullptr)};
+    HANDLE t = CreateThread(nullptr, 0, [](void* p) WINAPI -> DWORD { return WaitForMultipleObjects(2, (HANDLE*)p, TRUE, 1000); }, both, 0, nullptr);
+    Sleep(200);
+    closesocket(l);
+    table("closed in a wait", TCP_TABLE_OWNER_PID_ALL, port_of(&a));
+    SOCKET other = socket(AF_INET, SOCK_STREAM, 0), again = socket(AF_INET, SOCK_STREAM, 0);
+    const bool connects = !connect(other, (sockaddr*)&a, sizeof a), binds = !bind(again, (sockaddr*)&a, sizeof a);
+    printf("then: connects %d, the port is free %d, still in the wait %d\n", connects, binds, WaitForSingleObject(t, 0) == WAIT_TIMEOUT);
+    closesocket(other), closesocket(again);
+    WaitForSingleObject(t, 5000);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     WSADATA w;
@@ -148,6 +169,7 @@ int main() {
     table("listeners", TCP_TABLE_OWNER_PID_LISTENER, port_of(&a));
     closesocket(c), closesocket(s), closesocket(l);
     table("after the end", TCP_TABLE_OWNER_PID_ALL, port_of(&a));
+    closed_in_a_wait();
 
     HANDLE h = nullptr;
     ResetEvent(o.hEvent);
@@ -183,7 +205,7 @@ int main() {
 
     ULONG length = 0;
     CONFIGRET e = CM_Get_Device_ID_List_SizeW(&length, nullptr, 0);
-    printf("list of devices: %lx, %lu\n", e, length);
+    printf("list of devices: %lx, %d\n", e, length > 1);
     GUID hid = {0x4D1E55B2, 0xF16F, 0x11CF, {0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30}};
     HDEVINFO d = SetupDiGetClassDevsW(&hid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
     SP_DEVINFO_DATA first = {};
@@ -191,7 +213,9 @@ int main() {
     SetLastError(0);
     BOOL any = d != INVALID_HANDLE_VALUE && SetupDiEnumDeviceInfo(d, 0, &first);
     printf("devices for input: %d, first: %d, %lu\n", d != INVALID_HANDLE_VALUE, any, GetLastError());
-    printf("classes of devices end with %lx\n", CM_Enumerate_Classes(0, &id, 0));
+    ULONG classes = 0;
+    while (classes < 10000 && !(e = CM_Enumerate_Classes(classes, &id, 0))) classes++;
+    printf("classes of devices end with %lx\n", e);
     online(all);
     accept_with_data();
     return 0;

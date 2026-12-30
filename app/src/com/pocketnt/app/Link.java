@@ -1,9 +1,15 @@
 package com.pocketnt.app;
 
 import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Message;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
@@ -20,6 +26,8 @@ import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -95,6 +103,7 @@ final class Link {
     private final String name;
     private final Listener listener;
     private final long window;  // the one it shows alone, 0: the desktop
+    private int dpi;  // desktop only, zero to keep the current DPI
     private int width, height;  // of the display, 0 while nobody sees it
     // Lines go out in order on one thread, so a drag never overtakes the tap before it.
     private final ExecutorService out = Executors.newSingleThreadExecutor();
@@ -105,6 +114,8 @@ final class Link {
 
     private IntBuffer shared;
     private volatile Bitmap frame;
+    private Bitmap next;  // the picture before that; the next change goes into it, so that it need not wait for a view that draws
+    private Rect last = new Rect();  // what changed between the two
     private int stride;
     private int[] row = new int[0];
 
@@ -119,8 +130,13 @@ final class Link {
 
     /** The display has another size now; 0, 0 when nobody sees it. */
     void size(int w, int h) {
+        size(w, h, 0);
+    }
+
+    void size(int w, int h, int nextDpi) {
         synchronized (this) {
-            if (w == width && h == height) return;
+            if (w == width && h == height && dpi == nextDpi) return;
+            dpi = nextDpi;
             width = w;
             height = h;
         }
@@ -128,7 +144,31 @@ final class Link {
     }
 
     private synchronized String hello() {
-        return (window == 0 ? "z " : "v " + window + " ") + width + " " + height;
+        return (window == 0 ? "z " : "v " + window + " ") + width + " " + height + (dpi > 0 ? " " + dpi : "");
+    }
+
+    // Only the desktop link may stop the private process group of its
+    // own child. Never signal a group inherited from the Android app.
+    boolean signalGroup(boolean stop) {
+        LocalSocket s = socket;
+        if (window != 0 || s == null || !open) return false;
+        try {
+            android.net.Credentials host = s.getPeerCredentials();
+            int pid = host.getPid();
+            if (pid <= 1 || host.getUid() != android.os.Process.myUid()) return false;
+            try (java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader("/proc/" + pid + "/stat"))) {
+                String stat = in.readLine();
+                if (stat == null) return false;
+                String[] fields = stat.substring(stat.lastIndexOf(')') + 2).split(" ", 4);
+                if (fields.length < 4 || Integer.parseInt(fields[1]) != android.os.Process.myPid()
+                        || Integer.parseInt(fields[2]) != pid) return false;
+            }
+            Os.kill(-pid, stop ? android.system.OsConstants.SIGSTOP : android.system.OsConstants.SIGCONT);
+            return true;
+        } catch (IOException | ErrnoException | RuntimeException e) {
+            Log.w(Kernel.TAG, "session group", e);
+            return false;
+        }
     }
 
     /** Windows was shut down, and said so. */
@@ -159,7 +199,7 @@ final class Link {
             LocalSocket s = new LocalSocket(LocalSocket.SOCKET_STREAM);
             try {
                 s.connect(new LocalSocketAddress(name, LocalSocketAddress.Namespace.ABSTRACT));
-                s.getOutputStream().write((hello() + "\n").getBytes(StandardCharsets.UTF_8));
+                s.getOutputStream().write((hello() + "\ng\n").getBytes(StandardCharsets.UTF_8));
                 synchronized (connected) {
                     socket = s;
                     connected.notifyAll();
@@ -226,9 +266,15 @@ final class Link {
         }
         stride = v[2] / 4;
         // What is in the memory can be of another size still. All of it is drawn next, and shown then.
-        Bitmap b = Bitmap.createBitmap(v[0], v[1], Bitmap.Config.ARGB_8888);
+        next = blank(v[0], v[1]);
+        frame = blank(v[0], v[1]);
+        last = new Rect();
+    }
+
+    private static Bitmap blank(int w, int h) {
+        Bitmap b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         b.setHasAlpha(false);
-        frame = b;
+        return b;
     }
 
     private void take(String line) {
@@ -319,7 +365,29 @@ final class Link {
         }
     }
 
-    /** Copies a part of the shared frame into the bitmap. The view draws under the same lock. */
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final List<Bitmap> DRAWN = new ArrayList<>();  // what Android has not taken the pixels of yet
+
+    /**
+     * Draws a frame in a view's onDraw. Android takes the pixels only after onDraw, before the main thread does anything
+     * else: they stay as they are until then, or half of the next frame would be seen.
+     */
+    static void draw(Canvas canvas, Bitmap frame, RectF to, Paint paint) {
+        synchronized (DRAWN) {
+            DRAWN.add(frame);
+        }
+        Message taken = Message.obtain(MAIN, () -> {
+            synchronized (DRAWN) {
+                DRAWN.remove(frame);
+                DRAWN.notifyAll();
+            }
+        });
+        taken.setAsynchronous(true);  // the next frame does not hold it up
+        MAIN.sendMessage(taken);
+        canvas.drawBitmap(frame, null, to, paint);
+    }
+
+    /** Copies a part of the shared frame into the bitmap that is not shown, and shows that. */
     private void copy(int x, int y, int w, int h) {
         if (shared == null || frame == null || w <= 0 || h <= 0) return;
         // Not copyPixelsFromBuffer: Windows has blue in the lowest byte, a bitmap red, and setPixels swaps them. The highest
@@ -330,9 +398,26 @@ final class Link {
             shared.position((y + j) * stride + x);
             shared.get(row, j * w, w);
         }
-        synchronized (frame) {
-            frame.setPixels(row, 0, w, x, y, w, h);
+        send("g");  // the host waits for it before it draws the next picture into the same memory
+        Rect changed = new Rect(x, y, x + w, y + h);
+        synchronized (DRAWN) {
+            try {
+                while (DRAWN.contains(next)) DRAWN.wait();
+            } catch (InterruptedException e) {
+                return;
+            }
+            if (!changed.contains(last)) {
+                Canvas rest = new Canvas(next);
+                rest.clipRect(last);
+                rest.clipOutRect(changed);
+                rest.drawBitmap(frame, 0, 0, null);
+            }
+            next.setPixels(row, 0, w, x, y, w, h);
         }
+        Bitmap old = frame;
+        frame = next;
+        next = old;
+        last = changed;
         listener.onFrame(frame);
     }
 

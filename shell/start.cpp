@@ -405,7 +405,7 @@ static void typed_changed() {
 static void item_menu(int item, POINT at) {
     const int program = g_items[item].program;
     auto pinned = std::find_if(g_pins.begin(), g_pins.end(), [&](const std::wstring &p) { return index_of(p) == program; });
-    HMENU menu = CreatePopupMenu();
+    HMENU menu = ui::popup_menu();
     AppendMenuW(menu, MF_STRING, 1, ui::word(pinned == g_pins.end() ? ui::Word::Pin : ui::Word::Unpin));
     AppendMenuW(menu, MF_STRING, 2, ui::word(ui::Word::ToDesktop));
     if (programs::can_limit(g_all[program])) AppendMenuW(menu, MF_STRING, 3, text_of(Text::NoAdmin));
@@ -426,7 +426,7 @@ static void item_menu(int item, POINT at) {
 }
 
 void power_menu(HWND owner, POINT at) {
-    HMENU menu = CreatePopupMenu();
+    HMENU menu = ui::popup_menu();
     AppendMenuW(menu, MF_STRING, 1, ui::word(ui::Word::ShutDown));
     AppendMenuW(menu, MF_STRING, 2, ui::word(ui::Word::Restart));
     UINT command = TrackPopupMenu(menu, Canvas::menu(TPM_RETURNCMD | TPM_BOTTOMALIGN | TPM_RIGHTALIGN), at.x, at.y, 0, owner, nullptr);

@@ -245,7 +245,7 @@ void pad_line(const char* a) {
         const u32 packet = p.packet;
         p = {};
         p.packet = packet + 1;
-        raw_pad_came(i, false), tell_watchers(i, false);
+        raw_pad_came(i, false), tell_watchers(i, false), tell_of_devices();
         return;
     }
     const bool fresh = !p.there;
@@ -257,7 +257,7 @@ void pad_line(const char* a) {
     Report& r = pads().past[i][p.packet % 256];
     r.seq = p.packet;
     make_report(p, r.data);
-    if (fresh) raw_pad_came(i, true), tell_watchers(i, true);
+    if (fresh) raw_pad_came(i, true), tell_watchers(i, true), tell_of_devices();
     raw_pad(i, p.packet);
 }
 
@@ -268,6 +268,14 @@ bool pad_report(int i, u32 seq, u8* out) {
     std::memcpy(out, pads().past[i][seq % 256].data, kReport);
     return true;
 }
+
+u32 pads_there() {
+    u32 all = 0;
+    for (int i = 0; i < kPads; ++i) all |= u32{pad_there(i)} << i;
+    return all;
+}
+
+std::u16string pad_id(int i, bool hid) { return id_of(i, hid); }
 
 bool pad_there(int i) { return i >= 0 && i < kPads && session_has(SLOT_PADS) && pads().pad[i].there; }
 
@@ -284,13 +292,13 @@ std::u16string pad_interfaces(const u8* guid) {
     return all;
 }
 
-void pad_property(const std::u16string& name, const u8* key, u32 id, u32* head, u32 room) {
+bool pad_property(const std::u16string& name, const u8* key, u32 id, u32* head, u32 room) {
     constexpr u32 kString = 0x12, kStrings = 0x2012, kGuid = 0xD, kBool = 0x11, kNumber = 7;  // DEVPROP_TYPE_*
     constexpr u8 kSelf[16] = {0xC8, 0x4F, 0xC3, 0x78, 0x4A, 0x10, 0xCA, 0x4A, 0x9E, 0xA4, 0x52, 0x4D, 0x52, 0x99, 0x6E, 0x57};
     constexpr u8 kInterface[16] = {0x6E, 0x51, 0x6E, 0x02, 0x14, 0xB8, 0x4B, 0x41, 0x83, 0xCD, 0x85, 0x6D, 0x6F, 0xEF, 0x48, 0x22};
     constexpr u8 kDevice[16] = {0x4E, 0x25, 0x5C, 0xA4, 0x1C, 0xDF, 0xFD, 0x4E, 0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0};
     constexpr u8 kStatus[16] = {0xC5, 0xA6, 0x40, 0x43, 0xFA, 0x93, 0x06, 0x47, 0x97, 0x2C, 0x7B, 0x64, 0x80, 0x08, 0xA5, 0xA7};
-    constexpr u8 kXnaClass[16] = {0x65, 0xA3, 0x1C, 0xD6, 0xF4, 0x5A, 0x86, 0x44, 0x99, 0x8B, 0x9D, 0xB7, 0x34, 0xC6, 0xCA, 0x3E};
+    constexpr u8 kXnaClass[16] = {0x65, 0xA3, 0x1C, 0xD6, 0xF4, 0x5A, 0x86, 0x44, 0x99, 0x8B, 0x9D, 0xB4, 0x73, 0x4C, 0x6C, 0xA3};
     constexpr u8 kHidSetup[16] = {0xA0, 0x17, 0x5A, 0x74, 0xD3, 0x74, 0xD0, 0x11, 0xB6, 0xFE, 0x00, 0xA0, 0xC9, 0x0F, 0x57, 0xDA};
     constexpr u8 kContainer[16] = {0x06, 0xD2, 0x7E, 0x8C, 0x8A, 0x3F, 0x27, 0x48, 0xB3, 0xAB, 0xAE, 0x9E, 0x1F, 0xAE, 0xFC, 0x6C};
     const std::u16string upper = upcase(name);
@@ -299,22 +307,21 @@ void pad_property(const std::u16string& name, const u8* key, u32 id, u32* head, 
     for (int k = 0; k < kPads * 2; ++k)
         if (pad_there(k / 2) && (upper == upcase(id_of(k / 2, k & 1)) || (upper.size() > 4 && upper.substr(4) == upcase(path_of(k / 2, k & 1)))))
             which = k / 2, hid = k & 1;
-    if (which < 0) return head[1] = upper[0] == u'{' ? 0xC0000225 : static_cast<u32>(st::OBJECT_NAME_NOT_FOUND), void();  // a class has no more to it
+    if (which < 0) return false;
     if (!key) {  // CM_DRP_*, the same by their older numbers, with the types of the registry
         constexpr u32 kOld[][2] = {{1, 2}, {2, 3}, {3, 4}, {5, 6}, {8, 9}, {9, 10}, {0xC, 13}, {0xD, 14}, {0x17, 24}};
         for (auto& o : kOld) {
             if (o[0] != id) continue;
             if (id == 9) {
-                constexpr char16_t kText[] = u"{d61ca365-5af4-4486-998b-9db734c6ca3e}", kHidText[] = u"{745a17a0-74d3-11d0-b6fe-00a0c90f57da}";
-                head[2] = sizeof kText, head[3] = 1;
-                if (room < 16 + sizeof kText) return head[1] = static_cast<u32>(st::BUFFER_TOO_SMALL), void();
-                return std::memcpy(head + 4, hid ? kHidText : kText, sizeof kText), void();
+                head[2] = sizeof kPadClass, head[3] = 1;
+                if (room < 16 + sizeof kPadClass) return head[1] = static_cast<u32>(st::BUFFER_TOO_SMALL), true;
+                return std::memcpy(head + 4, hid ? kPadHidClass : kPadClass, sizeof kPadClass), true;
             }
             pad_property(name, kDevice, o[1], head, room);
             head[3] = head[3] == kStrings ? 7 : 1;
-            return;
+            return true;
         }
-        return head[1] = 0xC0000225, void();
+        return head[1] = 0xC0000225, true;
     }
     u32 type = 0;
     std::vector<u8> value;
@@ -348,10 +355,11 @@ void pad_property(const std::u16string& name, const u8* key, u32 id, u32* head, 
         else if (id == 13) text(kString, u"Microsoft");
         else if (id == 24) text(kString, hid ? u"HID" : u"USB");
     }
-    if (!type) return head[1] = 0xC0000225, void();  // STATUS_NOT_FOUND
+    if (!type) return head[1] = 0xC0000225, true;  // STATUS_NOT_FOUND
     head[2] = static_cast<u32>(value.size()), head[3] = type;
-    if (room < 16 + value.size()) return head[1] = static_cast<u32>(st::BUFFER_TOO_SMALL), void();
+    if (room < 16 + value.size()) return head[1] = static_cast<u32>(st::BUFFER_TOO_SMALL), true;
     std::memcpy(head + 4, value.data(), value.size());
+    return true;
 }
 
 bool pad_motors(int i, u8& strong, u8& weak) {

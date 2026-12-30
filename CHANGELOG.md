@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.2
+
+- **Names in every alphabet.** `żółć.txt` and `ŻÓŁĆ.txt` are the same file, as on Windows. The same goes for the registry and other names. By VdanielVPL, [#567](https://github.com/everettjf/PocketNT/pull/567), and faster by BaranBey1331, [#560](https://github.com/everettjf/PocketNT/pull/560).
+- **Sleep** pauses all of Windows while you do something else: from the menu or the notification, or by itself after a time that you set (off by default). By felix021, [#565](https://github.com/everettjf/PocketNT/pull/565).
+- **Scale and resolution** change at once, without starting Windows anew. By felix021, [#554](https://github.com/everettjf/PocketNT/pull/554).
+- **A tap into a Command Prompt** or another console brings up the keyboard ([#612](https://github.com/everettjf/PocketNT/issues/612)).
+- **The computer's name** can be changed, for example by `Rename-Computer` in PowerShell. It counts from the next start on ([#618](https://github.com/everettjf/PocketNT/issues/618)).
+- **The form for a report** opens in the browser, since GitHub's app leaves its questions out ([#566](https://github.com/everettjf/PocketNT/issues/566)).
+- **32-bit programs that start many threads** no longer run out of memory after some 1800 of them. By asidko, [#579](https://github.com/everettjf/PocketNT/pull/579).
+- **Sockets close when the program closes them**, also while one of its threads waits. By asidko, [#588](https://github.com/everettjf/PocketNT/pull/588).
+- **Scrolling and moving**: no strip of old text at the edge, no tearing while a window is dragged, and no background is missing in windows that are larger than the screen ([#440](https://github.com/everettjf/PocketNT/issues/440)). By asidko, [#589](https://github.com/everettjf/PocketNT/pull/589), [#553](https://github.com/everettjf/PocketNT/pull/553) and [#550](https://github.com/everettjf/PocketNT/pull/550).
+- **Menus** of dark programs are dark, and large pictures beside their items fit. Timers go on while a menu is open. By asidko, [#586](https://github.com/everettjf/PocketNT/pull/586) and [#558](https://github.com/everettjf/PocketNT/pull/558).
+- **Installers** show no stray line across their first and last page. By asidko, [#615](https://github.com/everettjf/PocketNT/pull/615).
+- **Programs that ask who is logged on** no longer get the error 0x80070520. By asidko, [#593](https://github.com/everettjf/PocketNT/pull/593).
+- **A program whose service crashes** gets an error instead of waiting forever. By asidko, [#616](https://github.com/everettjf/PocketNT/pull/616).
+- **Device Manager** has its list of devices again ([#568](https://github.com/everettjf/PocketNT/issues/568)), and `pnputil` and programs that look for devices find the same ones. By asidko, [#551](https://github.com/everettjf/PocketNT/pull/551) and [#599](https://github.com/everettjf/PocketNT/pull/599).
+- **The times of programs that have ended** are kept, for PowerShell and others. By asidko, [#596](https://github.com/everettjf/PocketNT/pull/596).
+- **A crash** when a program queues a call for a thread that is just starting. By asidko, [#603](https://github.com/everettjf/PocketNT/pull/603).
+- **Windows that let others shine through** cost half the time on small processor cores ([#557](https://github.com/everettjf/PocketNT/pull/557)), and several questions of programs get the right answer ([#561](https://github.com/everettjf/PocketNT/pull/561), [#562](https://github.com/everettjf/PocketNT/pull/562), [#563](https://github.com/everettjf/PocketNT/pull/563), [#569](https://github.com/everettjf/PocketNT/pull/569), [#570](https://github.com/everettjf/PocketNT/pull/570), [#571](https://github.com/everettjf/PocketNT/pull/571), [#572](https://github.com/everettjf/PocketNT/pull/572)). By BaranBey1331.
+- **32-bit programs that write code** and ask for the protection 0x60000080 are not refused ([#610](https://github.com/everettjf/PocketNT/issues/610)).
+
 ## 0.3.1
 
 - **Torn pictures in programs that draw with Direct3D 11**, OpenTTD for one, whenever the window's width was no multiple of 8 ([#611](https://github.com/everettjf/PocketNT/issues/611)). It was so on every phone.

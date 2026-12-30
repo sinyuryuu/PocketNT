@@ -115,7 +115,7 @@ final class Report {
         ScrollView s = new ScrollView(a);
         s.addView(all);
         AlertDialog d = new AlertDialog.Builder(a).setTitle(R.string.report_what).setView(s)
-                .setPositiveButton(R.string.report_open, (e, x) -> Help.open(a, form(a, what.getText().toString().trim(), program.isChecked())))
+                .setPositiveButton(R.string.report_open, (e, x) -> Help.browse(a, form(a, what.getText().toString().trim(), program.isChecked())))
                 .setNegativeButton(R.string.close, null).create();
         d.setCanceledOnTouchOutside(false);
         d.show();

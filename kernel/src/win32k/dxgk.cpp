@@ -112,6 +112,10 @@ Object::~Object() {
     u64 whole = 0;
     if (owned) AddressSpace::get().free(memory, whole, MEM_RELEASE);
 }
+std::pair<std::u16string, std::u16string> shown_adapter() {
+    const bool gpu = have_gpu();
+    return {adapter_name(gpu), gpu ? u"POCKETNT" : u"BASICRENDER"};
+}
 std::mutex g_mu;
 std::condition_variable g_work_done;
 static std::unordered_map<u32, std::shared_ptr<Object>> g_objects;

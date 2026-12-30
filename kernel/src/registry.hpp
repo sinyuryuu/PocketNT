@@ -31,7 +31,7 @@ struct RegNode {
     Hive* hive = nullptr;
     u32 nk = 0;
     bool loaded = false;
-    // The keys below, sorted by upcased name: each is a cell of the hive as long as nobody has looked into it, or 1 + 2 * its
+    // The keys below, sorted by folded name: each is a cell of the hive as long as nobody has looked into it, or 1 + 2 * its
     // place in `made`. Some keys have tens of thousands below them, of which a process opens a few.
     std::vector<u32> kids;
     std::vector<std::shared_ptr<RegNode>> made;
@@ -64,6 +64,7 @@ private:
 void registry_init(const std::string& root, const std::u16string& user_sid);
 // The build number of the installed Windows, 0 if its registry has none.
 u32 installed_build();
+std::u16string computer_name();  // the one of this session
 
 // Loads a node's children and values from its hive, once.
 void reg_load(RegNode& n);
@@ -93,6 +94,9 @@ NTSTATUS reg_rename(RegNode& n, const std::u16string& name);
 const RegValue* reg_value(RegNode& n, const std::u16string& name);
 NTSTATUS reg_set_value(RegNode& n, const std::u16string& name, u32 type, const u8* data, size_t size);
 NTSTATUS reg_delete_value(RegNode& n, const std::u16string& name);
+
+// Other devices than before (nt/devices.cpp): their keys change, where they were read already.
+void reg_devices_changed(const std::vector<struct ListedDevice>& before);
 
 // Key objects (nt/registry.cpp) by path, to pass one to another process.
 struct Object;

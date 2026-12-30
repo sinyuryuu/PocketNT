@@ -144,6 +144,8 @@ private:
 };
 
 HandleTable& handles();
+// Closes a handle a program has, with what that means for files (nt/sync.cpp). `moved`: another program has the object now.
+NTSTATUS close_handle(u64 handle, bool moved = false);
 
 // Looks up a handle and checks its type. Pseudo handles are resolved by the caller.
 template <typename T>

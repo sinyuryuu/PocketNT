@@ -17,12 +17,16 @@ struct HostThread {
     u64 tid = 0;  // Windows'
     u64 user = 0, kernel = 0, created = 0;
     bool running = false;
+    u64 cpu = 0;  // both together; exact for this process' own
 };
-struct HostProcess {
-    u64 user = 0, kernel = 0, created = 0;  // 100 ns; created: a system time
+struct HostUsage {
+    u64 user = 0, kernel = 0, created = 0;  // 100 ns, in steps of 10 ms; created: a system time
+    u64 cpu = 0;                            // both together, exact
     u64 virtual_size = 0, working_set = 0, private_size = 0;
     u64 read_ops = 0, write_ops = 0, read_bytes = 0, write_bytes = 0;
     u32 faults = 0, handles = 0;
+};
+struct HostProcess : HostUsage {
     std::vector<HostThread> threads;
 };
 // Bytes that programs can still have; includes what Linux only caches.
@@ -42,6 +46,7 @@ u32 host_cpu_cur_mhz(u32 cpu);
 u32 host_cpu_max_mhz(u32 cpu);
 
 bool host_process(int host_pid, HostProcess& out, bool with_threads, u32 fields = HP_ALL);
+HostUsage host_usage(int host_pid, u32 fields);
 bool host_thread(int host_pid, u64 win_tid, HostThread& out);
 std::vector<int> host_thread_ids(int host_pid);
 

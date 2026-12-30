@@ -3,8 +3,11 @@ capabilities 0: type 1 1, buttons f3ff, motors ff ff
 shaken 0 1167
 controller: \\?\usb#vid_045e&pid_028e#pnt0#{ec87f1e3-c13b-4100-b5f7-8b84d54260cb}
   USB\VID_045E&PID_028E\PNT0, Xbox 360 Controller for Windows
+  its class: XnaComposite, in the registry XnaComposite
 HID: \\?\hid#vid_045e&pid_028e&ig_00#pnt0#{4d1e55b2-f16f-11cf-88cb-001111000030}
   HID\VID_045E&PID_028E&IG_00\PNT0, HID-compliant game controller
+  its class: HIDClass, in the registry HIDClass
+among all devices now: USB\VID_045E&PID_028E\PNT0 below HTREE\ROOT\0, HID\VID_045E&PID_028E&IG_00\PNT0 below USB\VID_045E&PID_028E\PNT0, others 1
 raw input: 045e:028e usage 1:5, data 1
   \\?\HID#VID_045E&PID_028E&IG_00#PNT0#{4d1e55b2-f16f-11cf-88cb-001111000030}
 asked to be told: 0
@@ -27,6 +30,7 @@ DirectInput: X 65535 Y 65535 Z 65408 Rx 32867 Ry 32966, hat 27000, buttons 0 0 0
 raw input: came 1, reports 1, the last 00 ff ff ff ff 64 80 c7 80 80 ff 28 1c
 gone 1
 XInput at last: 1167 1167, buttons 0000, triggers 0 0, sticks 0 0 0 0
+among all devices at last: others 1
 told of one that went 1, that came 1; raw input: came 2
 told no more: 0
 [exit 0]

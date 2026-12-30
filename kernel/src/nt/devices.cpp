@@ -1,0 +1,482 @@
+// The Plug and Play manager: which devices there are, and what is known of each.
+//
+// The devices are few, and those that PocketNT gives programs anyway: the computer, the processors, the display adapter, the disk,
+// the network and the sound; game controllers join them while they are there (nt/pad.cpp). They have no hardware identity that a driver
+// would be looked for by. The registry has their keys (Enum\ROOT\... and Control\Class\{...}\0000), as programs read these, too; they
+// are made when somebody first looks there.
+//
+// cfgmgr32.dll asks \Device\DeviceApi\CMApi. A request begins with its size, and names an object (a device, a class) by its kind and
+// text. It always succeeds; how it went is in the answer.
+#include "devices.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <mutex>
+
+#include "../boot.hpp"
+#include "../file.hpp"
+#include "../hardware.hpp"
+#include "../image.hpp"
+#include "../log.hpp"
+#include "../syscall.hpp"
+#include "../win32k/dxgk.hpp"
+#include "../win32k/session.hpp"
+#include "drivers.hpp"
+#include "nsi.hpp"
+#include "pad.hpp"
+
+namespace pn {
+
+namespace {
+
+constexpr const char16_t *kComputer = u"{4d36e966-e325-11ce-bfc1-08002be10318}", *kProcessor = u"{50127dc3-0f36-415e-a6cc-4cb3be910b65}",
+                         *kDisplay = u"{4d36e968-e325-11ce-bfc1-08002be10318}", *kDisk = u"{4d36e967-e325-11ce-bfc1-08002be10318}",
+                         *kNet = u"{4d36e972-e325-11ce-bfc1-08002be10318}", *kMedia = u"{4d36e96c-e325-11ce-bfc1-08002be10318}";
+constexpr const char16_t *kRoot = u"HTREE\\ROOT\\0", *kControlSet = u"\\REGISTRY\\MACHINE\\SYSTEM\\CurrentControlSet\\";
+
+std::u16string number(size_t n) {
+    char t[8];
+    std::snprintf(t, sizeof t, "%04zu", n);
+    return widen(t);
+}
+
+// What was removed or uninstalled: all programs do without it, like Windows with a device that it finds by itself, until the next scan.
+// One that was only removed can be set up again before, which is how a device is started anew.
+struct Removed {
+    std::atomic<u64> names[64];  // their hashes, with kUninstalled; 0: none
+};
+constexpr u64 kUninstalled = 1;
+Removed& removed() { return win32k::shared_state<Removed>(win32k::SLOT_DEVICES); }
+u64 hash_of(const std::u16string& id) { return (std::hash<std::u16string>{}(upcase(id)) | 2) & ~kUninstalled; }
+bool is_removed(const std::u16string& id) {
+    if (!win32k::session_has(win32k::SLOT_DEVICES)) return false;  // nothing ever was
+    return std::any_of(std::begin(removed().names), std::end(removed().names), [h = hash_of(id)](auto& n) { return (n & ~kUninstalled) == h; });
+}
+struct Found {
+    std::u16string kind;  // ROOT\\kind is what programs know it by, or this itself with a \\ in it
+    const char16_t *cls, *class_name;
+    std::u16string name, friendly, maker = u"PocketNT", instance;  // instance: its number if it has none
+    u32 index = 0;  // of one that comes and goes, so that the others keep their numbers
+    std::u16string parent = kRoot;
+};
+
+std::vector<ListedDevice> find_devices() {
+    std::vector<ListedDevice> all;
+    all.push_back({kRoot, u"", {}, {}, u""});
+    auto add = [&](const Found& f) -> ListedDevice& {
+        const std::u16string of_class = number(f.index ? f.index : std::count_if(all.begin(), all.end(), [&](auto& d) { return d.cls == f.cls; }));
+        const std::u16string hardware = (f.kind.find(u'\\') == f.kind.npos ? u"ROOT\\" : u"") + f.kind;
+        ListedDevice d{hardware + u"\\" + (f.instance.empty() ? of_class : f.instance), f.cls, {}, {}, f.cls + (u"\\" + of_class), f.parent};
+        d.values = {{u"HardwareID", hardware}, {u"DeviceDesc", f.name}, {u"ClassGUID", f.cls}, {u"Class", f.class_name}, {u"Driver", d.driver_key}};
+        if (!f.maker.empty()) d.values.push_back({u"Mfg", f.maker});
+        if (!f.friendly.empty()) d.values.push_back({u"FriendlyName", f.friendly});
+        d.driver = {{u"DriverDesc", f.friendly.empty() ? f.name : f.friendly}, {u"ProviderName", u"PocketNT"}};
+        all.push_back(std::move(d));
+        return all.back();
+    };
+    const HostSystemInfo& sys = host_system();
+    const HostCpuInfo& cpu = host_cpu();
+    add({u"COMPUTER", kComputer, u"Computer", u"ARM64-based PC", widen(sys.model), widen(sys.manufacturer)});
+    for (u32 i = 0; i < g_config.cpus; ++i) add({u"PROCESSOR", kProcessor, u"Processor", u"ARM64 Processor", widen(cpu.name), widen(cpu.vendor)});
+    // The names that Direct3D has for the adapter, and EnumDisplayDevices.
+    const auto [adapter, id] = win32k::dxgk::shown_adapter();
+    add({id, kDisplay, u"Display", adapter, u"", u""}).values[0].second += u'\0' + std::u16string(u"ROOT\\DISPLAY");
+    add({u"DISK", kDisk, u"DiskDrive", u"Disk drive", u"Android Storage"});  // as nt/volume.cpp says
+    for (const Interface& i : interfaces())
+        if (i.type == 6 || i.type == 71 || i.type == 243)
+            add({u"NET", kNet, u"Net", interface_description(i), u"", u"PocketNT", upcase(widen(i.name)), i.index}).driver.push_back({u"NetCfgInstanceId", i.guid});
+    add({u"MEDIA", kMedia, u"MEDIA", u"Android audio"});
+    const u32 pads = pads_there();  // once: one that goes meanwhile leaves no half behind
+    for (int k = 0; pads >> k / 2; ++k) {  // game controllers are two devices each
+        if (!(pads >> k / 2 & 1)) continue;
+        const bool hid = k & 1;
+        const std::u16string id = pad_id(k / 2, hid);
+        const size_t end = id.rfind(u'\\');
+        add({id.substr(0, end), hid ? kPadHidClass : kPadClass, hid ? u"HIDClass" : u"XnaComposite", hid ? u"HID-compliant game controller" : u"Xbox 360 Controller for Windows", u"",
+             u"Microsoft", id.substr(end + 1), k / 2 + 1u, hid ? pad_id(k / 2, false) : kRoot});
+    }
+    std::erase_if(all, [](auto& d) { return is_removed(d.id) || is_removed(d.parent); });  // last, so that the others keep their numbers
+    return all;
+}
+
+std::mutex g_mu;
+Devices g_listed;
+
+// Network cards come and go, and a program may have uninstalled something.
+Devices look_again() {
+    static std::mutex one_at_a_time;
+    std::lock_guard looking(one_at_a_time);
+    const Devices before = listed_devices();
+    auto now = std::make_shared<const std::vector<ListedDevice>>(find_devices());
+    if (*before == *now) return before;
+    {
+        std::lock_guard lk(g_mu);
+        g_listed = now;
+    }
+    reg_devices_changed(*before);
+    return now;
+}
+
+// Device Manager and others show the list anew when they are told. Who only asks for the list tells nobody: each would tell the others.
+void look_and_tell(bool news = false) {
+    const Devices before = listed_devices();
+    if (look_again() != before || news) win32k::tell_of_devices();
+}
+
+bool remove_device(const std::u16string& id, bool uninstall) {
+    const u64 h = hash_of(id), now = uninstall ? h | kUninstalled : h;
+    bool done = false;
+    for (auto& n : removed().names) {
+        u64 was = h;
+        done |= n.compare_exchange_strong(was, now) || was == (h | kUninstalled);
+    }
+    for (auto& n : removed().names)
+        if (u64 none = 0; !done) done = n.compare_exchange_strong(none, now);
+    look_and_tell();
+    return done;
+}
+// What was removed is there again: all of it by a scan, or one that is set up. Whether there was any.
+bool bring_back(const std::u16string* one = nullptr) {
+    bool some = false;
+    if (win32k::session_has(win32k::SLOT_DEVICES))
+        for (auto& n : removed().names)
+            if (u64 was = n; was && (!one || was == hash_of(*one))) some |= n.compare_exchange_strong(was, 0);
+    return some;
+}
+
+const ListedDevice* find_device(const std::vector<ListedDevice>& all, const std::u16string& id) {
+    for (const ListedDevice& d : all)
+        if (upcase(d.id) == upcase(id)) return &d;
+    return nullptr;
+}
+
+// ---- requests -------------------------------------------------------------------------------
+
+// The fields of a request, one after the other. A 32-bit program's pointers are smaller.
+class Fields {
+public:
+    Fields(u64 at, u32 len) : at_(at), base_(at), end_(at + len) {}
+    u32 word() { return take<u32>(); }
+    Guid guid() { return take<Guid>(); }
+    u64 pointer() { return g_wow ? take<u32>() : take<u64>(); }
+    // A pointer and, after it, how many bytes there are.
+    std::u16string text() {
+        const u64 p = pointer();
+        const u32 bytes = word();
+        std::u16string s;
+        if (p && bytes < 0x10000) s.assign(gp<char16_t>(p), bytes / 2);
+        return s.substr(0, s.find(u'\0'));
+    }
+
+private:
+    template <class T>
+    T take() {
+        constexpr u32 align = alignof(T);
+        at_ = base_ + ((at_ - base_ + align - 1) & ~u64{align - 1});
+        T v{};
+        if (at_ + sizeof v <= end_) std::memcpy(&v, gp<void>(at_), sizeof v);
+        at_ += sizeof v;
+        return v;
+    }
+    u64 at_, base_, end_;
+};
+
+constexpr u32 kNoDevice = 0xC000000E;  // STATUS_NO_SUCH_DEVICE
+enum Kind : u32 { kDevice = 1, kClass = 2 };
+using Answer = DeviceProperty;
+
+Answer failed(NTSTATUS s) { return {s, 0, {}}; }
+template <class T>
+Answer value(u32 type, const T& v) {
+    auto* p = reinterpret_cast<const u8*>(&v);
+    return {st::SUCCESS, type, {p, p + sizeof v}};
+}
+Answer text(const std::u16string& s, u32 type = kString) {
+    auto* p = reinterpret_cast<const u8*>(s.c_str());
+    return {st::SUCCESS, type, {p, p + s.size() * 2 + 2}};
+}
+// Several, each with its end, and the end of all.
+Answer list(const std::vector<std::u16string>& all) {
+    std::u16string s;
+    for (auto& one : all) s += one + u'\0';
+    return text(s, kStrings);
+}
+
+Answer from_registry(const std::u16string& key, const std::u16string& name, u32 type) {
+    RegistryLock lk;
+    std::shared_ptr<RegNode> n;
+    if (!nt_success(reg_open(kControlSet + key, false, n)) || !n) return failed(st::NOT_FOUND);
+    const RegValue* v = reg_value(*n, name);
+    if (!v) return failed(st::NOT_FOUND);
+    if (type == kGuid) {
+        Guid g;
+        std::u16string s(reinterpret_cast<const char16_t*>(v->data.data()), v->data.size() / 2);
+        return parse_guid(narrow(s), g) ? value(type, g) : failed(st::NOT_FOUND);
+    }
+    if (type == kBoolean) return value<u8>(type, 0xFF);
+    if (type == kString && v->data.size() > 1 && v->data[0] == '@') type = kIndirect;
+    return {st::SUCCESS, type ? type : v->type, v->data};
+}
+
+// A property, by the last part of its DEVPROPKEY and, below, its first.
+struct Property {
+    u32 pid;
+    const char16_t* value;
+    u32 type;
+};
+// The first parts, as in devpkey.h.
+constexpr Guid kDeviceProps = {0xa45c254e, 0x4efddf1c, 0xd1672080, 0xe050a846};  // a45c254e-df1c-4efd-8020-67d146a850e0
+constexpr Guid kStateProps = {0x4340a6c5, 0x470693fa, 0x647b2c97, 0xa7a50880};  // 4340a6c5-93fa-4706-972c-7b648008a5a7
+constexpr Guid kIdProps = {0x78c34fc8, 0x4aca104a, 0x4d52a49e, 0x576e9952};  // 78c34fc8-104a-4aca-9ea4-524d52996e57
+constexpr Guid kPresentProps = {0x540b947e, 0x45bc8b40, 0x0b6aa2a8, 0xa2bd4c89};  // 540b947e-8b40-45bc-a8a2-6a0b894cbda2
+constexpr Guid kDriverProps = {0xa8b865dd, 0x40942e3d, 0x93e597ad, 0xd6750ca7};  // a8b865dd-2e3d-4094-ad97-e593a70c75d6
+constexpr Guid kClassProps = {0x259abffc, 0x47ce50a7, 0xc96808af, 0x6633d7a7};  // 259abffc-50a7-47ce-af08-68c9a7d73366
+constexpr Guid kName = {0xb725f130, 0x101a47ef, 0x6002f1a5, 0xaceb9e8c};  // b725f130-47ef-101a-a5f1-02608c9eebac
+constexpr Property kOfDevice[] = {{2, u"DeviceDesc", kString}, {3, u"HardwareID", kStrings}, {4, u"CompatibleIDs", kStrings}, {6, u"Service", kString},
+                                  {9, u"Class", kString}, {10, u"ClassGUID", kGuid}, {11, u"Driver", kString}, {12, u"ConfigFlags", kUint32},
+                                  {13, u"Mfg", kString}, {14, u"FriendlyName", kString}, {15, u"LocationInformation", kString},
+                                  {17, u"Capabilities", kUint32}, {19, u"UpperFilters", kStrings}, {20, u"LowerFilters", kStrings}},
+                   kOfDriver[] = {{3, u"DriverVersion", kString}, {4, u"DriverDesc", kString}, {5, u"InfPath", kString}, {6, u"InfSection", kString},
+                                  {8, u"MatchingDeviceId", kString}, {9, u"ProviderName", kString}},
+                   kOfClass[] = {{2, u"ClassDesc", kString}, {3, u"Class", kString}, {4, u"Icon", kString}, {5, u"Installer32", kString},
+                                 {6, u"EnumPropPages32", kString}, {7, u"NoInstallClass", kBoolean}, {8, u"NoDisplayClass", kBoolean},
+                                 {9, u"SilentInstall", kBoolean}, {10, u"NoUseClass", kBoolean}, {12, u"IconPath", kStrings}};
+
+constexpr u32 kEnumerator = 24;  // of kDeviceProps, the first part of the device's name
+
+template <size_t N>
+Answer known(const Property (&all)[N], u32 pid, const std::u16string& key) {
+    for (const Property& p : all)
+        if (p.pid == pid) return from_registry(key, p.value, p.type);
+    return failed(st::NOT_FOUND);
+}
+
+// DN_DRIVER_LOADED, DN_STARTED, DN_NT_ENUMERATOR, DN_NT_DRIVER, and for the root of the tree DN_ROOT_ENUMERATED.
+u32 status_of(const ListedDevice& d) { return 0x180000A | (d.cls.empty() ? 1 : 0); }
+
+std::u16string enumerator(const ListedDevice& d) { return d.id.substr(0, d.id.find(u'\\')); }
+
+Answer device_property(const ListedDevice& d, const Guid& set, u32 pid) {
+    const std::u16string key = u"Enum\\" + d.id;
+    if (set == kName && pid == 10) {
+        Answer a = from_registry(key, u"FriendlyName", kString);
+        return nt_success(a.status) ? a : from_registry(key, u"DeviceDesc", kString);
+    }
+    if (set == kDeviceProps && pid == kEnumerator) return text(enumerator(d));
+    if (set == kDeviceProps) return known(kOfDevice, pid, key);
+    if (set == kDriverProps) return d.driver_key.empty() ? failed(st::NOT_FOUND) : known(kOfDriver, pid, u"Control\\Class\\" + d.driver_key);
+    if (set == kIdProps && pid == 256) return text(d.id);
+    if (set == kPresentProps && pid == 5) return value<u8>(kBoolean, 0xFF);  // IsPresent
+    if (set == kPresentProps && pid == 6) return value<u8>(kBoolean, 0);     // HasProblem
+    if (set == kStateProps) switch (pid) {
+        case 2: return value(kUint32, status_of(d));
+        case 3: return value(kUint32, 0u);  // no problem
+        case 8:  // Parent
+            if (!d.parent.empty()) return text(d.parent);
+            break;
+        case 9: {  // Children
+            std::vector<std::u16string> all;
+            for (const ListedDevice& c : *listed_devices())
+                if (c.parent == d.id) all.push_back(c.id);
+            if (all.empty()) break;
+            return list(all);
+        }
+    }
+    return failed(st::NOT_FOUND);
+}
+
+std::vector<PropertyKey> properties_of(const ListedDevice& d) {
+    std::vector<PropertyKey> all;
+    auto add = [&](const Guid& set, u32 pid) {
+        if (nt_success(device_property(d, set, pid).status)) all.push_back({set, pid});
+    };
+    add(kName, 10), add(kDeviceProps, kEnumerator), add(kIdProps, 256), add(kPresentProps, 5), add(kPresentProps, 6);
+    for (u32 pid : {2, 3, 8, 9}) add(kStateProps, pid);
+    for (const Property& p : kOfDevice) add(kDeviceProps, p.pid);
+    for (const Property& p : kOfDriver) add(kDriverProps, p.pid);
+    return all;
+}
+
+Answer class_property(const std::u16string& id, const Guid& set, u32 pid) {
+    const std::u16string key = u"Control\\Class\\" + id;
+    if (set == kName && pid == 10) pid = 2;
+    else if (set != kClassProps) return failed(st::NOT_FOUND);
+    return known(kOfClass, pid, key);
+}
+
+// The names of the keys below Control\Class.
+std::vector<std::u16string> classes() {
+    std::vector<std::u16string> all;
+    RegistryLock lk;
+    std::shared_ptr<RegNode> n;
+    if (!nt_success(reg_open(std::u16string(kControlSet) + u"Control\\Class", false, n)) || !n) return all;
+    reg_load(*n);
+    for (auto& kid : reg_kids(*n)) all.push_back(kid->name);
+    return all;
+}
+
+}  // namespace
+
+std::vector<std::u16string> all_listed(Listed what) {
+    if (what == Listed::Class) return classes();
+    std::vector<std::u16string> all;
+    for (const ListedDevice& d : *look_again()) all.push_back(d.id);
+    return all;
+}
+DeviceProperty property_of(Listed what, const std::u16string& name, const PropertyKey& key) {
+    if (what == Listed::Class) return class_property(name, key.set, key.pid);
+    const Devices all = listed_devices();
+    const ListedDevice* d = find_device(*all, name);
+    return d ? device_property(*d, key.set, key.pid) : failed(st::NOT_FOUND);
+}
+std::vector<PropertyKey> properties_of(Listed what, const std::u16string& name) {
+    if (what == Listed::Device) {
+        const Devices all = listed_devices();
+        const ListedDevice* d = find_device(*all, name);
+        return d ? properties_of(*d) : std::vector<PropertyKey>{};
+    }
+    std::vector<PropertyKey> all{{kName, 10}};
+    for (const Property& p : kOfClass) all.push_back({kClassProps, p.pid});
+    std::erase_if(all, [&](auto& k) { return !nt_success(class_property(name, k.set, k.pid).status); });
+    return all;
+}
+
+bool has_devices(const std::u16string& cls) {
+    for (const char16_t* c : {kComputer, kProcessor, kDisplay, kDisk, kNet, kMedia, +kPadClass, +kPadHidClass})
+        if (upcase(cls) == upcase(c)) return true;
+    return false;
+}
+
+Devices listed_devices() {
+    static const Devices first = std::make_shared<const std::vector<ListedDevice>>(find_devices());
+    std::lock_guard lk(g_mu);
+    return g_listed ? g_listed : first;
+}
+
+NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info) {
+    if (!out || out_len < 8) return st::INVALID_PARAMETER;
+    if (driver_database(code, in, in_len, out, out_len)) return info = out_len, st::SUCCESS;
+    // An answer without data behind it: its size, the status, and up to three more.
+    auto words = [&](std::initializer_list<u32> all) {
+        info = std::min<u64>(all.size() * 4, out_len);
+        std::memcpy(gp<void>(out), all.begin(), info);
+        return st::SUCCESS;
+    };
+    Fields f(in, in_len);
+    f.word();  // its size
+    const u32 options = f.word();
+    Answer a = failed(st::NOT_FOUND);
+    static std::atomic<u32> pads;  // the controllers that were there last time
+    if (const u32 now = pads_there(); pads.exchange(now) != now) look_again();
+    if (code == 0x470803) {  // a list of devices: options are those of CM_Get_Device_ID_List; filter
+        const std::u16string filter = upcase(f.text());
+        std::vector<std::u16string> all;
+        for (const ListedDevice& d : *look_again())
+            if (options & 0x80 ? upcase(d.cls) == filter : options & 1 ? upcase(d.id).starts_with(filter + u"\\") : !(options & 0x7E)) all.push_back(d.id);
+        a = list(all);
+    } else if (code == 0x470807) {  // the interfaces of a class: only controllers have any
+        const Guid cls = f.guid();
+        a = text(pad_interfaces(reinterpret_cast<const u8*>(&cls)), kStrings);
+    } else if (code == 0x47080B) {  // the names of all of a kind: options, kind, index
+        const u32 kind = f.word(), index = f.word();
+        RegistryLock lk;
+        std::shared_ptr<RegNode> n;
+        a = failed(st::NO_MORE_ENTRIES);
+        if (kind == kDevice && index < 2) a = text(index ? u"ROOT" : u"HTREE");  // what devices are named after
+        if (kind == kClass && nt_success(reg_open(std::u16string(kControlSet) + u"Control\\Class", false, n))) {
+            reg_load(*n);
+            if (index < n->kids.size()) a = text(reg_kid(*n, index)->name);
+        }
+    } else {  // of one object: options, kind, name, and what is asked
+        const u32 kind = f.word();
+        const std::u16string name = f.text();
+        if (code == 0x47084F) {  // 1 sets a device up, 2 looks for those below it
+            const u32 how = f.word();
+            look_and_tell(how == 1 ? bring_back(&name) : how == 2 && bring_back());
+        }
+        const Devices listed = listed_devices();
+        const std::vector<ListedDevice>& all = *listed;  // the first is the root, and parents come before their children
+        const ListedDevice* d = kind == kDevice ? find_device(all, name) : nullptr;
+        const std::u16string key = d ? u"Enum\\" + d->id : u"Control\\Class\\" + name;
+        if (code == 0x47084B && d != &all[0] && (d || is_removed(name)))  // uninstall: most have removed it before
+            return words({8, remove_device(name, true) ? 0 : static_cast<u32>(st::UNSUCCESSFUL)});
+        if (kind != kClass && (code == 0x470813 || code == 0x47081B) && out_len >= 20) {  // of a controller or its interface: what is not known there may be here
+            Fields more = f;
+            const Guid set = code == 0x470813 ? more.guid() : Guid{};
+            std::memset(gp<void>(out), 0, out_len);
+            u32* head = gp<u32>(out);
+            if (pad_property(name, code == 0x470813 ? reinterpret_cast<const u8*>(&set) : nullptr, more.word(), head, out_len) && (!d || head[1] != static_cast<u32>(st::NOT_FOUND)))
+                return info = out_len, st::SUCCESS;
+        }
+        if (!d && kind != kClass) return words({8, kNoDevice});
+        if (!d && code != 0x470813 && code != 0x47081B && code != 0x470863) return st::INVALID_DEVICE_REQUEST;
+        const bool root = d == &all[0];
+        switch (code) {
+        case 0x470843: return words({8, 0});  // whether it is there
+        case 0x470827: return words({20, 0, status_of(*d), 0, 0});  // its state: DN_*, CM_PROB_*
+        case 0x47084F: return words({8, 0});  // done above
+        case 0x47082B: {  // how deep in the tree
+            u32 depth = 0;
+            for (const ListedDevice* up = d; up && !up->parent.empty(); up = find_device(all, up->parent)) ++depth;
+            return words({12, 0, depth});
+        }
+        case 0x470813: {  // a property: DEVPROPKEY
+            const Guid set = f.guid();
+            const u32 pid = f.word();
+            a = d ? device_property(*d, set, pid) : class_property(name, set, pid);
+            break;
+        }
+        case 0x47081B: {  // a value in the registry: CM_DRP_*, which are the numbers of the properties, less one
+            const u32 pid = f.word() + 1;
+            if (d && pid == kEnumerator) a = text(enumerator(*d), reg::REG_SZ);
+            else for (const Property& p : kOfDevice)
+                if (p.pid == pid) a = from_registry(key, p.value, 0);
+            break;
+        }
+        case 0x47080F: {  // the keys of its properties: here the type is how many
+            const std::vector<PropertyKey> keys = properties_of(*d);
+            auto* p = reinterpret_cast<const u8*>(keys.data());
+            a = {st::SUCCESS, static_cast<u32>(keys.size()), {p, p + keys.size() * sizeof keys[0]}};
+            break;
+        }
+        case 0x470823: {  // a relative: 1 its parent, 2 its first child, 3 its next sibling
+            const u32 which = f.word();
+            const ListedDevice* to = which == 1 && !root ? find_device(all, d->parent) : nullptr;
+            for (const ListedDevice* o = which == 2 ? &all[0] : which == 3 ? d + 1 : all.data() + all.size(); !to && o != all.data() + all.size(); ++o)
+                if (o->parent == (which == 2 ? d->id : d->parent)) to = o;
+            a = to ? text(to->id) : failed(kNoDevice);
+            break;
+        }
+        case 0x470833:  // away with it: 1 remove, 3 disable, which none can be. Who objects is in the answer
+            if (f.word() == 1 && !root && remove_device(d->id, false)) return words({20, 0, 0, 0, 0});
+            a = text(d->id, 10);    // PNP_VetoNonDisableable
+            a.status = 0x80000028;  // STATUS_PLUGPLAY_QUERY_VETOED
+            break;
+        case 0x47085B:    // the key of a device: access; options 0x11 its own, 0x12 its driver's
+        case 0x470863: {  // the key of a class: access
+            const u32 access = f.word();
+            const bool drivers = options == 0x12;
+            if (d && drivers && d->driver_key.empty()) return words({8, kNoDevice});
+            std::shared_ptr<Object> k = open_key_path(kControlSet + (!d ? key : drivers ? u"Control\\Class\\" + d->driver_key : key + u"\\Device Parameters"));
+            if (!k) return words({8, static_cast<u32>(st::OBJECT_NAME_NOT_FOUND)});
+            const u64 handle = handles().insert(k, access);
+            return words({16, 0, static_cast<u32>(handle), static_cast<u32>(handle >> 32)});
+        }
+        default:
+            PN_INFO("[devices] request 0x%x not supported", code);
+            return st::INVALID_DEVICE_REQUEST;
+        }
+    }
+    // {its size with the first ULONG of the data; the status; how many bytes follow; their type; data}
+    const u32 bytes = static_cast<u32>(a.data.size());
+    if (bytes > (out_len < 20 ? 0 : out_len - 20)) a.status = st::BUFFER_TOO_SMALL;
+    const u32 head[4] = {20, static_cast<u32>(a.status), bytes, a.type};
+    std::memset(gp<void>(out), 0, out_len);
+    std::memcpy(gp<void>(out), head, std::min<u32>(sizeof head, out_len));
+    if (bytes && a.status != st::BUFFER_TOO_SMALL) std::memcpy(gp<void>(out + sizeof head), a.data.data(), bytes);
+    info = out_len;
+    return st::SUCCESS;
+}
+
+}  // namespace pn

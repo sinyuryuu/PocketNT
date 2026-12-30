@@ -118,8 +118,39 @@ inline void transparent_blit_row(u32* d, const u32* s, i32 n, u32 key) {
     }
 #endif
     for (; x < n; ++x) {
-        u32 p = s[x];
+        const u32 p = s[x];
         if ((p & 0xFFFFFF) != key) d[x] = p;
+    }
+}
+
+// Constant-alpha blend matching host.cpp's mix(s, d, a) channel formula.
+inline void mix_row(u32* d, const u32* s, i32 n, u8 alpha) {
+    if (n <= 0) return;
+    i32 x = 0;
+#if defined(__ARM_NEON)
+    const uint8x8_t va = vdup_n_u8(alpha);
+    const uint8x8_t vi = vdup_n_u8(uint8_t(255 - alpha));
+    const uint16x8_t v128 = vdupq_n_u16(128);
+    for (; x + 8 <= n; x += 8) {
+        uint8x8x4_t p = vld4_u8(reinterpret_cast<const uint8_t*>(s + x));
+        uint8x8x4_t q = vld4_u8(reinterpret_cast<const uint8_t*>(d + x));
+        for (int c = 0; c < 3; ++c) {
+            uint16x8_t sum = vmlal_u8(vmull_u8(p.val[c], va), q.val[c], vi);
+            sum = vaddq_u16(sum, v128);
+            q.val[c] = vshrn_n_u16(vaddq_u16(sum, vshrq_n_u16(sum, 8)), 8);
+        }
+        q.val[3] = vdup_n_u8(0);  // as below
+        vst4_u8(reinterpret_cast<uint8_t*>(d + x), q);
+    }
+#endif
+    const u32 a = alpha, inv = 255 - a;
+    for (; x < n; ++x) {
+        const u32 p = s[x], q = d[x];
+        auto two = [&](u32 u, u32 v) {
+            const u32 w = u * a + v * inv + 0x800080;
+            return (w + (w >> 8 & 0xFF00FF)) >> 8 & 0xFF00FF;
+        };
+        d[x] = two(p & 0xFF00FF, q & 0xFF00FF) | two(p >> 8 & 0xFF, q >> 8 & 0xFF) << 8;
     }
 }
 

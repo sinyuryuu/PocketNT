@@ -11,5 +11,6 @@ constexpr u32 kSystemRequired = 1, kDisplayRequired = 2;  // as ES_SYSTEM_REQUIR
 u32 power_required(u64 now);      // what the session's programs need together; now: win32k::now_ms()
 void power_reap();                // forgets processes that died
 void power_thread_gone(Thread& th);
+void power_changed();             // display().battery has: tells who watches the power settings
 
 }  // namespace pn

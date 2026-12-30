@@ -1,0 +1,19 @@
+what came free, painted by WM_PAINT: on the screen painted
+what came free, painted by the program itself: on the screen painted
+a program that paints nothing: scrolled on the screen
+by -110,-7: 32770 right, 0 wrong
+by -5,-7: 53490 right, 0 wrong
+by 0,-7: 54570 right, 0 wrong
+by 5,-7: 53490 right, 0 wrong
+by 110,-7: 32770 right, 0 wrong
+by -110,0: 34100 right, 0 wrong
+by -5,0: 56150 right, 0 wrong
+by 0,0: 57300 right, 0 wrong
+by 5,0: 56150 right, 0 wrong
+by 110,0: 34100 right, 0 wrong
+by -110,7: 32770 right, 0 wrong
+by -5,7: 53490 right, 0 wrong
+by 0,7: 54570 right, 0 wrong
+by 5,7: 53490 right, 0 wrong
+by 110,7: 32770 right, 0 wrong
+[exit 0]

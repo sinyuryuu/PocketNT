@@ -69,12 +69,39 @@ static NTSTATUS log_on() {
                         &session, &token, &quotas, &sub);
 }
 
+static void report(const wchar_t *what, LONG status) {
+    wchar_t text[80];
+    wsprintfW(text, L"pntshell: %s (%08x)\n", what, status);
+    OutputDebugStringW(text);
+}
+
 int log_user_on() {
     NTSTATUS s = log_on();
-    if (s) {
-        wchar_t text[80];
-        wsprintfW(text, L"pntshell: the user cannot log on (%08x)\n", s);
-        OutputDebugStringW(text);
-    }
+    if (s) report(L"the user cannot log on", s);
     return s;
+}
+
+int present_user() {
+    // The service takes the user to be in the session of who tells it.
+    DWORD session = 1;
+    HANDLE me, user;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_ADJUST_SESSIONID, &me) ||
+        !SetTokenInformation(me, TokenSessionId, &session, sizeof(session)))
+        return 1;
+    auto find = [](const wchar_t *dll, const char *name) { return reinterpret_cast<void *>(GetProcAddress(LoadLibraryW(dll), name)); };
+    auto query = reinterpret_cast<BOOL(WINAPI *)(ULONG, HANDLE *)>(find(L"wtsapi32.dll", "WTSQueryUserToken"));
+    auto inform = reinterpret_cast<HRESULT(WINAPI *)(HANDLE)>(find(L"usermgrcli.dll", "UMgrInformUserLogon"));
+    if (!query || !inform) return 1;
+    HRESULT result = E_FAIL;
+    for (int i = 0; i < 250 && FAILED(result); i++) {  // it has only begun to start
+        if (i) Sleep(20);
+        if (!query(session, &user)) {
+            result = HRESULT_FROM_WIN32(GetLastError());
+            continue;
+        }
+        result = inform(user);
+        CloseHandle(user);
+    }
+    if (FAILED(result)) report(L"the User Manager does not take the user", result);
+    return FAILED(result);
 }

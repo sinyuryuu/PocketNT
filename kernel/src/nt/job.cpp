@@ -164,30 +164,21 @@ NTSYS(NtQueryInformationJobObject) {
     switch (cls) {
         case 1: case 8: {  // JobObjectBasicAccountingInformation, JobObjectBasicAndIoAccountingInformation
             b.resize(cls == 1 ? 48 : 96);
-            u64 user = 0, kernel = 0, read_ops = 0, write_ops = 0, read_bytes = 0, write_bytes = 0;
-            for (ke::Cell* p : ke::processes()) {
-                if (!ke::in_job(p, job) || !p->host_pid) continue;
-                HostProcess h;
-                if (!host_process(p->host_pid, h, false)) continue;
-                user += h.user;
-                kernel += h.kernel;
-                read_ops += h.read_ops;
-                write_ops += h.write_ops;
-                read_bytes += h.read_bytes;
-                write_bytes += h.write_bytes;
-            }
-            put64(0x00, user);
-            put64(0x08, kernel);
-            put64(0x10, user);
-            put64(0x18, kernel);
+            HostUsage all = job->used;
+            for (ke::Cell* p : ke::processes())
+                if (ke::in_job(p, job) && p->host_pid) ke::add_usage(all, p->ended ? p->used : host_usage(p->host_pid, HP_STAT | HP_IO));
+            put64(0x00, all.user);
+            put64(0x08, all.kernel);
+            put64(0x10, all.user);
+            put64(0x18, all.kernel);
             put32(0x24, job->total);
             put32(0x28, job->active);
             put32(0x2C, job->terminated);
             if (cls == 8) {
-                put64(0x30, read_ops);
-                put64(0x38, write_ops);
-                put64(0x48, read_bytes);
-                put64(0x50, write_bytes);
+                put64(0x30, all.read_ops);
+                put64(0x38, all.write_ops);
+                put64(0x48, all.read_bytes);
+                put64(0x50, all.write_bytes);
             }
             break;
         }

@@ -1,0 +1,6 @@
+1280x800 system=144 device=144 window=144 changes=1
+960x640 system=144 device=144 window=144 changes=1
+800x600 system=192 device=192 window=192 changes=2
+1280x800 system=96 device=96 window=96 changes=3
+exit code 0
+[exit 0]

@@ -96,6 +96,7 @@ w -120             wheel one notch towards the user
 p some text        put this on the clipboard
 h 120              wheel to the right
 z 1600 900         the screen gets this size
+B 2387             the battery: 83 %, plus 256 as there is one, 512 on the mains, 1024 charging, 2048 discharging
 d 0                write the list of windows to the log
 r<TAB>explorer.exe<TAB>C:\   start a program, with tabs between its arguments
 ```
@@ -192,11 +193,13 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
 | `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed, also as a program opens it |
 | `changes` | Directory change notifications, file attributes and times |
+| `devices`, `devquery` | The list of devices as Device Manager reads it, Uninstall and the scan; the same list and the classes by query, as `pnputil` asks |
 | `sharing` | Share modes, and files that are mapped, run or deleted while open |
 | `profile` | `LoadUserProfile` keeps the person's own profile |
 | `answers` | what programs are told about sockets, jobs, processes, memory and window classes, and the counters Task Manager reads; services that share processes |
 | `hardware` | processor identity, topology, caches, frequencies, SMBIOS, system identity and DXGI through the standard Windows interfaces |
 | `clients` | Services go on when many of their clients end, some of them in the middle of a call, and so do programs that copy handles to one that ends |
+| `unanswered` | One side of a remote procedure call ends in the middle of it, and the other one's call fails |
 | `drivers` | The driver store refuses a package that is not signed, for that; and the database that Windows keeps it in |
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
@@ -206,18 +209,25 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `packet` | Characters that no key stands for |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
 | `repaint` | `WM_PAINT` without anything to paint, for programs that ask for the next frame |
+| `scrollpaint` | A window that scrolls is not seen before the program has painted what came free; what moves is right |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
 | `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
+| `powersettings` | Who watches the source of power, the battery or the display hears the value at once, and when it changes |
+| `bits` | A download job takes a file: the User Manager knows the user, and the service may call the user's programs |
 | `opening` | Files and links lead to a program that is there; the picture of the desktop is kept, and windows hear of a new one |
+| `cases` | Files, and keys and values of the registry, are found by names in another case, with letters beyond a to z, and are not made twice; a file is renamed to its own name in another case; programs get capital and small letters, and compare names, as on Windows |
 | `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
 | `threads` | Suspending, inspecting, redirecting and ending threads |
+| `newapc` | APCs for a thread that has just been made run before its own routine |
+| `threadends` | Threads leave no memory behind, whichever way they end, so that a 32-bit program does not run out of room for new ones |
 | `firsthand` | A program that hears of every exception first, as Java does, hears of none from Windows' own libraries |
 | `layered` | A window with a picture from `UpdateLayeredWindow` shows that picture, whatever is painted into it |
+| `memorydc` | A memory DC says that it is one, and GDI+ draws on all of its bitmap, the right way up and in its colours, also past the size of the screen |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
 | `winhooks` | Window hooks, and the hook of the message loop |
 | `focus` | The focus and the keys go to a child window of another thread, as WebView2's page is |
@@ -228,6 +238,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `clip` | A program keeps the mouse in a part of the screen, until it lets go or another one comes to the front |
 | `guards` | Several threads come to one guard page at once: one gets the exception, the others go on |
 | `resting` | The mouse rests, and the window under it changes: it hears of the mouse, as when that moves |
+| `times` | The processor time of processes, threads and jobs, also of those that have ended |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
 | `style` | The visual style is there when the user is logged on before it is loaded |
 | `protect` | Data protected as the first thing in a session, when `lsass.exe` is only starting |

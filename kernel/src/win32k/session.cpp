@@ -449,6 +449,9 @@ void session_init(int w, int h, const std::string& socket, const std::vector<std
     snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(g_session_base));
     setenv("POCKETNT_SESSION", at, 1);
     display_init(w, h);
+    // The Android UI must stay responsive while the whole Windows process
+    // group sleeps. Do this before the zygote or any of its helpers fork.
+    if (!socket.empty() && std::getenv("POCKETNT_PRIVATE_GROUP")) setpgid(0, 0);
     zygote_start();
 
     // The write end stays open in every process of the session; the host reads end of file

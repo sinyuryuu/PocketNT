@@ -1,14 +1,18 @@
 // Visual styles: the hook by which uxtheme.dll takes part in every process' default window
 // behaviour, and the news that the style changed. host.cpp has the style loaded when a program first
 // looks for it.
+#include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <functional>
+#include <utility>
 
+#include "../image.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
 #include "internal.hpp"
+#include "menu.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -29,6 +33,35 @@ bool copy_string(char16_t (&to)[N], u64 us) {
     return true;
 }
 constexpr u32 kSrvApiHook = 0x10;  // SERVERINFO's flag that makes user32 ask for the hook
+
+// Has user32 load a DLL, and call its function `init` if there is a name. The program holds the DLL from then on.
+u64 client_load_library(Call& c, const char16_t* dll, const char16_t* init) {
+    struct {
+        u32 size, capture;
+        u64 count, pad[3];
+        UnicodeString dll, init;
+        char16_t text[330];
+    } in{};
+    static_assert(offsetof(decltype(in), dll) == 0x28);
+    // The callback runs in this address space and can read the strings where they are. A 32-bit one only sees what is low.
+    const u64 low = g_wow ? heap_alloc(sizeof in.text) : 0;
+    char16_t* to = low ? gp<char16_t>(low) : in.text;
+    for (auto [us, text] : {std::pair{&in.dll, dll}, std::pair{&in.init, init}}) {
+        const size_t n = std::char_traits<char16_t>::length(text);
+        if (!n) continue;
+        std::memcpy(to, text, (n + 1) * 2);
+        us->Length = static_cast<u16>(n * 2);
+        us->MaximumLength = us->Length + 2;
+        us->Buffer = reinterpret_cast<u64>(to);
+        to += n + 1;
+    }
+    std::vector<u8> out;
+    user_callback(c, CB_ClientLoadLibrary, &in, sizeof in, &out);
+    if (low) heap_free(low);
+    u64 module = 0;
+    if (out.size() >= 8) std::memcpy(&module, out.data(), 8);
+    return module;
+}
 }  // namespace
 
 // NtUserRegisterUserApiHook(dll, init function, dll for 32 bits, its function), all UNICODE_STRING*
@@ -52,40 +85,32 @@ NTSYS(NtUserUnregisterUserApiHook) {
 
 // user32 calls this from its entry points until the hook is in the process.
 NTSYS(NtUserLoadUserApiHook) {
-    struct {
-        u32 size, capture;
-        u64 count, pad[3];
-        UnicodeString dll, init;
-        char16_t text[330];
-    } in{};
-    static_assert(offsetof(decltype(in), dll) == 0x28);
+    ApiHook h;
     {
         UserGuard g;
         if (!session_has(SLOT_API_HOOK) || !api_hook().set) return 0;
-        std::memcpy(in.text, api_hook().dll, sizeof api_hook().dll);
-        std::memcpy(in.text + 260, api_hook().init, sizeof api_hook().init);
+        h = api_hook();
     }
-    // The callback runs in this address space and can read the strings where they are.
     thread_local bool busy = false;
     if (busy) return 0;
     busy = true;
-    // A 32-bit one only sees what is low.
-    const u64 low = g_wow ? heap_alloc(sizeof in.text) : 0;
-    if (low) std::memcpy(gp<void>(low), in.text, sizeof in.text);
-    auto point = [&](UnicodeString& us, const char16_t* text) {
-        us.Length = static_cast<u16>(std::char_traits<char16_t>::length(text) * 2);
-        us.MaximumLength = us.Length + 2;
-        us.Buffer = low ? low + static_cast<u64>(text - in.text) * 2 : reinterpret_cast<u64>(text);
-    };
-    point(in.dll, in.text);
-    point(in.init, in.text + 260);
-    std::vector<u8> out;
-    user_callback(c, CB_ClientLoadLibrary, &in, sizeof in, &out);
-    if (low) heap_free(low);
+    const u64 module = client_load_library(c, h.dll, h.init);
     busy = false;
-    u64 module = 0;
-    if (out.size() >= 8) std::memcpy(&module, out.data(), 8);
     return module != 0;
+}
+
+// Programs ask uxtheme for dark menus (SetPreferredAppMode), and nobody else hears of it. Two exports of it without names tell
+// what has come of that: ShouldAppsUseDarkMode, from the program's wish and the user's setting, and IsDarkModeAllowedForApp.
+bool wants_dark_menus(Call& c) {
+    // Another thread may free uxtheme meanwhile, or be still loading it. So the program loads it once more, for good.
+    static std::atomic<u64> held;
+    if (!held && loaded_dll(u"UXTHEME.DLL")) held = client_load_library(c, u"uxtheme.dll", u"");
+    if (!held) return false;
+    for (u32 ordinal : {139u, 132u}) {
+        const u64 ask = pe_export(held, ordinal);
+        if (!ask || !(call_client_proc(c, nullptr, ask, false, 0, 0, 0) & 0xFF)) return false;  // the answer is a byte
+    }
+    return true;
 }
 
 // uxtheme's news of another style, in place of the messages winlogon's side would send.

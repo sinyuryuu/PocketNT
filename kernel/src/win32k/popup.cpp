@@ -16,11 +16,43 @@ constexpr u32 TPM_CENTERALIGN = 0x4, TPM_RIGHTALIGN = 0x8, TPM_VCENTERALIGN = 0x
               TPM_NONOTIFY = 0x80, TPM_RETURNCMD = 0x100, TPM_LAYOUTRTL = 0x8000;
 // At 96 DPI.
 constexpr i32 kRow = 22, kGap = 7, kLeft = 30, kRight = 20, kArrow = 14;
-constexpr u32 kHot = 0x90C8F6, kFace = 0xF2F2F2, kEdge = 0xCCCCCC, kLine = 0xD7D7D7;
+
+// The colours of Windows' own style for menus (the classes Menu and DarkMode::Menu). What a menu is drawn with: see look_of.
+struct Look {
+    u32 face, edge, line, hot, hot_gray, ink, gray;
+};
+constexpr Look kLight{0xF9F9F9, 0xE5E5E5, 0xD7D7D7, 0x90C8F6, 0xECECEC, 0x000000, 0x9F9F9F},
+               kDark{0x2B2B2B, 0x808080, 0x3E3E3E, 0x414141, 0x2B2B2B, 0xFFFFFF, 0x6D6D6D};
+
+// The brush that a program gave the menu (MENUINFO.hbrBack), if it can be painted with.
+std::shared_ptr<Brush> brush_of(const Menu& m) {
+    auto b = m.brush && m.brush != stock_object(18 /*DC_BRUSH*/) ? gdi_get_as<Brush>(m.brush, GDI_BRUSH) : nullptr;
+    return b && b->style != 1 /*BS_NULL*/ ? b : nullptr;
+}
+
+// What the kernel draws itself has to be seen on that brush. Without one: dark if the program has asked for it.
+const Look& look_of(const Menu& m, bool dark) {
+    auto b = brush_of(m);
+    if (!b) return dark ? kDark : kLight;
+    if (b->style || b->pattern) return kLight;
+    const u32 c = b->color;
+    return (c & 0xFF) * 3 + (c >> 8 & 0xFF) * 6 + (c >> 16 & 0xFF) < 1280 ? kDark : kLight;
+}
+
+void paint_back(Painter& p, const Menu& m, const Look& look, const Rect& r) {
+    if (brush_of(m)) fill_brush(p.d, offset(p.place(r), -p.d.top_x, -p.d.top_y), m.brush);
+    else p.fill(r, look.face);
+}
 
 i32 width_of(const std::u16string& s, bool bold) {
     auto f = font_instance(u"Segoe UI", dp(-12), bold ? 700 : 400, false, false, false, 1);
     return f ? line_width(*f, s) : static_cast<i32>(s.size()) * 7;
+}
+
+// The bitmap that is shown beside an item (MENUITEMINFO.hbmpItem). Small numbers are Windows' own pictures, -1 and all of an
+// owner-drawn item are drawn by the program.
+std::shared_ptr<Bitmap> picture_of(const MenuItem& x) {
+    return x.bmp > 16 && !x.owner_drawn() && !x.separator() ? gdi_get_as<Bitmap>(x.bmp, GDI_BITMAP) : nullptr;
 }
 
 std::u16string shortcut(const MenuItem& x) {
@@ -33,7 +65,9 @@ struct Level {
     i32 sel = -1;
     i32 content = 0, scroll = 0;  // height of all items, and what is scrolled off the top
     i32 view = 0;                 // height shown for items
+    i32 left = 0;                 // where the text begins, after the pictures and check marks
     bool arrows = false;
+    bool dark = false;            // as the program wanted its menus when this one was opened
 };
 
 void bar_unselect(Window* w) {
@@ -104,9 +138,10 @@ struct Tracker {
         }
     }
 
-    // Lays items out from (3, 3); returns the size with the border.
-    static void lay_out(Menu* m, i32& cx, i32& cy) {
+    // Lays items out from (3, 3); returns the size with the border, and where the text begins.
+    static void lay_out(Menu* m, i32& cx, i32& cy, i32& left) {
         i32 text = dp(60), keys = 0;
+        left = dp(kLeft);
         for (MenuItem& x : m->items) {
             if (x.separator()) continue;
             bool bold = x.state & MFS_DEFAULT;
@@ -114,11 +149,14 @@ struct Tracker {
             else text = std::max(text, width_of(item_label(x), bold) + (x.bmp == ~0ull ? x.cx : 0));
             std::u16string s = shortcut(x);
             if (!s.empty()) keys = std::max(keys, width_of(s, false) + dp(24));
+            if (auto b = picture_of(x)) left = std::max(left, b->width + dp(14));
         }
-        cx = dp(kLeft) + text + keys + dp(kRight) + 6;
+        cx = left + text + keys + dp(kRight) + 6;
         i32 y = 0;
         for (MenuItem& x : m->items) {
-            i32 h = x.separator() ? dp(kGap) : (x.owner_drawn() && x.measured) ? std::max(x.cy, (x.type & MFT_OWNERDRAW) ? 1 : dp(kRow)) : dp(kRow);
+            i32 h = x.separator() ? dp(kGap) : dp(kRow);
+            if (x.measured && x.owner_drawn()) h = (x.type & MFT_OWNERDRAW) ? std::max(x.cy, 1) : std::max(x.cy, h);
+            else if (auto b = picture_of(x)) h = std::max(h, b->height + dp(4));
             x.rc = Rect{3, y, cx - 3, y + h};
             y += h;
         }
@@ -145,9 +183,11 @@ struct Tracker {
         Rect r = item_rect(l, x), view = view_rect(l);
         if (intersect(r, view).empty()) return;
         bool hot = l.sel == i, gray = (x.state & MFS_GRAYED) != 0;
-        p.fill(r, hot && !x.separator() ? (gray ? 0xE6E6E6 : kHot) : kFace, view);
-        if (x.separator()) {
-            p.fill(Rect{r.left + dp(kLeft) - 2, (r.top + r.bottom) / 2, r.right - 2, (r.top + r.bottom) / 2 + 1}, kLine, view);
+        const Look& look = look_of(*m, l.dark);
+        if (hot && !x.separator() && !(x.type & MFT_OWNERDRAW)) p.fill(r, gray ? look.hot_gray : look.hot, view);
+        else paint_back(p, *m, look, intersect(r, view));
+        if (x.separator() && !(x.type & MFT_OWNERDRAW)) {
+            p.fill(Rect{r.left + l.left - 2, (r.top + r.bottom) / 2, r.right - 2, (r.top + r.bottom) / 2 + 1}, look.line, view);
             return;
         }
         if ((x.type & MFT_OWNERDRAW) || x.bmp == ~0ull) {
@@ -178,9 +218,10 @@ struct Tracker {
         }
         const MenuItem& y = m->items[static_cast<size_t>(i)];
         if (y.type & MFT_OWNERDRAW) return;
-        u32 ink = gray ? 0x6D6D6D : 0;
+        u32 ink = gray ? look.gray : look.ink;
+        const i32 middle = r.left + dp(13) + (l.left - dp(kLeft)) / 2;  // of a picture or a check mark
         if (y.state & MFS_CHECKED) {
-            i32 cx = r.left + dp(13), cy = (r.top + r.bottom) / 2;
+            i32 cx = middle, cy = (r.top + r.bottom) / 2;
             if (y.type & MFT_RADIOCHECK) {
                 p.fill(Rect{cx - dp(1), cy - dp(3), cx + dp(3), cy + dp(3)}, ink, view);
                 p.fill(Rect{cx - dp(2), cy - dp(2), cx + dp(4), cy + dp(2)}, ink, view);
@@ -190,36 +231,34 @@ struct Tracker {
                     p.line(cx - dp(1), cy + dp(3) + k, cx + dp(5), cy - dp(3) + k, ink);
                 }
             }
-        } else if (y.bmp && y.bmp != ~0ull && y.bmp > 16) {
-            if (auto b = gdi_get_as<Bitmap>(y.bmp, GDI_BITMAP)) {
-                i32 bx = r.left + dp(13) - b->width / 2, by = (r.top + r.bottom - b->height) / 2;
-                Dc src;
-                src.surface = b;
-                src.user = p.d.user;
-                HeapBlock attr(dca::Size);  // blit reads the colours of both
-                p.d.user = src.user = attr.p;
-                Rects saved = p.d.clips;
-                p.d.clips = intersect_with(p.d.clips, offset(p.place(view), -p.d.top_x, -p.d.top_y));
-                PixelOp over = [](u32 s, u32 t) {
-                    u32 a = s >> 24;
-                    auto ch = [&](int sh) { return std::min<u32>(255, (s >> sh & 0xFF) + (t >> sh & 0xFF) * (255 - a) / 255) << sh; };
-                    return ch(16) | ch(8) | ch(0);
-                };
-                if (p.flip) bx = p.axis - bx - b->width;
-                blit(p.d, bx - p.d.top_x, by - p.d.top_y, b->width, b->height, &src, 0, 0, b->width, b->height, 0xCC0020,
-                     b->bpp == 32 ? &over : nullptr);
-                p.d.clips = std::move(saved);
-                p.d.user = src.user = 0;
-            }
+        } else if (auto b = picture_of(y)) {
+            i32 bx = middle - b->width / 2, by = (r.top + r.bottom - b->height) / 2;
+            Dc src;
+            src.surface = b;
+            src.user = p.d.user;
+            HeapBlock attr(dca::Size);  // blit reads the colours of both
+            p.d.user = src.user = attr.p;
+            Rects saved = p.d.clips;
+            p.d.clips = intersect_with(p.d.clips, offset(p.place(view), -p.d.top_x, -p.d.top_y));
+            PixelOp over = [](u32 s, u32 t) {
+                u32 a = s >> 24;
+                auto ch = [&](int sh) { return std::min<u32>(255, (s >> sh & 0xFF) + (t >> sh & 0xFF) * (255 - a) / 255) << sh; };
+                return ch(16) | ch(8) | ch(0);
+            };
+            if (p.flip) bx = p.axis - bx - b->width;
+            blit(p.d, bx - p.d.top_x, by - p.d.top_y, b->width, b->height, &src, 0, 0, b->width, b->height, 0xCC0020,
+                 b->bpp == 32 ? &over : nullptr);
+            p.d.clips = std::move(saved);
+            p.d.user = src.user = 0;
         }
         int mark;
         bool bold = y.state & MFS_DEFAULT;
         std::u16string s = item_label(y, &mark), keys = shortcut(y);
         i32 ty = (r.top + r.bottom) / 2 - dp(8);
-        p.text(intersect(r, view), r.left + dp(kLeft), ty, s, ink, bold);
+        p.text(intersect(r, view), r.left + l.left, ty, s, ink, bold);
         if (mark >= 0) {
             const Rect u = p.letter(s, mark, bold);
-            p.fill(Rect{r.left + dp(kLeft) + u.left, ty + dp(14), r.left + dp(kLeft) + u.right, ty + dp(15)}, ink, view);
+            p.fill(Rect{r.left + l.left + u.left, ty + dp(14), r.left + l.left + u.right, ty + dp(15)}, ink, view);
         }
         if (!keys.empty()) p.text(intersect(r, view), r.right - dp(kRight) - width_of(keys, false), ty, keys, ink);
         if (y.sub) {
@@ -235,13 +274,14 @@ struct Tracker {
         {
             Painter p(w);
             Rect r = w->rect();
-            p.fill(r, kEdge);
-            p.fill(Rect{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, kFace);
+            const Look& look = look_of(*m, l.dark);
+            p.fill(r, look.edge);
+            paint_back(p, *m, look, Rect{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1});
             if (l.arrows) {
                 i32 cx = (r.left + r.right) / 2;
                 for (i32 k = 0; k < dp(4); ++k) {
-                    p.fill(Rect{cx - k, r.top + dp(6) + k, cx + k + 1, r.top + dp(6) + 1 + k}, l.scroll > 0 ? 0 : 0xBFBFBF);
-                    p.fill(Rect{cx - k, r.bottom - dp(6) - 1 - k, cx + k + 1, r.bottom - dp(6) - k}, l.scroll < l.content - l.view ? 0 : 0xBFBFBF);
+                    p.fill(Rect{cx - k, r.top + dp(6) + k, cx + k + 1, r.top + dp(6) + 1 + k}, l.scroll > 0 ? look.ink : look.gray);
+                    p.fill(Rect{cx - k, r.bottom - dp(6) - 1 - k, cx + k + 1, r.bottom - dp(6) - k}, l.scroll < l.content - l.view ? look.ink : look.gray);
                 }
             }
         }
@@ -257,9 +297,10 @@ struct Tracker {
     // Opens a popup beside or below `from` (screen coordinates).
     bool open(u64 hmenu, const Rect& from, bool below, u32 align, u32 index) {
         if (notify()) tell(0x117 /*WM_INITMENUPOPUP*/, hmenu, index | (system ? 0x10000 : 0));
+        Level l;
+        l.dark = wants_dark_menus(c);
         Menu* m = menu_of(hmenu);
         if (!m || m->items.empty() || !own()) return false;
-        Level l;
         l.menu = hmenu;
         // The window is there before the owner measures items: the shell looks for it, for a device context.
         Window* w = popup_window(c, own());
@@ -274,7 +315,7 @@ struct Tracker {
             return false;
         }
         i32 cx, cy;
-        lay_out(m, cx, cy);
+        lay_out(m, cx, cy, l.left);
         l.content = l.view = cy;
         i32 sw = screen_w(), sh = screen_h();
         i32 h = cy + 6;

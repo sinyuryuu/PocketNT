@@ -49,6 +49,8 @@ struct ResolvedPath {
 // If out.exists, info receives the metadata of the resolved host file.
 // Resolves an NT path. Returns OBJECT_PATH_SYNTAX_BAD / OBJECT_PATH_NOT_FOUND on failure.
 NTSTATUS resolve_nt_path(const std::u16string& nt, ResolvedPath& out, struct stat* info = nullptr);
+// Makes a folder and those it is in, if they are not there in any case.
+void make_folders(const std::u16string& nt);
 // Links that Windows' programs make, junctions and symbolic links, are symbolic links of the host's, so that it follows them.
 // Those of the host's own are not shown as links. What tells them apart is the way the target is written: "//x" is a junction
 // to /x, "///x" a symbolic link to it, "./x" a relative one; one to a directory ends with a slash.

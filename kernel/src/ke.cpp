@@ -83,6 +83,7 @@ void leave_jobs(Cell* process) {
     Job* first = process->job;
     process->job = nullptr;
     for (Job* j = first; j; j = j->parent) {
+        add_usage(j->used, process->used);
         if (j->active) --j->active;
         post(j, JOB_MSG_EXIT_PROCESS, process->pid);
         if (!j->active) post(j, JOB_MSG_ACTIVE_PROCESS_ZERO, 0);
@@ -169,11 +170,29 @@ void join(Cell* process, Job* job) {
     if (before) unref(before);
 }
 
+void add_usage(HostUsage& to, const HostUsage& u) {
+    to.user += u.user;
+    to.kernel += u.kernel;
+    to.read_ops += u.read_ops;
+    to.write_ops += u.write_ops;
+    to.read_bytes += u.read_bytes;
+    to.write_bytes += u.write_bytes;
+}
+
+void keep_usage(Cell* p) {
+    HostProcess h;
+    if (p->ended || !host_process(p->host_pid, h, false, HP_STAT | HP_STATUS | HP_IO)) return;
+    host_thread(p->host_pid, p->main_tid, p->main_used);
+    p->used = h;
+    p->ended = std::max(shown_time_100ns(), h.created);
+}
+
 void end_members(Job* job, u32 status, i32 but) {
     for (Cell* p : processes()) {
         if (!in_job(p, job) || p->host_pid == but) continue;
         if (p->exit_status == st::PENDING) p->exit_status = status;
         ++job->terminated;
+        keep_usage(p);
         win32k::kill_process(p->host_pid);
     }
 }
@@ -459,6 +478,7 @@ void detach(u32 status) {
     Slot& me = s.slots[g_slot];
     u64 bit = my_slot_bit(), pid = static_cast<u64>(getpid()) * 8, wake = 0;
     me.process->exit_status = status;
+    keep_usage(me.process);
     leave_jobs(me.process);
     // Threads that are still running may use a cell once more; the memory is not theirs any longer,
     // so nothing of this process may touch the state after this.
@@ -506,7 +526,10 @@ void reap_dead() {
         if (s.host_pid != pid) continue;
         u64 bit = 1ull << i, wake = 0;
         if (s.process && s.process->exit_status == st::PENDING) s.process->exit_status = 0xC0000005;
-        if (s.process) leave_jobs(s.process);
+        if (s.process) {
+            if (!s.process->ended) s.process->ended = shown_time_100ns();
+            leave_jobs(s.process);
+        }
         for (Cell *c = state().cells, *next; c; c = next) {
             next = c->next;
             if (!(c->holders & bit)) continue;
@@ -809,7 +832,7 @@ void answer(Message& q, Message& a) {
             break;
         }
         case RpcOp::CloseHandle:
-            a.status = handles().close(q.a[0]);
+            a.status = close_handle(q.a[0]);
             break;
         case RpcOp::TakeHandle: {  // (handle, DUPLICATE_* options)
             HandleEntry e;
@@ -833,7 +856,7 @@ void answer(Message& q, Message& a) {
                 break;
             }
             a.objects.push_back(std::move(h));
-            if (q.a[1] & 1) handles().close(q.a[0]);
+            if (q.a[1] & 1) close_handle(q.a[0], true);
             break;
         }
         case RpcOp::GiveHandle: {

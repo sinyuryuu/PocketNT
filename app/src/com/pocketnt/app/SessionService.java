@@ -16,6 +16,8 @@ import android.view.Display;
 /** Keeps the app, and so Windows, running while the user is elsewhere; its notification leads back. */
 public final class SessionService extends Service {
     private static final String CHANNEL = "session", STOP = "com.pocketnt.app.STOP", SETUP = "com.pocketnt.app.SETUP";
+    static final String SLEEP_TIMEOUT = "com.pocketnt.app.SLEEP_TIMEOUT";
+    private static final String SLEEP = "com.pocketnt.app.SLEEP";
     private static final String RETURN_PHONE = "com.pocketnt.app.RETURN_PHONE";
     /** WindowManager.LayoutParams.TYPE_PRESENTATION (FIRST_SYSTEM_WINDOW + 37), hidden in the SDK. */
     private static final int TYPE_PRESENTATION = 2037;
@@ -54,6 +56,11 @@ public final class SessionService extends Service {
         } else if (externalWakeLock != null && externalWakeLock.isHeld()) {
             externalWakeLock.release();
         }
+        if (!setup) Session.get(this).sleep.visibilityChanged();
+        refresh();
+    }
+
+    void refresh() {
         if (!setup) {
             NotificationManager nm = getSystemService(NotificationManager.class);
             if (nm != null) nm.notify(1, buildSessionNotification());
@@ -61,12 +68,14 @@ public final class SessionService extends Service {
     }
 
     private Notification buildSessionNotification() {
+        SessionSleep sleep = Session.get(this).sleep;
         PendingIntent open = opener(this);
         PendingIntent stop = PendingIntent.getService(this, 1, new Intent(this, SessionService.class).setAction(STOP),
                 PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle(getString(R.string.running))
+                .setContentTitle(getString(sleep.asleep() ? R.string.sleeping :
+                        sleep.pending() ? R.string.sleep_pending : R.string.running))
                 .setContentIntent(open)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true);
@@ -77,6 +86,13 @@ public final class SessionService extends Service {
                     new Intent(this, SessionService.class).setAction(RETURN_PHONE),
                     PendingIntent.FLAG_IMMUTABLE);
             b.addAction(new Notification.Action.Builder(null, getString(R.string.external_return_phone), back).build());
+        } else if (sleep.asleep()) {
+            b.setContentText(getString(R.string.sleep_resume_about));
+            b.addAction(new Notification.Action.Builder(null, getString(R.string.sleep_resume), open).build());
+        } else {
+            PendingIntent pause = PendingIntent.getService(this, 3, new Intent(this, SessionService.class).setAction(SLEEP),
+                    PendingIntent.FLAG_IMMUTABLE);
+            b.addAction(new Notification.Action.Builder(null, getString(R.string.sleep_label), pause).build());
         }
         b.addAction(new Notification.Action.Builder(null, getString(R.string.turn_off), stop).build());
         return b.build();
@@ -154,6 +170,14 @@ public final class SessionService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
+        if (intent != null && (SLEEP.equals(intent.getAction()) || SLEEP_TIMEOUT.equals(intent.getAction()))) {
+            Session session = Session.get(this);
+            if (session.running()) {
+                if (SLEEP.equals(intent.getAction())) session.sleep.request();
+                else session.sleep.onTimeout();
+            } else if (!setup) stopSelf();
+            return START_NOT_STICKY;
+        }
         if (intent != null && STOP.equals(intent.getAction())) {
             Session.get(this).stop();
             stopSelf();

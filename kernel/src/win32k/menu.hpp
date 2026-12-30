@@ -39,6 +39,7 @@ void menu_publish(Menu* m);  // rewrites what user32 reads
 MenuItem* find_menu_item(Menu* m, u32 item, bool by_pos, Menu** owner = nullptr, size_t* index = nullptr, int depth = 0);
 void destroy_menu(u64 h);
 void menus_gone(u32 pid);
+bool wants_dark_menus(Call& c);  // whether the calling program is to have them (theme.cpp)
 // The label without the accelerator marks; mark: the underlined character's index, or -1.
 std::u16string item_label(const MenuItem& x, int* mark = nullptr);
 char16_t item_mnemonic(const MenuItem& x);  // upper case, or 0

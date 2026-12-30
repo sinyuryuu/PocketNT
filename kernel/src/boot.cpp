@@ -6,7 +6,6 @@
 #include "oldcpu.hpp"
 #include "spawn.hpp"
 
-#include <filesystem>
 #include <asm/hwcap.h>
 #include <fcntl.h>
 #include <sys/auxv.h>
@@ -80,6 +79,16 @@ static void put_ksystem_time(u8* at, u64 v) {
 u32 tick_count() {
     if (!g_kusd_rw) return static_cast<u32>(interrupt_time_100ns() / 10000);
     return static_cast<u32>(*reinterpret_cast<volatile u64*>(g_kusd_rw + kusd::TickCount) * kTickCountMultiplier >> 24);
+}
+
+// GetSystemTimeAsFileTime, for the same reason: an end that is noted now is not later than what programs read next.
+u64 shown_time_100ns() {
+    if (!g_kusd_rw) return system_time_100ns();
+    const auto* p = reinterpret_cast<const u32*>(g_kusd_rw + kusd::SystemTime);
+    for (;;) {
+        const u32 high = __atomic_load_n(p + 1, __ATOMIC_ACQUIRE), low = __atomic_load_n(p, __ATOMIC_ACQUIRE);
+        if (__atomic_load_n(p + 2, __ATOMIC_ACQUIRE) == high) return static_cast<u64>(high) << 32 | low;
+    }
 }
 
 static void update_kusd() {
@@ -325,7 +334,7 @@ static void wow_process(u64 p, u64 pp) {
     static constexpr u16 kSame[][2] = {{0x8, 0x4}, {0x10, 0x8}, {0x68, 0x38}, {0xA0, 0x58}, {0xA8, 0x5C}, {0xB0, 0x60}, {0xB8, 0x64}, {0xBC, 0x68},
                                        {0xC0, 0x70}, {0xC4, 0x74}, {0xC8, 0x78}, {0xD0, 0x7C}, {0xD8, 0x80}, {0xE0, 0x84}, {0x118, 0xA4},
                                        {0x11C, 0xA8}, {0x120, 0xAC}, {0x124, 0xB0}, {0x128, 0xB4}, {0x12C, 0xB8}, {0x130, 0xBC},
-                                       {0x138, 0xC0}, {0x2C0, 0x1D4}, {0x2F8, 0x1F8}};
+                                       {0x138, 0xC0}, {0x2C0, 0x1D4}, {0x2F8, 0x1F8}, {0x350, 0x22C}};
     for (auto [from, to] : kSame) put(to, *gp<u32>(p + from));
     put(0x8C, (0x800 - 0x600) / 4), put(0x90, w + 0x600);  // room for the list of heaps
     // As with the 64-bit one, the strings follow: ntdll moves the block as a whole.
@@ -383,6 +392,7 @@ NTSTATUS setup_thread_memory(Thread* th, u64 reserve, u64 commit) {
     if (g_wow) low.zero_bits = 0x7FFFFFFF;
     NTSTATUS s = as.allocate(t, ts, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE, low);
     if (!nt_success(s)) return s;
+    th->teb = t;
     if (!reserve) reserve = process().image.MaximumStackSize;
     if (!reserve) reserve = 1 << 20;
     if (commit > reserve) {
@@ -395,7 +405,6 @@ NTSTATUS setup_thread_memory(Thread* th, u64 reserve, u64 commit) {
     u64 sb = 0, ss = reserve;
     s = as.allocate(sb, ss, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
     if (!nt_success(s)) return s;
-    th->teb = t;
     th->stack_alloc = sb;
     th->stack_base = sb + ss;
 
@@ -437,6 +446,22 @@ NTSTATUS setup_thread_memory(Thread* th, u64 reserve, u64 commit) {
     return st::SUCCESS;
 }
 
+void free_thread_memory(Thread* th) {
+    u64 t;
+    {
+        std::lock_guard lk(wait_mutex());
+        t = std::exchange(th->teb, 0);
+    }
+    if (!t) return;
+    // The stacks that the TEB names now: a program may have gone to another one and freed the first, whose place can be somebody else's since.
+    const u64 stack = *gp<u64>(t + teb::DeallocationStack), stack32 = g_wow ? *gp<u32>(t + kWowTeb + 0xE0C) : 0;
+    const u64 area = g_ec ? *gp<u64>(t + kTebChpeV2CpuAreaInfo) : 0;  // what the translator had for it, its stack too
+    for (u64 at : {stack, stack32, area, t}) {
+        u64 all = 0;
+        if (at) AddressSpace::get().free(at, all, MEM_RELEASE);
+    }
+}
+
 // ---- the process --------------------------------------------------------------------------
 
 static std::u16string quote_arg(const std::u16string& a) {
@@ -459,9 +484,9 @@ static std::u16string quote_arg(const std::u16string& a) {
 
 // Takes the variables a key of the registry keeps, as a logon does: a path adds to the one before it.
 static void registry_environment(std::vector<std::u16string>& env, const std::u16string& path) {
-    auto name_of = [](const std::u16string& s) { return upcase(s.substr(0, s.find(u'='))); };
+    auto name_of = [](const std::u16string& s) { return fold(s.substr(0, s.find(u'='))); };
     auto find = [&](const std::u16string& name) {
-        return std::find_if(env.begin(), env.end(), [&](auto& s) { return name_of(s) == upcase(name); });
+        return std::find_if(env.begin(), env.end(), [&](auto& s) { return name_of(s) == fold(name); });
     };
     RegistryLock lk;
     std::shared_ptr<RegNode> key;
@@ -493,14 +518,14 @@ static void registry_environment(std::vector<std::u16string>& env, const std::u1
 }
 
 static std::vector<std::u16string> default_environment() {
-    std::string cpus = std::to_string(g_config.cpus);
+    const std::string cpus = std::to_string(g_config.cpus), computer = narrow(computer_name());
     std::vector<std::string> e = {
         "ALLUSERSPROFILE=C:\\ProgramData",
         "APPDATA=C:\\Users\\user\\AppData\\Roaming",
         "CommonProgramFiles=C:\\Program Files\\Common Files",
         "CommonProgramFiles(x86)=C:\\Program Files (x86)\\Common Files",
         "CommonProgramW6432=C:\\Program Files\\Common Files",
-        "COMPUTERNAME=POCKETNT",
+        "COMPUTERNAME=" + computer,
         "ComSpec=C:\\Windows\\system32\\cmd.exe",
         "HOMEDRIVE=C:",
         "HOMEPATH=\\Users\\user",
@@ -519,7 +544,7 @@ static std::vector<std::u16string> default_environment() {
         "SystemRoot=C:\\Windows",
         "TEMP=C:\\Users\\user\\AppData\\Local\\Temp",
         "TMP=C:\\Users\\user\\AppData\\Local\\Temp",
-        "USERDOMAIN=POCKETNT",
+        "USERDOMAIN=" + computer,
         "USERNAME=user",
         "USERPROFILE=C:\\Users\\user",
         "windir=C:\\Windows",
@@ -551,7 +576,7 @@ constexpr u32 Mutant = 0x8, ImageBaseAddress = 0x10, ProcessParameters = 0x20, A
               HeapDeCommitFreeBlockThreshold = 0xE0, MaximumNumberOfHeaps = 0xEC, ProcessHeaps = 0xF0,
               OSMajorVersion = 0x118, OSMinorVersion = 0x11C, OSBuildNumber = 0x120, OSPlatformId = 0x124,
               ImageSubsystem = 0x128, ImageSubsystemMajorVersion = 0x12C, ImageSubsystemMinorVersion = 0x130,
-              ActiveProcessAffinityMask = 0x138, SessionId = 0x2C0, ActivationContextData = 0x2F8;
+              ActiveProcessAffinityMask = 0x138, SessionId = 0x2C0, ActivationContextData = 0x2F8, UseCaseMapping = 0x350;
 constexpr u32 kHeapsArray = 0x800;
 }
 
@@ -655,13 +680,10 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     for (const char* d : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites", "Links",
                           "Saved Games", "Searches", "Contacts", "AppData/Local/Temp", "AppData/LocalLow",
                           "AppData/Roaming/Microsoft/Windows/Recent", "AppData/Roaming/Microsoft/Windows/SendTo",
-                          "AppData/Roaming/Microsoft/Windows/Start Menu/Programs", "AppData/Local/Microsoft/Windows/INetCache"}) {
-        std::error_code ec;
-        std::filesystem::create_directories(fs_root() + "/Users/user/" + d, ec);
-    }
+                          "AppData/Roaming/Microsoft/Windows/Start Menu/Programs", "AppData/Local/Microsoft/Windows/INetCache"})
+        make_folders(u"\\??\\C:\\Users\\user\\" + widen(d));
     // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
-    std::error_code ec;
-    std::filesystem::create_directories(fs_root() + "/Windows/System32/DriverStore", ec);
+    make_folders(u"\\??\\C:\\Windows\\System32\\DriverStore");
     registry_init(fs_root(), u"S-1-5-21-1385281523-3014575127-2380912836-1000");
     if (const u32 build = installed_build()) {
         g_config.build = build;
@@ -748,6 +770,7 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     *gp<u64>(p + peb::AnsiCodePageData) = acp_data;
     *gp<u64>(p + peb::OemCodePageData) = oem_data;
     *gp<u64>(p + peb::UnicodeCaseTableData) = case_data;
+    *gp<u16>(p + peb::UseCaseMapping) = 0x6A5;  // as on Windows; with 0, ntdll does not ask for l_intl.nls
 
     if (spec.child && spec.console_windows) console_off();
     // A console program without a terminal still has a console, and so do the programs it starts.
@@ -826,7 +849,7 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         }
     } else {
         env = default_environment();
-        std::sort(env.begin(), env.end(), [](const std::u16string& a, const std::u16string& b) { return upcase(a) < upcase(b); });
+        std::sort(env.begin(), env.end(), [](const std::u16string& a, const std::u16string& b) { return fold(a) < fold(b); });
     }
     size_t env_chars = 1;
     for (auto& e : env) env_chars += e.size() + 1;

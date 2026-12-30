@@ -79,9 +79,12 @@ if command -v zig >/dev/null; then
     guest resting -luser32
     guest guards
     guest layered -lgdi32 -luser32
+    guest memorydc -lgdiplus -lgdi32 -luser32
     guest messages -luser32
     guest msgwait -luser32
     guest threads -lgdi32 -luser32
+    guest newapc
+    guest threadends -lntdll
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
     guest assemblies
@@ -93,8 +96,12 @@ if command -v zig >/dev/null; then
     guest maximize -luser32
     guest mirrored -luser32 -lgdi32
     guest points -luser32 -lgdi32
+    guest menulook -luser32 -lgdi32
+    guest openmenu -luser32 -lgdi32
+    guest darkmenu -luser32 -lgdi32
     guest links -luser32
     guest sparse
+    guest cases -ladvapi32 -luser32
     guest terminal -Wl,--subsystem,windows
     guest openmsi -lshell32
     guest closing -luser32
@@ -103,6 +110,7 @@ if command -v zig >/dev/null; then
     guest look -lgdi32 -luser32
     guest dpi -lgdi32 -luser32
     guest dpiagain tests/guest/src/dpiagain.rc
+    guest live_dpi -lgdi32 -luser32
     guest winhooks -luser32
     guest focus -luser32
     guest ownclass -luser32
@@ -131,6 +139,7 @@ if command -v zig >/dev/null; then
     guest vk_draw
     guest workgroup -lnetapi32
     guest clock -lapi-ms-win-core-realtime-l1-1-1
+    guest times
     guest display -ldxgi -luser32
     guest modes -lddraw -ld3d9 -ld3d11 -ldxgi -luser32 -lgdi32
     guest video -ld3d11 -ld3dcompiler_47 -ldxguid -luuid
@@ -139,10 +148,14 @@ if command -v zig >/dev/null; then
     guest taskbar -luser32
     guest hung -luser32 -lshell32
     guest awake -lpowrprof
+    guest powersettings -lpowrprof
     guest fibers
     guest stackroom -lntdll
     guest addresses
+    guest unanswered -lrpcrt4
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
+    guest devices -lsetupapi -lcfgmgr32 -ladvapi32 -luser32
+    guest devquery -lcfgmgr32 -ladvapi32
     guest drivers -lsetupapi -lntdll
     guest opening -lshlwapi -luser32 -ladvapi32
     guest resources
@@ -160,11 +173,13 @@ if command -v zig >/dev/null; then
     guest packet -luser32
     guest scrolling -luser32
     guest repaint -luser32
+    guest siblings -luser32 -lgdi32
     guest counters -lpdh -luser32
     guest scaling -ld3d11 -ldxgi -ldxguid -luser32 -lgdi32
     guest disc
     guest masks
     guest scrolldc -lgdi32 -luser32
+    guest scrollpaint -lgdi32 -luser32
     guest rawinput -luser32
     guest gamepad -lsetupapi -lcfgmgr32 -lhid -ldinput8 -ldxguid -lxinput1_4 -luser32
     guest waitable -ld3d11 -ldxgi -ldxguid -luser32
@@ -193,7 +208,12 @@ for n in "${names[@]}"; do
         [ -n "${OLD_CPU:-}" ] && env+=" POCKETNT_OLD_CPU=1"
         [ -n "${UNTRAPPED:-}" ] && env+=" POCKETNT_UNTRAPPED=1"
         [ "$n" = dpi ] && env+=" POCKETNT_DPI=192 POCKETNT_SCREEN_SIZE=2560x1600"
+        [ "$n" = powersettings ] && env+=" POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = gamepad ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/pad.in" && adb shell ": > $PNT_DIR/rootfs/t/pad.in" </dev/null
+        if [ "$n" = live_dpi ]; then
+            adb shell "cd $PNT_DIR && : >rootfs/t/live_dpi.in"
+            env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/live_dpi.in"
+        fi
         # In a time zone of its own, so that the time test does not depend on the phone's.
         # What the kernel logs of DLLs that something looked for in vain comes and goes, with the number of its process.
         # Output goes through a pipe, so it is in the ANSI code page; the tests print ASCII.
