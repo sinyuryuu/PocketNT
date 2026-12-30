@@ -11,6 +11,10 @@ static bool use(int i) {
     return true;
 }
 static bool back(int i) { return VirtualFree(piece(i), kSize, MEM_DECOMMIT); }
+static bool closed(int i) {  // the gap behind it, for the program and for the system
+    char c; SIZE_T n;
+    return IsBadReadPtr(piece(i) + kSize, 1) && !ReadProcessMemory(GetCurrentProcess(), piece(i) + kEvery - 1, &c, 1, &n);
+}
 int main() {
     g_room = (char*)VirtualAlloc(0, (SIZE_T)kPieces * kEvery, MEM_RESERVE, PAGE_READWRITE);
     int n = 0;
@@ -26,6 +30,24 @@ int main() {
     MEMORY_BASIC_INFORMATION m;
     VirtualQuery(g_room, &m, sizeof m);
     printf("a thousand at a time: %d failed, then %s\n", bad, m.State == MEM_RESERVE && m.RegionSize == (SIZE_T)kPieces * kEvery ? "one reserved range" : "not one range");
+    // Many in use, taken in another order. Each keeps what is in it, and the gaps between them stay closed.
+    enum { kMany = 20000 };
+    int none = 0, lost = 0, open = 0, full = 0;
+    for (int i = 0; i < kMany; ++i) { const int k = i ^ 5; if (use(k)) *(int*)(piece(k) + 8) = k; else ++none; }
+    for (int i = 0; i < kMany; ++i) lost += *(int*)(piece(i) + 8) != i, open += !closed(i);
+    printf("%d in use: %d failed, %d lost, %d gaps open\n", kMany, none, lost, open);
+    // Every other one goes, and comes back with its gap.
+    for (int i = 0; i < kMany; i += 2) back(i);
+    for (int i = 0; i < kMany; i += 2) {
+        full += !closed(i) || !IsBadReadPtr(piece(i), 1);
+        char* p = (char*)VirtualAlloc(piece(i), kEvery, MEM_COMMIT, PAGE_READWRITE);
+        for (int k = 0; p && k < kEvery; k += 4096) full += p[k] != 0;
+        if (p) p[kEvery - 1] = 1; else ++full;
+        lost += *(int*)(piece(i + 1) + 8) != i + 1 || !closed(i + 1);
+    }
+    printf("half of them given back and taken again: %d not empty, %d lost\n", full, lost);
+    VirtualFree(g_room, 0, MEM_RELEASE);
+    g_room = (char*)VirtualAlloc(0, (SIZE_T)kPieces * kEvery, MEM_RESERVE, PAGE_READWRITE);
     // What was given back cannot be read, and what is next to it stays.
     use(0); use(1); back(0);
     printf("beside one that is in use: %s, %d\n", IsBadReadPtr(piece(0), 1) ? "no access" : "readable", piece(1)[0]);

@@ -447,6 +447,50 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
             } b{{0x50, 0x4E, 0x54}, 2, 0, 0};  // UEFI
             return put_fixed(buf, len, ret, b);
         }
+        case 0x4F: {  // SystemSuperfetchInformation (SuperfetchMemoryListQuery = 16 -> PF_MEMORY_LIST_INFO)
+            // SUPERFETCH_INFORMATION {Version@0, Magic@4, InfoClass@8, Data@0x10, Length@0x18}
+            if (len < 0x1C) return st::INFO_LENGTH_MISMATCH;
+            if (*gp<u32>(buf + 8) != 16) return st::NOT_SUPPORTED;
+            const u64 target = *gp<u64>(buf + 0x10);
+            const u32 target_len = *gp<u32>(buf + 0x18);
+            struct {
+                u32 Version, Size, NodeCount, Pad;
+                u64 Node, StandbyLow, StandbyMedium, StandbyHigh, Free, Modified;
+            } pf{};
+            static_assert(sizeof pf == 0x40);
+            if (ret) *ret = sizeof pf;
+            if (!target || target_len < sizeof pf) return st::BUFFER_TOO_SMALL;
+            const auto memory = host_memory();
+            const u64 free_pages = memory.free / 4096;
+            const u64 avail_pages = memory.available / 4096;
+            const u64 standby_pages = avail_pages > free_pages ? avail_pages - free_pages : 0;
+            const u64 modified_pages = memory.dirty / 4096;
+            pf = {1, sizeof pf, 1, 0, 0, 0, standby_pages, 0, free_pages, modified_pages};
+            std::memcpy(gp<void>(target), &pf, sizeof pf);
+            return st::SUCCESS;
+        }
+        case 0x50: {  // SystemMemoryListInformation: free, standby (cached), and modified page counts
+            const auto memory = host_memory();
+            const u64 free_pages = memory.free / 4096;
+            const u64 avail_pages = memory.available / 4096;
+            const u64 standby_pages = avail_pages > free_pages ? avail_pages - free_pages : 0;
+            const u64 modified_pages = memory.dirty / 4096;
+            struct {
+                u64 ZeroPageCount;
+                u64 FreePageCount;
+                u64 ModifiedPageCount;
+                u64 ModifiedNoWritePageCount;
+                u64 BadPageCount;
+                u64 PageCountByPriority[8];
+                u64 RepurposedPagesByPriority[8];
+                u64 ModifiedPageCountPageFile;
+            } ml{};
+            static_assert(sizeof ml == 0xB0);
+            ml.FreePageCount = free_pages;
+            ml.ModifiedPageCount = modified_pages;
+            ml.PageCountByPriority[5] = standby_pages;
+            return put_fixed(buf, len, ret, ml);
+        }
         case 0xB6: {  // SystemMemoryUsageInformation
             const auto memory = host_memory();
             struct {

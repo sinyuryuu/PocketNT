@@ -533,7 +533,7 @@ u64 call_hooks(Call& c, i32 type, u32 code, u64 wp, u64 lp);
 void call_message_hooks(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp, u64 result = 0);
 u64 next_message_hook(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp);
 bool call_message_filter(Call& c, u32 code, u64 msg);  // msg: a MSG as programs know it
-bool has_ll_key_hook();
+bool ll_key_hook_wants_keys();  // rather than characters
 u32 ll_key_hook_owner();
 u64 call_ll_key_hooks(Call& c, const LlKey& k);
 void deliver_ll_keys(Call& c, Queue& q);

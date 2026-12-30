@@ -16,10 +16,12 @@
 #include <mutex>
 #include <vector>
 
+#include "../boot.hpp"
 #include "../log.hpp"
 #include "../spawn.hpp"
 #include "../vm.hpp"
 #include "dxgk.hpp"
+#include "window.hpp"
 
 namespace pn::win32k {
 
@@ -67,6 +69,7 @@ NTSTATUS connect(Escape& e) {
         g_sock = sv[0];
         g_ring_at = base;
         g_header = reinterpret_cast<Header*>(base);
+        gpu_stats_add_memory(current_pid(), 0, kHeader + kRingSize, kHeader + kRingSize);
     }
     if (!wait_word(&g_header->ready, 0, 5000) || g_header->lost) {
         logf(g_header->lost ? "[gpu] the Vulkan process has ended: see above" : "[gpu] the Vulkan process does not answer");
@@ -88,6 +91,8 @@ NTSTATUS add_arena(Escape& e) {
     ::close(fds[0]);
     if (!nt_success(s)) return s;
     PN_INFO("[gpu] arena %u: %llu MB at %llx", number, static_cast<unsigned long long>(q.size >> 20), static_cast<unsigned long long>(base));
+    const bool upload = q.kind == Upload;
+    gpu_stats_add_memory(current_pid(), upload ? q.size : 0, upload ? 0 : q.size, q.size);
     e.b = number;
     e.p = base;
     return st::SUCCESS;
@@ -114,6 +119,7 @@ NTSTATUS gpu_escape(Escape& e) {
         syscall(SYS_futex, &g_header->sleeping, FUTEX_WAKE, 1, nullptr, nullptr, 0);
         return st::SUCCESS;
     case Escape::Wait: {  // for submission a, up to b milliseconds
+        const u64 start_100ns = interrupt_time_100ns();
         __atomic_fetch_add(&g_header->waiting, 1, __ATOMIC_SEQ_CST);
         NTSTATUS s = st::SUCCESS;
         for (;;) {
@@ -132,6 +138,8 @@ NTSTATUS gpu_escape(Escape& e) {
             }
         }
         __atomic_fetch_sub(&g_header->waiting, 1, __ATOMIC_SEQ_CST);
+        const u64 end_100ns = interrupt_time_100ns();
+        if (end_100ns > start_100ns) gpu_stats_add_time(current_pid(), 0, end_100ns - start_100ns);
         return s;
     }
     }

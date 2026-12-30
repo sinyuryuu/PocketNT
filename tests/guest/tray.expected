@@ -7,6 +7,11 @@ notify: 1
 the program hears that it is shown: yes
 icon rect: 0, in the taskbar yes
 taskbar: 1, edge 3, its place right
+third icon: in the taskbar yes, others shown no
+after a click on the arrow: shown yes, the icon among them yes
+the program hears of a click: yes
+and is asked for its menu: yes
+shown when none is left: no
 delete: 1
 delete again: 0
 [exit 0]

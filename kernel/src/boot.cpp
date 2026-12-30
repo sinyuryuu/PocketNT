@@ -677,18 +677,20 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         PN_INFO("[wow] a 32-bit program, its ntdll at %llx", (unsigned long long)g_ntdll32);
     }
     // The folders of the user's profile. Programs expect the shell to have made them.
-    for (const char* d : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites", "Links",
-                          "Saved Games", "Searches", "Contacts", "AppData/Local/Temp", "AppData/LocalLow",
-                          "AppData/Roaming/Microsoft/Windows/Recent", "AppData/Roaming/Microsoft/Windows/SendTo",
-                          "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "AppData/Local/Microsoft/Windows/INetCache"})
-        make_folders(u"\\??\\C:\\Users\\user\\" + widen(d));
-    // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
-    make_folders(u"\\??\\C:\\Windows\\System32\\DriverStore");
-    // Folders that every Windows has. Not every program expects that one can be missing: Citrix Workspace asks for the
-    // common files again and again until it gets them.
-    for (const char* d : {"Program Files/Common Files", "Users/Public/Documents", "Users/Public/Downloads", "Users/Public/Music",
-                          "Users/Public/Pictures", "Users/Public/Videos"})
-        make_folders(u"\\??\\C:\\" + widen(d));
+    if (!spec.child) {
+        for (const char* d : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites", "Links",
+                              "Saved Games", "Searches", "Contacts", "AppData/Local/Temp", "AppData/LocalLow",
+                              "AppData/Roaming/Microsoft/Windows/Recent", "AppData/Roaming/Microsoft/Windows/SendTo",
+                              "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "AppData/Local/Microsoft/Windows/INetCache"})
+            make_folders(u"\\??\\C:\\Users\\user\\" + widen(d));
+        // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
+        make_folders(u"\\??\\C:\\Windows\\System32\\DriverStore");
+        // Folders that every Windows has. Not every program expects that one can be missing: Citrix Workspace asks for the
+        // common files again and again until it gets them.
+        for (const char* d : {"Program Files/Common Files", "Users/Public/Documents", "Users/Public/Downloads", "Users/Public/Music",
+                              "Users/Public/Pictures", "Users/Public/Videos"})
+            make_folders(u"\\??\\C:\\" + widen(d));
+    }
     registry_init(fs_root(), u"S-1-5-21-1385281523-3014575127-2380912836-1000");
     if (const u32 build = installed_build()) {
         g_config.build = build;

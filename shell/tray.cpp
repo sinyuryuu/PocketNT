@@ -58,8 +58,8 @@ struct Note {
 static std::vector<Note> g_notes;  // the newest last
 static int g_unread;
 
-static HWND g_toast, g_list;
-static bool g_list_shown;
+static HWND g_toast, g_list, g_overflow;
+static bool g_list_shown, g_overflow_shown;
 static int g_step, g_shown_ms;
 static constexpr UINT_PTR kTick = 1;
 
@@ -244,6 +244,121 @@ void toggle_list() {
 
 int unread() { return g_unread; }
 
+// ---- the icons behind the arrow -----------------------------------------------------------------
+
+static constexpr int kOnBar = 2, kColumns = 5;
+static int g_middle;      // where the arrow is
+static POINT g_corner;    // of the window
+static int g_hover = -1;  // among all icons
+static bool g_clicked;    // as on the taskbar: no tip then
+
+int on_bar() { return std::min(count(), kOnBar); }
+bool overflow_shown() { return g_overflow_shown; }
+
+static RECT cell(int i) {
+    i -= on_bar();
+    int side = px(40), x = px(8) + i % kColumns * side, y = px(8) + i / kColumns * side;
+    return {x, y, x + side, y + side};
+}
+
+static int cell_at(POINT p) {
+    for (int i = on_bar(); i < count(); i++) {
+        RECT r = cell(i);
+        if (PtInRect(&r, p)) return i;
+    }
+    return -1;
+}
+
+static void hide_overflow() {
+    g_overflow_shown = false;
+    g_hover = -1;
+    taskbar::hide_tip();
+    ShowWindow(g_overflow, SW_HIDE);
+    taskbar::changed();
+}
+
+static void draw_overflow() {
+    const int all = count(), n = all - on_bar();
+    if (n <= 0) return hide_overflow();
+    RECT work = ui::work_area();
+    int w = px(16) + std::min(n, kColumns) * px(40), h = cell(all - 1).bottom + px(8), side = px(16);
+    Canvas c(w, h);
+    c.fill({0, 0, w, h}, ui::kPanel);
+    for (int i = on_bar(); i < all; i++) {
+        RECT r = cell(i);
+        if (i == g_hover) c.round({r.left + px(2), r.top + px(2), r.right - px(2), r.bottom - px(2)}, px(4), ui::kHover);
+        c.icon(icon(i), (r.left + r.right - side) / 2, (r.top + r.bottom - side) / 2, side);
+    }
+    c.panel(px(8), ui::kBorder);
+    g_corner = {std::clamp<int>(g_middle - w / 2, work.left + px(12), work.right - px(12) - w), work.bottom - px(12) - h};
+    c.show(g_overflow, g_corner.x, g_corner.y);
+}
+
+static LRESULT CALLBACK overflow_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    const POINT p = Canvas::pointer(w, lp);
+    switch (msg) {
+        case WM_ACTIVATE:
+            if (LOWORD(wp) == WA_INACTIVE && g_overflow_shown) hide_overflow();
+            return 0;
+        case WM_KEYDOWN:
+            if (wp == VK_ESCAPE) hide_overflow();
+            return 0;
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:
+            taskbar::hide_tip();
+            g_clicked = true;
+            [[fallthrough]];
+        case WM_LBUTTONUP:
+        case WM_RBUTTONUP: mouse(cell_at(p), msg, Canvas::on_screen(w, p)); return 0;
+        case WM_MOUSEMOVE: {
+            const int at = cell_at(p);
+            mouse(at, msg, Canvas::on_screen(w, p));
+            if (at != g_hover) {
+                g_hover = at;
+                g_clicked = false;
+                taskbar::hide_tip();
+                draw_overflow();
+                TRACKMOUSEEVENT t{sizeof t, TME_LEAVE | TME_HOVER, w, 500};
+                TrackMouseEvent(&t);
+            }
+            return 0;
+        }
+        case WM_MOUSEHOVER:
+            if (!g_clicked && g_hover >= on_bar() && g_hover < count()) {
+                const RECT r = cell(g_hover);
+                taskbar::show_tip(tip(g_hover), g_corner.x + (r.left + r.right) / 2, g_corner.y + r.top);
+            }
+            return 0;
+        case WM_MOUSELEAVE:
+            g_hover = -1;
+            taskbar::hide_tip();
+            if (g_overflow_shown) draw_overflow();
+            return 0;
+        case WM_CLOSE: hide_overflow(); return 0;
+    }
+    return DefWindowProcW(w, msg, wp, lp);
+}
+
+void toggle_overflow(int middle) {
+    if (g_overflow_shown) return hide_overflow();
+    g_overflow_shown = true;
+    g_middle = middle;
+    draw_overflow();
+    ShowWindow(g_overflow, SW_SHOW);
+    SetForegroundWindow(g_overflow);
+}
+
+// On the screen; behind the arrow only while they are shown there.
+static RECT place_of(int i) {
+    if (!g_overflow_shown || i < on_bar()) return taskbar::tray_rect(i);
+    RECT r = cell(i), all;
+    GetClientRect(g_overflow, &all);
+    if (Canvas::from_right) r = {all.right - r.right, r.top, all.right - r.left, r.bottom};
+    MapWindowPoints(g_overflow, nullptr, reinterpret_cast<POINT *>(&r), 2);
+    return r;
+}
+
 // ---- icons --------------------------------------------------------------------------------------
 
 static HWND wide(DWORD h) { return reinterpret_cast<HWND>(static_cast<LONG_PTR>(static_cast<LONG>(h))); }
@@ -285,6 +400,7 @@ static LRESULT change(const Wire &m) {
         case NIM_SETFOCUS: return TRUE;
         default: return FALSE;
     }
+    if (g_overflow_shown) draw_overflow();
     taskbar::changed();
     return TRUE;
 }
@@ -300,7 +416,7 @@ LRESULT message(const COPYDATASTRUCT &data) {
         std::vector<int> all = visible();
         for (size_t i = 0; i < all.size(); i++)
             if (same(g_icons[all[i]], wide(q.window), q.id, q.guid)) {
-                RECT r = taskbar::tray_rect(static_cast<int>(i));
+                RECT r = place_of(static_cast<int>(i));
                 return q.what == 1 ? MAKELPARAM(r.left, r.top) : MAKELPARAM(r.right - r.left, r.bottom - r.top);
             }
     }
@@ -314,7 +430,9 @@ bool tidy() {
         if (i.icon) DestroyIcon(i.icon);
         return true;
     });
-    return g_icons.size() != before;
+    if (g_icons.size() == before) return false;
+    if (g_overflow_shown) draw_overflow();
+    return true;
 }
 
 int count() { return static_cast<int>(visible().size()); }
@@ -337,6 +455,8 @@ void mouse(int n, UINT msg, POINT at) {
 void init() {
     g_toast = ui::popup(L"PntToast", toast_proc, WS_EX_NOACTIVATE);
     g_list = ui::popup(L"PntNotifications", list_proc);
+    g_overflow = ui::popup(L"PntHiddenIcons", overflow_proc);
+    SetClassLongPtrW(g_overflow, GCL_STYLE, CS_DBLCLKS);  // many programs open at a double click
 }
 
 }

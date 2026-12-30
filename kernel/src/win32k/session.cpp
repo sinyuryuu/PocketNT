@@ -163,12 +163,12 @@ static void take(ShmLock& l, u32 me) {
     }
 }
 
-bool ShmLock::mine() const { return (word.load(std::memory_order_relaxed) & ~kWaiters) == self_tid(); }
-
 // How many of the session's locks this thread has, and how many threads of this process have one or wait for it. A thread
 // that has any goes on until it has given them back, also when the process ends: the whole session waits for them.
 static thread_local u32 t_locks = 0;
 static std::atomic<u32> g_lockers{0};
+
+bool ShmLock::mine() const { return t_locks != 0 && (word.load(std::memory_order_relaxed) & ~kWaiters) == self_tid(); }
 
 void ShmLock::lock() {
     if (mine()) {

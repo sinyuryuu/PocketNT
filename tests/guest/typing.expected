@@ -1,0 +1,12 @@
+a letter: key 41, its scan code, shift 0; the hook saw the same
+a capital: key 41, its scan code, shift 1; the hook saw the same
+a character without a key: key e7, no scan code, shift 0; the hook saw the character
+a space: key 20, its scan code, shift 0; the hook saw the same
+Backspace: key 8, its scan code, shift 0; the hook saw the same
+Remote Desktop, which takes characters, too
+a letter: key e7, no scan code, shift 0; the hook saw the character
+a capital: key e7, no scan code, shift 0; the hook saw the character
+a character without a key: key e7, no scan code, shift 0; the hook saw the character
+a space: key 20, its scan code, shift 0; the hook saw the same
+Backspace: key 8, its scan code, shift 0; the hook saw the same
+[exit 0]

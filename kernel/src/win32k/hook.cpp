@@ -10,6 +10,7 @@
 #include "../log.hpp"
 #include "../nls.hpp"
 #include "../syscall.hpp"
+#include "../vm.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -21,6 +22,7 @@ struct WindowHook {
     i32 type;
     bool ansi;
     u64 proc;
+    bool text;  // of a program that does something with characters, not with keys alone
 };
 struct WindowHooks {
     svector<WindowHook> v;  // the newest last
@@ -252,7 +254,14 @@ u64 add_hook(Call& c, i32 type, u64 proc, u32 tid, bool ansi) {
     }
     W32Thread& t = w32(c);
     WindowHooks& all = hooks();
-    all.v.push_back(WindowHook{all.next++, t.tid, tid, static_cast<u32>(current_pid()), type, ansi, proc});
+    bool text = false;
+    if (type == WH_KEYBOARD_LL) {
+        // Remote Desktop sends characters to the other computer, too. It is a control, which other programs have in their windows.
+        const auto module = AddressSpace::get().section_at(proc);
+        text = module && upcase(module->nt_path).ends_with(u"\\MSTSCAX.DLL");
+        PN_INFO("[input] a hook for all keys, in %s", module ? narrow(module->nt_path).c_str() : "?");
+    }
+    all.v.push_back(WindowHook{all.next++, t.tid, tid, static_cast<u32>(current_pid()), type, ansi, proc, text});
     if (type == WH_KEYBOARD_LL) std::memcpy(queue_of(t.tid).keys, input_state().keys, sizeof(queue_of(t.tid).keys));
     changed();
     PN_TRACE("    hook %d for thread %u", type, tid);
@@ -330,17 +339,25 @@ bool call_message_filter(Call& c, u32 code, u64 msg) {
     return call_hooks(c, WH_SYSMSGFILTER, code, 0, msg) || call_hooks(c, WH_MSGFILTER, code, 0, msg);
 }
 
-u32 ll_key_hook_owner() {
-    if (!session_has(SLOT_WINDOW_HOOKS)) return 0;
+static const WindowHook* ll_key_hook() {
+    if (!session_has(SLOT_WINDOW_HOOKS)) return nullptr;
     const auto& v = hooks().v;
     for (size_t i = v.size(); i--;) {
         if (v[i].type != WH_KEYBOARD_LL) continue;
-        if (Queue* q = find_queue(v[i].owner); q && !hung(*q)) return v[i].owner;
+        if (Queue* q = find_queue(v[i].owner); q && !hung(*q)) return &v[i];
     }
-    return 0;
+    return nullptr;
 }
 
-bool has_ll_key_hook() { return ll_key_hook_owner() != 0; }
+u32 ll_key_hook_owner() {
+    const WindowHook* h = ll_key_hook();
+    return h ? h->owner : 0;
+}
+
+bool ll_key_hook_wants_keys() {
+    const WindowHook* h = ll_key_hook();
+    return h && !h->text;
+}
 
 u64 call_ll_key_hooks(Call& c, const LlKey& k) {
     W32Thread& t = w32(c);

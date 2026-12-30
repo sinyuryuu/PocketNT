@@ -276,8 +276,8 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
         *gp<Mode>(data + 4) = mode_of(screen_w(), screen_h(), display().mode_bits == 16 ? 23 /*R5G6B5*/ : 21 /*A8R8G8B8*/);
         return st::SUCCESS;
     case 11: case 55: return number(0);     // CHECKDRIVERUPDATESTATUS: no driver is being replaced
-    case 13: return number(2000);           // DRIVERVERSION: WDDM 2.0, as the driver interfaces of both do
-    case 56: return number(2000);           // the same of what draws: Task Manager lists a GPU from 2.0 on
+    case 13: return number(gpu ? 3000 : 2000);  // DRIVERVERSION: WDDM 3.0 on GPU, 2.0 on WARP
+    case 56: return number(gpu ? 3000 : 2000);  // DRIVERVERSION_RENDER: Task Manager lists a GPU from 2.0 on
     case 15: case 57: return number(gpu ? 0x3 : 0x5);   // ADAPTERTYPE: renders, and shows or is software
     case 17:  // WDDM_1_2_CAPS {preemption of graphics and of compute, flags: 0x20 software bitmaps}
         if (size < 12) return st::BUFFER_TOO_SMALL;
@@ -298,6 +298,7 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
             want.push_back(c);
         }
         want = upcase(want);
+        PN_TRACE("    query registry type=%u name=%s", query_type, narrow(want).c_str());
         const u64 out = data + 0x220;
         const u32 room = size - 0x220;
         auto answer = [&](const std::u16string& value) -> NTSTATUS {
@@ -319,6 +320,7 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
                 return answer(adapter_name(gpu));
             if (want == u"PROVIDERNAME") return answer(u"PocketNT");
             if (want == u"DRIVERVERSION") return answer(driver_version);
+            if (want == u"DRIVERDATE") return answer(u"1-1-2026");
             if (want == u"MATCHINGDEVICEID")
                 return answer(gpu ? u"ROOT\\POCKETNT\\0000" : u"ROOT\\BASICRENDER\\0000");
             if (want == u"HARDWAREINFORMATION.BIOSSTRING") {
@@ -337,19 +339,44 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
         if (size < 0x50) return st::BUFFER_TOO_SMALL;
         put(data, gpu ? u"{504E5400-0001-4000-8000-000000000002}" : u"{504E5400-0001-4000-8000-000000000001}");
         return st::SUCCESS;
-    case 61: case 62:  // NODEPERFDATA, ADAPTERPERFDATA: no clocks or temperatures to tell
+    case 61:  // NODEPERFDATA: clocks and utilization come from PCW
         std::memset(gp<void>(data), 0, size);
         return st::SUCCESS;
+    case 62: {  // ADAPTERPERFDATA {PhysicalAdapterIndex@0, ..., Temperature@0x38 (deci-Celsius)}
+        if (size < 0x40) return st::BUFFER_TOO_SMALL;
+        const u32 temp = gpu ? host_gpu_temp_deci_c() : 0;
+        if (!temp) return st::NOT_SUPPORTED;
+        std::memset(gp<void>(data + 4), 0, size - 4);
+        *gp<u32>(data + 0x38) = temp;
+        return st::SUCCESS;
+    }
     case 65: case 66:  // DRIVER_DESCRIPTION
         if (size < 0x2000) return st::BUFFER_TOO_SMALL;
         put(data, adapter_name(gpu));
         return st::SUCCESS;
     // What later driver models can do besides, overlays and flips: none of it.
-    case 19: case 20: case 22: case 23: case 25: case 27: case 28: case 38: case 39: case 40: case 43: case 44: case 45: case 46:
+    case 19: case 20: case 22: case 23: case 26: case 27: case 28: case 38: case 39: case 40: case 43: case 44: case 45: case 46:
     case 58: case 59: case 68: case 70: case 71: case 72: case 73: case 74: case 75: case 76: case 77: case 80: case 81:
         std::memset(gp<void>(data), 0, size);
         return st::SUCCESS;
     case 24: return number(4);              // how the GPU addresses memory: each process has its own addresses
+    case 25: {                              // NODEMETADATA: {NodeOrdinalAndAdapterIndex, DXGK_NODEMETADATA} (78 bytes)
+        if (size < 0x4E) return st::BUFFER_TOO_SMALL;
+        const u32 node = *gp<u32>(data) & 0xFFFF;
+        if (node >= 3) return st::INVALID_PARAMETER;
+        std::memset(gp<void>(data + 4), 0, 0x4A);
+        // DXGK_ENGINE_TYPE: 1 = 3D, 6 = Copy, 0 = Other (Compute)
+        static constexpr u32 kEngineTypes[3] = {1, 6, 0};
+        static constexpr const char16_t* kEngineNames[3] = {u"3D", u"Copy", u"Compute"};
+        *gp<u32>(data + 4) = kEngineTypes[node];
+        put(data + 8, kEngineNames[node]);
+        *gp<u8>(data + 0x4C) = 1;  // GpuMmuSupported
+        return st::SUCCESS;
+    }
+    case 29:                                // ADAPTERADDRESS: {BusNumber, DeviceNumber, FunctionNumber}
+        if (size < 12) return st::BUFFER_TOO_SMALL;
+        std::memset(gp<void>(data), 0, 12);
+        return st::SUCCESS;
     case 30: return number(1);              // PHYSICALADAPTERCOUNT
     case 31:                                // PHYSICALADAPTERDEVICEIDS {index, vendor, device, ...}
         if (size < 0x1C) return st::BUFFER_TOO_SMALL;
@@ -359,6 +386,84 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
     }
     PN_INFO("[dxgk] adapter info %u (%u bytes) is not known", type, size);
     return st::INVALID_PARAMETER;
+}
+
+// D3DKMT_QUERYSTATISTICS {Type@0, AdapterLuid@4, hProcess@0x10, QueryResult@0x18}
+NTSYS(NtGdiDdDDIQueryStatistics) {
+    const u64 p = c.arg(0);
+    if (!p || !is_luid(gp<u32>(p + 4))) return st::INVALID_PARAMETER;
+    const u32 type = *gp<u32>(p);
+    const bool gpu = *gp<u32>(p + 4) == kGpuLuidLow;
+    PN_TRACE("    query statistics type=%u gpu=%d", type, gpu);
+    const u64 res = p + 0x18;
+    switch (type) {
+    case 0:   // D3DKMT_QUERYSTATISTICS_ADAPTER
+    case 11:  // D3DKMT_QUERYSTATISTICS_ADAPTER2
+        std::memset(gp<void>(res), 0, 0x100);
+        gp<u32>(res)[0] = 2;             // NbSegments (1 local + 1 shared)
+        gp<u32>(res)[1] = gpu ? 3 : 1;   // NodeCount (3D, Copy, Compute)
+        gp<u32>(res)[2] = gpu ? 1 : 0;   // VidPnSourceCount
+        gp<u32>(res)[3] = 1;             // VSyncEnabled
+        return st::SUCCESS;
+    case 10: {  // D3DKMT_QUERYSTATISTICS_PHYSICAL_ADAPTER -> starts with D3DKMT_ADAPTER_PERFDATA
+        std::memset(gp<void>(res), 0, 0x60);
+        if (gpu) {
+            if (const u32 temp = host_gpu_temp_deci_c()) *gp<u32>(res + 0x38) = temp;
+        }
+        return st::SUCCESS;
+    }
+    case 3:   // D3DKMT_QUERYSTATISTICS_SEGMENT
+    case 12:  // D3DKMT_QUERYSTATISTICS_SEGMENT2
+    case 16: {  // D3DKMT_QUERYSTATISTICS_SEGMENT_USAGE
+        std::memset(gp<void>(res), 0, 0x60);
+        u64 committed = 0;
+        if (gpu) {
+            for (const auto& st : gpu_stats_snapshot()) committed += st.dedicated_bytes + st.shared_bytes;
+        }
+        gp<u64>(res)[0] = memory_for_pictures();  // CommitLimit
+        gp<u64>(res)[1] = committed;              // BytesCommitted
+        gp<u64>(res)[2] = committed;              // BytesResident
+        return st::SUCCESS;
+    }
+    case 5:   // D3DKMT_QUERYSTATISTICS_NODE
+    case 6:   // D3DKMT_QUERYSTATISTICS_PROCESS_NODE
+    case 18:  // D3DKMT_QUERYSTATISTICS_NODE2
+    case 19: {  // D3DKMT_QUERYSTATISTICS_PROCESS_NODE2
+        std::memset(gp<void>(res), 0, 0x40);
+        if (gpu) {
+            // Input union starts at +0x320: NodeId (u32) for v1, or {PhysicalAdapterIndex:16, NodeOrdinal:16} for v2.
+            const u32 raw = *gp<u32>(p + 0x320);
+            const u32 node = (type == 18 || type == 19) ? ((raw >> 16) ? (raw >> 16) : (raw & 0xFFFF)) : raw;
+            if (node < 3) {
+                u64 total_100ns = 0;
+                for (const auto& st : gpu_stats_snapshot()) total_100ns += st.engine_100ns[node];
+                *gp<u64>(res) = total_100ns;
+            }
+        }
+        return st::SUCCESS;
+    }
+    default:
+        std::memset(gp<void>(res), 0, 0x60);
+        return st::SUCCESS;
+    }
+}
+
+// D3DKMT_ENUMPROCESSES {AdapterLuid@0, pProcessIdBuffer@8, ProcessCount@0x10}
+NTSYS(NtDxgkEnumProcesses) {
+    const u64 p = c.arg(0);
+    if (!p || !is_luid(gp<u32>(p))) return st::INVALID_PARAMETER;
+    const bool gpu = *gp<u32>(p) == kGpuLuidLow;
+    const u64 out_buf = *gp<u64>(p + 8);
+    u32& count = *gp<u32>(p + 0x10);
+    std::vector<u32> pids;
+    if (gpu) {
+        for (const auto& st : gpu_stats_snapshot()) pids.push_back(st.pid);
+    }
+    const u32 room = count;
+    count = static_cast<u32>(pids.size());
+    if (!out_buf || room < count) return count ? st::BUFFER_TOO_SMALL : st::SUCCESS;
+    if (count) std::memcpy(gp<void>(out_buf), pids.data(), count * sizeof(u32));
+    return st::SUCCESS;
 }
 
 // --- the display configuration (wingdi.h, DISPLAYCONFIG_*): one path, from the adapter's source 0
@@ -1076,7 +1181,9 @@ NTSYS(NtGdiDdDDIEscape) {
 // D3DKMT_ISFEATUREENABLED {hAdapter, FeatureId, Result {Version:16, flags:16}}
 NTSYS(NtDxgkIsFeatureEnabled) {
     if (!c.arg(0)) return st::INVALID_PARAMETER;
-    *gp<u32>(c.arg(0) + 8) = 0;
+    const u32 fid = *gp<u32>(c.arg(0) + 4);
+    // 0x10000000: DXGK_FEATURE_QUERYSTATISTICS_EXTENSIONS (DXCore WDDM 3.x engine & memory stats)
+    *gp<u32>(c.arg(0) + 8) = (fid == 0x10000000u) ? 0x00010001u : 0u;
     return st::SUCCESS;
 }
 
@@ -1085,5 +1192,102 @@ NTSYS(NtDxgkGetProperties) { return st::NOT_SUPPORTED; }
 NTSYS(NtDxgkSetProperties) { return st::NOT_SUPPORTED; }
 
 NTSYS(NtGdiDdDDISetProcessDeviceRemovalSupport) { return st::SUCCESS; }
+
+namespace {
+struct GpuSessionStats {
+    static constexpr u32 kMaxProcs = 64;
+    ShmLock lock;
+    GpuProcessStats procs[kMaxProcs];
+};
+
+GpuSessionStats& gpu_stats() { return shared_state<GpuSessionStats>(SLOT_GPU_STATS); }
+
+GpuProcessStats* find_or_add_proc_locked(GpuSessionStats& st, u32 pid) {
+    if (!pid) return nullptr;
+    GpuProcessStats* free_slot = nullptr;
+    for (u32 i = 0; i < GpuSessionStats::kMaxProcs; ++i) {
+        if (st.procs[i].pid == pid) return &st.procs[i];
+        if (!st.procs[i].pid && !free_slot) free_slot = &st.procs[i];
+    }
+    if (!free_slot) {
+        for (u32 i = 0; i < GpuSessionStats::kMaxProcs; ++i) {
+            if (!process_alive(st.procs[i].pid)) {
+                st.procs[i] = {};
+                free_slot = &st.procs[i];
+                break;
+            }
+        }
+    }
+    if (free_slot) {
+        *free_slot = {};
+        free_slot->pid = pid;
+    }
+    return free_slot;
+}
+}  // namespace
+
+bool gpu_enabled() { return have_gpu(); }
+u32 gpu_luid_low() { return kGpuLuidLow; }
+u32 gpu_luid_high() { return kLuidHigh; }
+
+void gpu_stats_add_memory(u32 pid, u64 dedicated, u64 shared, u64 committed) {
+    if (!pid || (!dedicated && !shared && !committed)) return;
+    GpuSessionStats& st = gpu_stats();
+    st.lock.lock();
+    if (GpuProcessStats* p = find_or_add_proc_locked(st, pid)) {
+        p->dedicated_bytes += dedicated;
+        p->shared_bytes += shared;
+        p->committed_bytes += committed;
+    }
+    st.lock.unlock();
+}
+
+void gpu_stats_sub_memory(u32 pid, u64 dedicated, u64 shared, u64 committed) {
+    if (!pid || !session_has(SLOT_GPU_STATS)) return;
+    GpuSessionStats& st = gpu_stats();
+    st.lock.lock();
+    for (u32 i = 0; i < GpuSessionStats::kMaxProcs; ++i) {
+        if (st.procs[i].pid != pid) continue;
+        st.procs[i].dedicated_bytes = st.procs[i].dedicated_bytes > dedicated ? st.procs[i].dedicated_bytes - dedicated : 0;
+        st.procs[i].shared_bytes = st.procs[i].shared_bytes > shared ? st.procs[i].shared_bytes - shared : 0;
+        st.procs[i].committed_bytes = st.procs[i].committed_bytes > committed ? st.procs[i].committed_bytes - committed : 0;
+        break;
+    }
+    st.lock.unlock();
+}
+
+void gpu_stats_add_time(u32 pid, u32 engine, u64 time_100ns) {
+    if (!pid || engine >= 3 || !time_100ns) return;
+    GpuSessionStats& st = gpu_stats();
+    st.lock.lock();
+    if (GpuProcessStats* p = find_or_add_proc_locked(st, pid)) p->engine_100ns[engine] += time_100ns;
+    st.lock.unlock();
+}
+
+void gpu_stats_process_gone(u32 pid) {
+    if (!pid || !session_has(SLOT_GPU_STATS)) return;
+    GpuSessionStats& st = gpu_stats();
+    st.lock.lock();
+    for (u32 i = 0; i < GpuSessionStats::kMaxProcs; ++i)
+        if (st.procs[i].pid == pid) st.procs[i] = {};
+    st.lock.unlock();
+}
+
+std::vector<GpuProcessStats> gpu_stats_snapshot() {
+    std::vector<GpuProcessStats> out;
+    if (!session_has(SLOT_GPU_STATS)) return out;
+    GpuSessionStats& st = gpu_stats();
+    st.lock.lock();
+    for (u32 i = 0; i < GpuSessionStats::kMaxProcs; ++i) {
+        if (!st.procs[i].pid) continue;
+        if (!process_alive(st.procs[i].pid)) {
+            st.procs[i] = {};
+            continue;
+        }
+        out.push_back(st.procs[i]);
+    }
+    st.lock.unlock();
+    return out;
+}
 
 }  // namespace pn::win32k
