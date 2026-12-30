@@ -27,6 +27,7 @@
 #include "../win32k/session.hpp"
 #include "../win32k/win32k.hpp"
 #include "disc.hpp"
+#include "drivers.hpp"
 #include "afd.hpp"
 #include "alpc.hpp"
 #include "condrv.hpp"
@@ -1331,6 +1332,10 @@ NTSYS(NtDeviceIoControlFile) {
     if (const Volume* v = whole_volume(*f)) {
         s = volume_ioctl(c, f, *v);
         if (s != st::INVALID_DEVICE_REQUEST) return s;
+    }
+    if (f->dev == Device::Null && driver_database(c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9))) {
+        complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, c.arg32(9));
+        return st::SUCCESS;
     }
     // The Plug and Play manager. The request succeeds; how it went is in the answer: {ULONG; NTSTATUS; ULONG size in bytes; ...}.
     // There are no devices: the lists of their names (0x470803) and interfaces (0x470807) are empty, that is one zero character.

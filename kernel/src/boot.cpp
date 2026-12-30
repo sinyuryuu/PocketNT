@@ -659,6 +659,9 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         std::error_code ec;
         std::filesystem::create_directories(fs_root() + "/Users/user/" + d, ec);
     }
+    // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
+    std::error_code ec;
+    std::filesystem::create_directories(fs_root() + "/Windows/System32/DriverStore", ec);
     registry_init(fs_root(), u"S-1-5-21-1385281523-3014575127-2380912836-1000");
     if (const u32 build = installed_build()) {
         g_config.build = build;

@@ -223,4 +223,4 @@ these libraries has it in `C:\Windows\System32`.
 | [PuwBar](https://github.com/erikpuw/puwbar) 1.0.35 | installs, but has nothing to change: it works inside Windows' own taskbar, and PocketNT has [one of its own](use.md#start-and-the-taskbar) |
 | Settings, the Store and other packaged apps | need Windows' package platform and XAML, which come [later](roadmap.md#later) |
 | Remote Desktop Connection | it asks for the password in a window made with XAML |
-| Programs with a driver, such as virtual machines and some VPNs | drivers run in Windows' kernel, and there is none |
+| Programs with a driver, such as virtual machines and some VPNs | drivers run in Windows' kernel, and there is none. An installer can add a signed one to Windows' store, but one that also starts it stops there |

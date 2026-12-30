@@ -143,6 +143,7 @@ if command -v zig >/dev/null; then
     guest stackroom -lntdll
     guest addresses
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
+    guest drivers -lsetupapi -lntdll
     guest opening -lshlwapi -luser32 -ladvapi32
     guest resources
     guest labels -ladvapi32
