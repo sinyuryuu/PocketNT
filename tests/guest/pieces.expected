@@ -1,0 +1,4 @@
+one after the other: 40000 of 40000
+a thousand at a time: 0 failed, then one reserved range
+beside one that is in use: no access, 1
+[exit 0]

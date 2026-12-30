@@ -457,8 +457,12 @@ NTSTATUS AddressSpace::free(u64& base, u64& size, u32 type) {
         u64 end = size ? align_up(base + size, kPage) : ab + alloc.size;
         if (end > ab + alloc.size) return st::UNABLE_TO_FREE_VM;
         void* p = reinterpret_cast<void*>(start);
-        madvise(p, end - start, MADV_DONTNEED);
-        mprotect(p, end - start, PROT_NONE);
+        // As it was before the commit, and not only without access: Linux never joins pages that were written to with the
+        // reserved ones around them again. Each piece would leave mappings behind, and a process can have 65,530 of them.
+        if (alloc.type != MEM_PRIVATE || mmap(p, end - start, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED) {
+            madvise(p, end - start, MADV_DONTNEED);
+            mprotect(p, end - start, PROT_NONE);
+        }
         apply(start, end, MEM_RESERVE, 0);
         base = start;
         size = end - start;
