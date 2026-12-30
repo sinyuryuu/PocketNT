@@ -680,10 +680,15 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     for (const char* d : {"Desktop", "Documents", "Downloads", "Pictures", "Music", "Videos", "Favorites", "Links",
                           "Saved Games", "Searches", "Contacts", "AppData/Local/Temp", "AppData/LocalLow",
                           "AppData/Roaming/Microsoft/Windows/Recent", "AppData/Roaming/Microsoft/Windows/SendTo",
-                          "AppData/Roaming/Microsoft/Windows/Start Menu/Programs", "AppData/Local/Microsoft/Windows/INetCache"})
+                          "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup", "AppData/Local/Microsoft/Windows/INetCache"})
         make_folders(u"\\??\\C:\\Users\\user\\" + widen(d));
     // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
     make_folders(u"\\??\\C:\\Windows\\System32\\DriverStore");
+    // Folders that every Windows has. Not every program expects that one can be missing: Citrix Workspace asks for the
+    // common files again and again until it gets them.
+    for (const char* d : {"Program Files/Common Files", "Users/Public/Documents", "Users/Public/Downloads", "Users/Public/Music",
+                          "Users/Public/Pictures", "Users/Public/Videos"})
+        make_folders(u"\\??\\C:\\" + widen(d));
     registry_init(fs_root(), u"S-1-5-21-1385281523-3014575127-2380912836-1000");
     if (const u32 build = installed_build()) {
         g_config.build = build;

@@ -207,6 +207,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
 | `owners` | Whose the folders of Windows are, and what users may do there |
+| `folders` | The folders every Windows has are there: the common files, the public ones, the user's |
 | `packet` | Characters that no key stands for |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
 | `repaint` | `WM_PAINT` without anything to paint, for programs that ask for the next frame |
