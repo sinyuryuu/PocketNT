@@ -831,6 +831,19 @@ void answer(Message& q, Message& a) {
             std::memcpy(a.a, &mi, sizeof(mi));
             break;
         }
+        case RpcOp::MapView: {
+            auto o = q.objects.empty() ? nullptr : decode_object(q.objects[0], q.fds);
+            if (!o || o->type != ObjType::Section) {
+                a.status = st::INVALID_HANDLE;
+                break;
+            }
+            for (int i : {0, 1, 2}) a.a[i] = q.a[i];
+            a.status = map_section(std::static_pointer_cast<Section>(o), a.a[0], q.a[5], a.a[1], a.a[2], static_cast<u32>(q.a[3]), static_cast<u32>(q.a[4]));
+            break;
+        }
+        case RpcOp::UnmapView:
+            a.status = as.unmap_view(q.a[0], q.a[1]);
+            break;
         case RpcOp::CloseHandle:
             a.status = close_handle(q.a[0]);
             break;

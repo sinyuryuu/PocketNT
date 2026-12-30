@@ -343,6 +343,8 @@ static u64 redraw_frame(Window* w) {
     return 1;
 }
 NTSYS(NtUserDrawMenuBar) { return redraw_frame(window(c.arg(0))); }
+NTSYS(NtUserRedrawFrame) { return redraw_frame(window(c.arg(0))); }
+NTSYS(NtUserRedrawTitle) { return redraw_frame(window(c.arg(0))); }
 NTSYS(NtUserRedrawFrameAndHook) { return redraw_frame(window(c.arg(0))); }
 
 // NtUserPaintMenuBar(hwnd, hdc, left, right, top, flags) -> its height. The frame is drawn as a whole

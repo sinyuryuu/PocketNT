@@ -39,4 +39,14 @@ hot key C: 1
 ll: down vk 42 injected 1 extra 0
 ll: up vk 42 injected 1 extra 0
 hot key B: 0
+mouse hook: 0, message 200, data 0, flags 1, extra 77
+mouse hook: 0, message 201, data 0, flags 1, extra 77
+mouse hook: 0, message 202, data 0, flags 1, extra 77
+mouse hook: 0, message 20a, data -120, flags 1, extra 77
+passed: moved 3, down 1, up 1, wheel 1, held 0
+mouse hook: 0, message 200, data 0, flags 1, extra 77
+mouse hook: 0, message 201, data 0, flags 1, extra 77
+mouse hook: 0, message 202, data 0, flags 1, extra 77
+mouse hook: 0, message 20a, data -120, flags 1, extra 77
+kept: moved 0, down 0, up 0, wheel 0, held 0
 [exit 0]

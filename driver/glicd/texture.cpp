@@ -325,6 +325,7 @@ void image(GLenum target, GLint level, GLint internal, int w, int h, int d, GLen
     if (!f) return say("[pntgl] texture format %04x is not known", internal), c->fail(GL_INVALID_ENUM);
     if (level < 0 || level > 14 || w < 0 || h < 0 || d < 0) return c->fail(GL_INVALID_VALUE);
     const GLenum real = proxy_of(target);
+    if ((target == GL_TEXTURE_3D || real == GL_TEXTURE_3D) && (f->base == GL_DEPTH_COMPONENT || f->base == GL_DEPTH_STENCIL)) return c->fail(GL_INVALID_OPERATION);  // there are none
     const int most = target == GL_TEXTURE_3D || real == GL_TEXTURE_3D ? 2048 : 16384;
     const bool fits = w <= most && h <= most && d <= 2048;
     if (real) {

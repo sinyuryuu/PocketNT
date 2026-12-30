@@ -619,12 +619,14 @@ NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot) {
         !(errno == EACCES && host & PROT_EXEC && allocs_.at(ab).type == MEM_IMAGE && detach_from_file(start, end, host)))
         return st::INVALID_PAGE_PROTECTION;
     apply(start, end, MEM_COMMIT, prot);
+    if (prot & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))
+        for (auto j = regions_.lower_bound(start); j != regions_.end() && j->first < end; ++j) j->second.changed = true;
     base = start;
     size = end - start;
     return st::SUCCESS;
 }
 
-bool AddressSpace::query(u64 addr, MemInfo& out) {
+bool AddressSpace::query(u64 addr, MemInfo& out, bool* changed) {
     std::lock_guard lk(mu_);
     std::memset(&out, 0, sizeof(out));
     u64 page = align_down(addr, kPage);
@@ -640,6 +642,7 @@ bool AddressSpace::query(u64 addr, MemInfo& out) {
         out.State = r.state;
         out.Protect = r.state == MEM_COMMIT ? r.prot : 0;
         out.Type = r.type;
+        if (changed) *changed = r.changed;
         u64 end = r.end;
         for (auto j = std::next(it); j != regions_.end() && j->first == end; ++j) {
             if (j->second.alloc_base != r.alloc_base || j->second.state != r.state ||
@@ -688,7 +691,7 @@ NTSTATUS AddressSpace::map_view(u64& base, u64 size, u32 type, u32 prot, int fd,
         // An x64 program has its DLLs far from what it allocates, as on Windows. x64 compilers first try addresses of 32 bits
         // relative to the code. .NET's gives that up for good when it fails once, which is to be early: that it fails first
         // in a dynamic method, late, makes .NET crash when the method is freed.
-        u64 low = g_ec && type == MEM_IMAGE && !zero_bits ? 0x3000000000 : 0;
+        u64 low = ec_view() && type == MEM_IMAGE && !zero_bits ? 0x3000000000 : 0;
         if (g_wow_up && !zero_bits) {  // as in allocate(); the DLLs of ARM64 code are above
             low = type == MEM_IMAGE ? 1ull << 32 : 1ull << 31;
             if (type != MEM_IMAGE) lim = 1ull << 32;

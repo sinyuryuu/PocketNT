@@ -32,6 +32,7 @@ final class Kernel {
     private Process proc;
     private String socket;
     private volatile boolean driveD;
+    private volatile UsbOpticalBridge usbBridge;
     private volatile Integer exit;
     private String why = "?";      // the last session's last words
     static final int LOGS = 3;     // of sessions that are kept      // how the last session's process ended, null while it runs
@@ -175,6 +176,21 @@ final class Kernel {
         return proc != null && proc.isAlive();
     }
 
+    void setUsbBridge(UsbOpticalBridge bridge) {
+        UsbOpticalBridge old;
+        synchronized (this) {
+            if (usbBridge == bridge) return;
+            old = usbBridge;
+            usbBridge = bridge;
+        }
+        // Close outside the Kernel lock so UI calls (running(), socket()) never block on USB timeouts.
+        if (old != null) old.close();
+    }
+
+    synchronized UsbOpticalBridge usbBridge() {
+        return usbBridge;
+    }
+
     /** The abstract socket the running session is served on. */
     synchronized String socket() {
         return socket;
@@ -209,6 +225,10 @@ final class Kernel {
         if (driveD) {
             cmd.add("--drive");
             cmd.add("D=" + WindowsFiles.storage() + "=" + ctx.getString(R.string.phone));
+        }
+        if (usbBridge != null && usbBridge.running()) {
+            cmd.add("--usb-drive");
+            cmd.add("E=" + usbBridge.socketName());
         }
         cmd.add("--log");
         cmd.add(log().getAbsolutePath());

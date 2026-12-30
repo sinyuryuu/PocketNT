@@ -398,7 +398,7 @@ std::shared_ptr<Object> make_port(Port* p) {
 struct Attribute {
     u64 at = 0;
     bool counted = false;  // {pointer or u32, pointer, u32...}; the others are {u32, pointer...}
-    bool narrow = g_wow;
+    bool narrow = false;
     explicit operator bool() const { return at; }
     u64 place(u32 off) const { return at + (!narrow ? off : counted && off > 8 ? off - 8 : off / 2); }
     u32 word(u32 off) const { return *gp<u32>(place(off)); }
@@ -410,6 +410,14 @@ struct Attribute {
     }
 };
 
+// Not all calls in the process of a 32-bit program are its own: the translator asks for the code it kept. It is ARM64 code, and has its
+// attributes on the thread's 64-bit stack, where a 32-bit program's never are.
+bool narrow_attributes(u64 attrs) {
+    if (!g_wow || !t_self || !t_self->teb) return g_wow;
+    const u64 base = *gp<u64>(t_self->teb + 0x08), limit = *gp<u64>(t_self->teb + 0x10);
+    return attrs < limit || attrs >= base;
+}
+
 Attribute attribute(u64 attrs, u32 which) {  // like AlpcGetMessageAttribute
     if (!attrs) return {};
     u32 have = *gp<u32>(attrs);
@@ -420,9 +428,10 @@ Attribute attribute(u64 attrs, u32 which) {  // like AlpcGetMessageAttribute
     constexpr Kind order[] = {{ATTR_SECURITY, 0x18, 0xC}, {ATTR_VIEW, 0x20, 0x10},  {ATTR_CONTEXT, 0x20, 0x14}, {ATTR_HANDLE, 0x18, 0x10},
                               {ATTR_TOKEN, 0x18, 0x18},   {ATTR_DIRECT, 8, 4},      {ATTR_WORK, 8, 8}};
     u64 at = attrs + 8;
+    const bool narrow = narrow_attributes(attrs);
     for (auto [bit, size, size32] : order) {
-        if (bit == which) return {at, (which & (ATTR_CONTEXT | ATTR_HANDLE)) != 0};
-        if (have & bit) at += g_wow ? size32 : size;
+        if (bit == which) return {at, (which & (ATTR_CONTEXT | ATTR_HANDLE)) != 0, narrow};
+        if (have & bit) at += narrow ? size32 : size;
     }
     return {};
 }
@@ -948,6 +957,9 @@ NTSTATUS connect(Call& c, u64 out, const std::u16string& name, u64 port_attrs, u
     // connection that succeeds and gives no port leaves it on its own and lets it ask the window manager.
     if (name == u"\\ThemeApiPort") return st::SUCCESS;
     std::u16string upper = upcase(name);
+    // Windows' own translator looks here for what it translated of a program before. The program does not wait for it: it is there for the
+    // next one.
+    if (upper == u"\\{BEC19D6F-D7B2-41A8-860C-8787BB964F2D}") win32k::want_translations();
     if (upper == u"\\SERMCOMMANDPORT" || upper == u"\\POWERPORT") {
         put_word(out, handles().insert(connect_monitor(upper == u"\\POWERPORT"), 0x1F0001));
         return st::SUCCESS;

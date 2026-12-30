@@ -105,6 +105,8 @@
     <string name="display_scale_custom_value">Skala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Haluskan gambar saat di-zoom</string>
     <string name="display_smooth_zoom_about">Tampilan 1:1 selalu tajam. Nonaktifkan agar piksel tetap tajam tanpa dihaluskan, bahkan saat diperbesar.</string>
+    <string name="display_stretch">Regangkan gambar ke seluruh layar</string>
+    <string name="display_stretch_about">Untuk game beresolusi kecil seperti 640 x 480, yang jika tidak menyisakan hitam di sisi. Bentuk menjadi lebih lebar.</string>
     <string name="display_lies">Orientasi desktop</string>
     <string name="display_landscape">Lanskap</string>
     <string name="display_upright">Potret</string>

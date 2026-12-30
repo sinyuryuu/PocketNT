@@ -4,21 +4,28 @@
 
 #include <arpa/inet.h>
 #include <ifaddrs.h>
+#include <limits.h>
+#include <linux/futex.h>
 #include <linux/if_link.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #include "../boot.hpp"
 #include "../log.hpp"
 #include "../vm.hpp"
+#include "../win32k/window.hpp"
+#include "afd.hpp"
 #include "volume.hpp"
 
 namespace pn {
@@ -609,6 +616,103 @@ NTSTATUS nsi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info
         }
     }
     return st::NOT_SUPPORTED;
+}
+
+// ---- changes ------------------------------------------------------------------------------
+
+namespace {
+
+enum Change : u16 { CHANGED = 0, ADDED = 1, GONE = 2 };
+
+// Tells the NSI service of a row, as the driver does, and it tells the programs that have asked (NotifyAddrChange and the like).
+bool tell(u32 module, u32 table, const std::string& key, Change what) {
+    std::vector<u8> n;
+    auto add = [&](auto x) {
+        while (n.size() % sizeof x) n.push_back(0);
+        auto* p = reinterpret_cast<const u8*>(&x);
+        n.insert(n.end(), p, p + sizeof x);
+    };
+    u8 guid[16] = {0x00, 0x4A, 0x00, 0xEB, 0x1A, 0x9B, 0xD4, 0x11, 0x91, 0x23, 0x00, 0x50, 0x04, 0x77, 0x59, 0xBC};  // NPI_MODULEID
+    guid[0] = static_cast<u8>(module);
+    add(u32(0)), add(u32(0x20000)), add(table);  // object: {flags, -> module, table}
+    add(u16(0x18)), add(u16(1)), add(u32(1));
+    n.insert(n.end(), guid, guid + 16);
+    add(u32(0x20004)), add(static_cast<u32>(key.size()));  // key: {-> bytes, size}
+    add(static_cast<u32>(key.size()));
+    n.insert(n.end(), key.begin(), key.end());
+    add(u16(0)), add(u32(0)), add(u32(0)), add(u32(0));  // data: {kind, -> bytes, size, offset}: none, whoever hears of it asks
+    add(u32(0));                                         // whom it concerns: everybody
+    add(static_cast<u16>(what));
+    return alpc_nsi_notify(n);
+}
+
+constexpr u32 kTold[] = {7, 10, 16};  // IP's interfaces, addresses and routes
+
+}  // namespace
+
+void network_changed(u64 network) {
+    using Keys = std::vector<std::string>;
+    static std::mutex one;
+    static bool looked;
+    static u64 last;
+    static Keys before[std::size(kTold)][2];
+    std::lock_guard lk(one);
+    const bool first = !looked, other = network != last;
+    looked = true, last = network;
+    Keys now[std::size(kTold)][2];
+    bool same = true;
+    for (size_t t = 0; t < std::size(kTold); ++t)
+        for (int v6 = 0; v6 < 2; ++v6) {
+            std::vector<Row> rows;
+            table_rows(v6 ? MOD_IPV6 : MOD_IPV4, kTold[t], rows);
+            for (Row& r : rows) now[t][v6].push_back(std::move(r.part[0]));
+            std::sort(now[t][v6].begin(), now[t][v6].end());
+            same &= now[t][v6] == before[t][v6];
+        }
+    // Another Wi-Fi may well give the same address: then everything has gone and come.
+    const bool all = same && other;
+    int told = 0;
+    for (size_t t = 0; t < std::size(kTold); ++t)
+        for (int v6 = 0; v6 < 2; ++v6) {
+            Keys &is = now[t][v6], &was = before[t][v6];
+            const u32 module = v6 ? MOD_IPV6 : MOD_IPV4;
+            if (!first && !(same && !other)) {
+                for (auto& k : was)
+                    if (all || !std::binary_search(is.begin(), is.end(), k)) told += tell(module, kTold[t], k, GONE);
+                for (auto& k : is)
+                    if (all || !std::binary_search(was.begin(), was.end(), k)) told += tell(module, kTold[t], k, ADDED);
+                    else if (t == 0) told += tell(module, kTold[t], k, CHANGED);  // the way out may be another
+            }
+            was = std::move(is);
+        }
+    if (same && !other && !first) return;
+    // For the logs that people send: what there is, without an address.
+    for (const Interface& i : interfaces()) {
+        const auto six = std::count_if(i.addresses.begin(), i.addresses.end(), [](auto& a) { return a.a.sin6_family == AF_INET6; });
+        PN_INFO("[nsi] %s is %u, type %u, %s, %d and %d addresses%s", i.name.c_str(), i.index, i.type, i.up ? "up" : "down",
+                static_cast<int>(i.addresses.size()) - static_cast<int>(six), static_cast<int>(six), i.gateway ? ", the way out" : "");
+    }
+    if (first) return;
+    PN_INFO("[nsi] the phone has another network: told of %d rows", told);
+    std::atomic<u32>& count = win32k::display().networks;
+    ++count;
+    syscall(SYS_futex, reinterpret_cast<u32*>(&count), FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
+}
+
+u32 networks_seen() {
+    static std::once_flag once;
+    std::atomic<u32>& count = win32k::display().networks;
+    std::call_once(once, [&] {
+        std::thread([&count, seen = count.load()]() mutable {
+            for (;;) {
+                syscall(SYS_futex, reinterpret_cast<u32*>(&count), FUTEX_WAIT, seen, nullptr, nullptr, 0);
+                if (count == seen) continue;
+                seen = count;
+                retry_io();
+            }
+        }).detach();
+    });
+    return count;
 }
 
 }  // namespace pn

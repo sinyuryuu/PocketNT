@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">Skala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Penskalaan licin apabila dizum</string>
     <string name="display_smooth_zoom_about">Paparan 1:1 sentiasa jelas. Matikan jika anda mahu piksel yang tajam walaupun semasa dizum masuk.</string>
+    <string name="display_stretch">Regangkan gambar ke seluruh skrin</string>
+    <string name="display_stretch_about">Untuk permainan beresolusi kecil seperti 640 x 480, yang jika tidak meninggalkan hitam di sisi. Bentuk menjadi lebih lebar.</string>
     <string name="display_lies">Orientasi desktop</string>
     <string name="display_landscape">Landskap</string>
     <string name="display_upright">Potret</string>

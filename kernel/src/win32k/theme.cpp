@@ -34,6 +34,8 @@ bool copy_string(char16_t (&to)[N], u64 us) {
 }
 constexpr u32 kSrvApiHook = 0x10;  // SERVERINFO's flag that makes user32 ask for the hook
 
+}  // namespace
+
 // Has user32 load a DLL, and call its function `init` if there is a name. The program holds the DLL from then on.
 u64 client_load_library(Call& c, const char16_t* dll, const char16_t* init) {
     struct {
@@ -62,7 +64,6 @@ u64 client_load_library(Call& c, const char16_t* dll, const char16_t* init) {
     if (out.size() >= 8) std::memcpy(&module, out.data(), 8);
     return module;
 }
-}  // namespace
 
 // NtUserRegisterUserApiHook(dll, init function, dll for 32 bits, its function), all UNICODE_STRING*
 NTSYS(NtUserRegisterUserApiHook) {

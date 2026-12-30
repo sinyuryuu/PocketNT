@@ -56,7 +56,7 @@ public:
     // NtFreeVirtualMemory semantics.
     NTSTATUS free(u64& base, u64& size, u32 type);
     NTSTATUS protect(u64& base, u64& size, u32 prot, u32& old_prot);
-    bool query(u64 addr, MemInfo& out);
+    bool query(u64 addr, MemInfo& out, bool* changed = nullptr);
 
     // Maps a view and records it. fd < 0 means anonymous zero memory. Every page of the
     // view starts committed with `prot`, but for those from `committed` on (0: all are): committing
@@ -98,6 +98,7 @@ private:
         bool shared = false;  // a view: what is written to it goes to the section
         bool reset_hint = false;  // advised reclaimable via MEM_RESET
         bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
+        bool changed = false;  // of an image: it could be written to since it was mapped, and may differ from the file
     };
     struct Alloc {
         u64 size;

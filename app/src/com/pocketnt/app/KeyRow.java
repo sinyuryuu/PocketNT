@@ -42,7 +42,10 @@ final class KeyRow extends HorizontalScrollView {
             t.setOnClickListener(v -> {
                 if (key == COPY) panel.combo(0x11, 0x43);
                 else if (key == PASTE) panel.combo(0x11, 0x56);
-                else if (key < 0) panel.latch(-key);
+                else if (key == -PanelView.WIN && (panel.latched() & PanelView.WIN) != 0) {
+                    panel.latch(PanelView.WIN);
+                    panel.press(0x5B);
+                } else if (key < 0) panel.latch(-key);
                 else panel.press(key);
             });
             buttons.add(t);

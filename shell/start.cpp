@@ -245,7 +245,8 @@ static void place() {
     if (!g_shown || !g_frame) return;
     const float left = 1 - std::min<float>(1, static_cast<float>(GetTickCount64() - g_opened) / kSlideTime);
     const RECT work = ui::work_area();
-    g_frame->show(g_window, work.left + px(12), work.bottom - px(12) - g_frame->height + static_cast<int>(left * left * px(24)),
+    const int x = taskbar::in_the_middle() ? std::max<int>(work.left + px(12), (work.left + work.right - g_frame->width) / 2) : work.left + px(12);
+    g_frame->show(g_window, x, work.bottom - px(12) - g_frame->height + static_cast<int>(left * left * px(24)),
                   255 - static_cast<int>(left * 150));
 }
 

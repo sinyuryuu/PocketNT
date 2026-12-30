@@ -2,12 +2,28 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <limits>
+#include <mutex>
+#include <unordered_map>
 
 namespace pn::optical {
+
+namespace {
+
+std::mutex g_mount_mu;
+std::unordered_map<char16_t, std::shared_ptr<OpticalVolume>> g_mounts;
+
+char16_t norm_letter(char16_t c) {
+    if (c >= u'a' && c <= u'z') return static_cast<char16_t>(c - (u'a' - u'A'));
+    return c;
+}
+
+}  // namespace
 
 FileBlockDevice::FileBlockDevice(u32 block_size) : block_size_(block_size ? block_size : kSectorSize) {}
 
@@ -51,6 +67,125 @@ bool FileBlockDevice::read_blocks(u64 lba, u32 count, void* out) {
         if (n < 0 && errno == EINTR) continue;
         if (n <= 0) return false;
         done += static_cast<u64>(n);
+    }
+    return true;
+}
+
+bool send_all(int fd, const void* p, size_t n) {
+    const auto* b = static_cast<const u8*>(p);
+    while (n > 0) {
+        ssize_t k = ::send(fd, b, n, MSG_NOSIGNAL);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return false;
+        b += k;
+        n -= static_cast<size_t>(k);
+    }
+    return true;
+}
+
+bool recv_all(int fd, void* p, size_t n) {
+    auto* b = static_cast<u8*>(p);
+    while (n > 0) {
+        ssize_t k = ::recv(fd, b, n, 0);
+        if (k < 0 && errno == EINTR) continue;
+        if (k <= 0) return false;
+        b += k;
+        n -= static_cast<size_t>(k);
+    }
+    return true;
+}
+
+#pragma pack(push, 1)
+struct RemoteReq {
+    u32 op;     // 1 = INFO, 2 = READ_BLOCKS
+    u32 count;
+    u64 lba;
+};
+struct RemoteInfoResp {
+    i32 status;
+    u32 block_size;
+    u64 block_count;
+    u8 reserved[8];
+};
+struct RemoteReadResp {
+    i32 status;
+    u32 bytes;
+};
+#pragma pack(pop)
+static_assert(sizeof(RemoteReq) == 16);
+static_assert(sizeof(RemoteInfoResp) == 24);
+static_assert(sizeof(RemoteReadResp) == 8);
+
+RemoteBlockDevice::RemoteBlockDevice(std::string abstract_socket) : socket_name_(std::move(abstract_socket)) {}
+
+RemoteBlockDevice::~RemoteBlockDevice() { close(); }
+
+void RemoteBlockDevice::close() {
+    std::lock_guard lk(mu_);
+    if (fd_ >= 0) {
+        ::close(fd_);
+        fd_ = -1;
+    }
+}
+
+bool RemoteBlockDevice::ensure_connected() {
+    if (fd_ >= 0) return true;
+    if (socket_name_.empty() || socket_name_.size() + 1 >= sizeof(sockaddr_un::sun_path)) return false;
+    int s = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (s < 0) return false;
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    addr.sun_path[0] = '\0';  // Linux abstract namespace (matches Android LocalServerSocket)
+    std::memcpy(addr.sun_path + 1, socket_name_.data(), socket_name_.size());
+    const socklen_t len = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + 1 + socket_name_.size());
+    if (::connect(s, reinterpret_cast<sockaddr*>(&addr), len) != 0) {
+        ::close(s);
+        return false;
+    }
+    fd_ = s;
+    return true;
+}
+
+bool RemoteBlockDevice::connect() {
+    std::lock_guard lk(mu_);
+    if (!ensure_connected()) return false;
+    RemoteReq req{1, 0, 0};
+    RemoteInfoResp resp{};
+    if (!send_all(fd_, &req, sizeof(req)) || !recv_all(fd_, &resp, sizeof(resp)) || resp.status != 0) {
+        if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+        return false;
+    }
+    if (resp.block_size < 512 || resp.block_size > (64u << 10) || (resp.block_size & (resp.block_size - 1)) != 0) {
+        if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+        return false;
+    }
+    block_size_ = resp.block_size;
+    block_count_ = resp.block_count;
+    return true;
+}
+
+bool RemoteBlockDevice::read_blocks(u64 lba, u32 count, void* out) {
+    std::lock_guard lk(mu_);
+    if (!out || count == 0 || block_size_ == 0) return false;
+    if (block_count_ && (lba >= block_count_ || count > block_count_ - lba)) return false;
+    if (!ensure_connected()) return false;
+
+    u8* dst = static_cast<u8*>(out);
+    u32 left = count;
+    u64 cur_lba = lba;
+    while (left > 0) {
+        const u32 chunk = std::min<u32>(left, 32u);  // 64 KiB per transfer at 2048 B/sector
+        RemoteReq req{2, chunk, cur_lba};
+        RemoteReadResp resp{};
+        const u64 want_bytes = u64(chunk) * block_size_;
+        if (!send_all(fd_, &req, sizeof(req)) || !recv_all(fd_, &resp, sizeof(resp)) ||
+            resp.status != 0 || resp.bytes != want_bytes || !recv_all(fd_, dst, static_cast<size_t>(want_bytes))) {
+            if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+            return false;
+        }
+        dst += want_bytes;
+        cur_lba += chunk;
+        left -= chunk;
     }
     return true;
 }
@@ -155,6 +290,35 @@ bool OpticalVolume::read_file(const OpticalEntry& entry, u64 offset, u32 len, vo
     if (!mounted_ || entry.is_dir) return false;
     if (entry.is_udf) return udf_->read_file(entry.udf, offset, len, out, out_read);
     return iso_->read_file(entry.iso, offset, len, out, out_read);
+}
+
+bool optical_mount_device(char16_t letter, std::shared_ptr<BlockDevice> dev) {
+    letter = norm_letter(letter);
+    if (letter < u'D' || letter > u'Y' || !dev) return false;
+    auto vol = std::make_shared<OpticalVolume>(std::move(dev));
+    if (!vol->mount()) return false;
+    std::lock_guard lk(g_mount_mu);
+    g_mounts[letter] = std::move(vol);
+    return true;
+}
+
+bool optical_mount_usb_socket(char16_t letter, const std::string& abstract_socket) {
+    auto dev = std::make_shared<RemoteBlockDevice>(abstract_socket);
+    if (!dev->connect()) return false;
+    return optical_mount_device(letter, std::move(dev));
+}
+
+void optical_unmount(char16_t letter) {
+    letter = norm_letter(letter);
+    std::lock_guard lk(g_mount_mu);
+    g_mounts.erase(letter);
+}
+
+std::shared_ptr<OpticalVolume> optical_find(char16_t letter) {
+    letter = norm_letter(letter);
+    std::lock_guard lk(g_mount_mu);
+    auto it = g_mounts.find(letter);
+    return it == g_mounts.end() ? nullptr : it->second;
 }
 
 }  // namespace pn::optical

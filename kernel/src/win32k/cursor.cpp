@@ -115,6 +115,22 @@ u32 cursor_shape(u64 h) {
     return ci && ci->res_id >= 32512 && ci->res_id <= 32651 ? ci->res_id : 1;
 }
 
+u32 pointer_shape() {
+    const Input& in = input_state();
+    Window* w = window(in.capture);
+    if (!w) w = window(in.over);
+    if (const Queue* q = w && w->tid ? find_queue(w->tid) : nullptr; q && q->cursor_count < 0) return 0;
+    return cursor_shape(in.cursor);
+}
+
+bool pointer_held() {
+    const Input& in = input_state();
+    if (pointer_shape() != 0) return false;
+    const Rect r = cursor_clip();
+    if (r.width() < screen_w() || r.height() < screen_h()) return true;
+    return in.warps >= 3 && now_ms() - in.warped < 2000;
+}
+
 i32 icon_pixels(u64 h, std::vector<u32>& out) {
     CurIcon* ci = find(h);
     if (!ci || ci->frame.color.empty() || ci->frame.cx != ci->frame.cy || ci->frame.cx > 256) return 0;

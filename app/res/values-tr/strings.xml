@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">Ölçek: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Yakınlaştırmada yumuşak ölçekleme</string>
     <string name="display_smooth_zoom_about">1:1 görünüm her zaman nettir. Yakınlaştırıldığında da keskin pikseller için kapatın.</string>
+    <string name="display_stretch">Görüntüyü tüm ekrana uzat</string>
+    <string name="display_stretch_about">640 x 480 gibi düşük çözünürlüklü oyunlar için; yoksa kenarlar siyah kalır. Şekiller genişler.</string>
     <string name="display_lies">Masaüstünün yönü</string>
     <string name="display_landscape">Yatay</string>
     <string name="display_upright">Dikey</string>

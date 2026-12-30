@@ -365,6 +365,7 @@ void init_device() {
     }
     auto s = g_props.limits.framebufferColorSampleCounts & g_props.limits.framebufferDepthSampleCounts;
     g_header->max_samples = s & 0xE;
+    g_header->level_11_1 = g_can.logicOp && g_can.fragmentStoresAndAtomics;
     g_header->timestamp_frequency = u64(1e9 / g_props.limits.timestampPeriod);
 }
 
@@ -1256,7 +1257,7 @@ struct PipelineKey {
     Variant* stage[5];
     u32 layout, topology;
     BlendTarget blend[8];
-    u32 coverage, sample_mask, samples;
+    u32 coverage, sample_mask, samples, logic;
     VkFormat color[8], depth, stencil;
     u32 fill, clip, bias, streams;
     Baked baked;
@@ -1387,6 +1388,9 @@ Pipeline make_pipeline(const PipelineKey& k) {
                  kOps[b.op_alpha % 6], b.mask & 0xF};
     }
     VkPipelineColorBlendStateCreateInfo cb{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    static constexpr u8 kLogic[] = {0, 15, 3, 12, 5, 10, 1, 14, 7, 8, 6, 9, 2, 4, 11, 13};  // D3D11_LOGIC_OP -> VkLogicOp
+    cb.logicOpEnable = k.logic && g_can.logicOp;
+    cb.logicOp = VkLogicOp(kLogic[(k.logic - 1) & 15]);
     cb.attachmentCount = colors;
     cb.pAttachments = at;
     static constexpr VkDynamicState kDynamic[] = {
@@ -2028,7 +2032,11 @@ bool prepare_pipeline() {
         if (v->image->aspects() & VK_IMAGE_ASPECT_STENCIL_BIT) k.stencil = v->format;
         samples = v->samples;
     }
+    // Without a target the state says how many samples there are, for a pixel shader that only writes to other places.
+    if (!samples && raster && raster->is.forced > 1)
+        for (samples = 16; samples > 1 && (samples > raster->is.forced || !(g_props.limits.framebufferNoAttachmentsSampleCounts & samples));) samples /= 2;
     k.samples = std::max(1u, samples);
+    k.logic = blend ? blend->is.logic : 0;
     k.coverage = blend && blend->is.coverage && samples > 1;
     k.sample_mask = x.blend_mask;
     k.fill = raster ? raster->is.fill : 3;

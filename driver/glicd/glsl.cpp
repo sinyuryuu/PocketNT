@@ -1068,7 +1068,7 @@ private:
             while (!take(";")) ++at_;
             return;
         }
-        if (tok().kind == Token::Name && is("{", 1) && (q.uniform || q.in || q.out)) {
+        if (tok().kind == Token::Name && !is("struct") && is("{", 1) && (q.uniform || q.in || q.out)) {
             Block b;
             b.name = name(), b.binding = q.binding;
             b.members = members(q.row_major);

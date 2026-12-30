@@ -248,8 +248,11 @@ NTSYS(NtQueryVirtualMemory) {
             for (u64 at = buf; at < buf + processed; at += 16) {
                 MemInfo mi;
                 u64 attrs = 0;
-                if (as.query(*gp<u64>(at), mi) && mi.State == MEM_COMMIT)
+                bool changed = false;
+                if (as.query(*gp<u64>(at), mi, &changed) && mi.State == MEM_COMMIT)
                     attrs = 1 | (static_cast<u64>(mi.Protect & 0x7FF) << 4) | (mi.Type != MEM_PRIVATE ? (1ull << 15) : 0);
+                // SharedOriginal: still as it is in the file. Windows' translator keeps what it translated of a program only then.
+                if (mi.Type == MEM_IMAGE && attrs && !changed) attrs |= 1ull << 30;
                 *gp<u64>(at + 8) = attrs;
             }
             if (ret) *ret = processed;

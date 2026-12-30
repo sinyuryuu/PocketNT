@@ -223,4 +223,38 @@ int main() {
     }
     UnhookWindowsHookEx(g_keys);
     g_keys = nullptr;
+
+    // The mouse: a hook sees each step by itself, and what it keeps goes nowhere.
+    RECT at;
+    GetWindowRect(w, &at);
+    SetCursorPos(at.left + 60, at.top + 60);
+    pump();
+    static HHOOK mice;
+    static bool keep;
+    mice = SetWindowsHookExW(WH_MOUSE_LL, [](int code, WPARAM wp, LPARAM lp) WINAPI -> LRESULT {
+        const auto& m = *reinterpret_cast<MSLLHOOKSTRUCT*>(lp);
+        std::printf("mouse hook: %d, message %x, data %d, flags %lx, extra %llx\n", code, static_cast<unsigned>(wp), GET_WHEEL_DELTA_WPARAM(m.mouseData), m.flags,
+                    static_cast<unsigned long long>(m.dwExtraInfo));
+        return keep ? 1 : CallNextHookEx(mice, code, wp, lp);
+    }, GetModuleHandleW(nullptr), 0);
+    for (int round = 0; round < 2; round++) {
+        keep = round == 1;
+        INPUT in[4] = {};
+        for (INPUT& one : in) one.mi.dwExtraInfo = 0x77;
+        in[0].mi.dx = 3, in[0].mi.dwFlags = MOUSEEVENTF_MOVE;
+        in[1].mi.dwFlags = MOUSEEVENTF_LEFTDOWN, in[2].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+        in[3].mi.dwFlags = MOUSEEVENTF_WHEEL, in[3].mi.mouseData = static_cast<DWORD>(-120);
+        POINT before, after;
+        GetCursorPos(&before);
+        SendInput(4, in, sizeof in[0]);
+        GetCursorPos(&after);
+        int downs = 0, ups = 0, wheels = 0;
+        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
+            downs += m.message == WM_LBUTTONDOWN || m.message == WM_NCLBUTTONDOWN;
+            ups += m.message == WM_LBUTTONUP || m.message == WM_NCLBUTTONUP;
+            wheels += m.message == WM_MOUSEWHEEL;
+        }
+        std::printf("%s: moved %ld, down %d, up %d, wheel %d, held %d\n", keep ? "kept" : "passed", after.x - before.x, downs, ups, wheels, GetAsyncKeyState(VK_LBUTTON) < 0);
+    }
+    UnhookWindowsHookEx(mice);
 }

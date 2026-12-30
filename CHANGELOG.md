@@ -6,12 +6,66 @@
 - **Sleep** pauses all of Windows while you do something else: from the menu or the notification, or by itself after a time that you set (off by default). By felix021, [#565](https://github.com/everettjf/PocketNT/pull/565).
 - **Scale and resolution** change at once, without starting Windows anew. By felix021, [#554](https://github.com/everettjf/PocketNT/pull/554).
 - **A tap into a Command Prompt** or another console brings up the keyboard ([#612](https://github.com/everettjf/PocketNT/issues/612)).
+- **Games that turn the view with the mouse** no longer stop at the edge of the screen: PocketNT takes the mouse from Android while a game holds it, and gives it back afterwards. A pointer that a program hides is hidden, so that there are not two ([#621](https://github.com/everettjf/PocketNT/issues/621)).
+- **Tools that watch the mouse** (low-level mouse hooks) see its moves, buttons and wheel, and can keep them from others ([#625](https://github.com/everettjf/PocketNT/issues/625)).
+- **A window hears that it lost the mouse** also when Windows takes it, for a menu or to move the window. Edge's pages could stop taking clicks before. By sinyuryuu,
+  [#638](https://github.com/everettjf/PocketNT/pull/638).
+- **Less work for the processor.** Of a window that Edge and others draw through DirectComposition, only the part that has changed is drawn again, and a
+  program that asks for the display's rate gets it, where it drew hundreds of frames before that nobody saw. By BIANper, [#643](https://github.com/everettjf/PocketNT/pull/643). A window of its own is
+  not drawn while it is behind Android's Home screen, [#642](https://github.com/everettjf/PocketNT/pull/642).
+- **Maximized windows** of programs that draw their own frame, such as many made with Electron, end above the taskbar, and so do the icons on the desktop ([#624](https://github.com/everettjf/PocketNT/issues/624)).
+- **Open programs go on when the network changes**: they hear of another Wi-Fi, of mobile data and of a VPN that comes or goes, look their names up again and connect
+  anew. Before, a browser stayed without a network until PocketNT was started again ([#546](https://github.com/everettjf/PocketNT/issues/546)).
+- **Windows within a window** open in older programs, such as those made with Visual Basic 6: they stopped with "Out of memory"
+  ([#598](https://github.com/everettjf/PocketNT/issues/598)).
+- **Direct3D feature level 11.1**, which games made with Unity 2022.3 and later ask for: logic operations, and pixel shaders that draw to no target with several samples
+  ([#609](https://github.com/everettjf/PocketNT/issues/609)). On Mali GPUs that cannot write to buffers from a vertex shader such writes are left out.
+- **The taskbar's icons can be in the middle**, and Start opens there: right-click the taskbar, or keep a finger on it, and choose *Icons in the middle*
+  ([#606](https://github.com/everettjf/PocketNT/issues/606)).
+- **System Protection** opens without an error and shows that it is off ([#525](https://github.com/everettjf/PocketNT/issues/525)).
+- **A small picture can fill the whole screen**: *Display* → *Stretch the picture over the whole screen*, for games in 640 x 480 and the like. Off by
+  default ([#622](https://github.com/everettjf/PocketNT/issues/622)).
+- **The mouse on the screen has a button for the keyboard** ([#629](https://github.com/everettjf/PocketNT/issues/629)).
+- **Programs made with Flutter no longer close after about 15 seconds**, FlClash among them ([#631](https://github.com/everettjf/PocketNT/issues/631)).
+- **x64 and 32-bit programs start faster from the second time on.** Windows keeps the translated code of a program when it ends, and now that works here:
+  a video player shows its first picture after 1.1 seconds instead of 2.7, on a Pixel 6. It needs some megabytes for each program, in `C:\Windows\XtaCache`.
+- **32-bit programs are faster on processors before ARMv8.4**, such as the Pixel 6's: a kind of memory access that stopped them up to 430,000 times a second no longer
+  does. Douyin is one of them ([#627](https://github.com/everettjf/PocketNT/issues/627)).
+- **Programs that read the windows of others** through UI Automation, as screen readers and many tools do, get an answer for each. Before, it failed about
+  every third time, and could close the program that asked: Soda Music was one ([#627](https://github.com/everettjf/PocketNT/issues/627)).
+- **x64 programs no longer close at their start** once in a while: a thread that began at the wrong moment got no place for its x64 state.
+- **Programs with many threads** lose less time where these wait for each other.
+- **Moving wallpapers** work, with Lume for example: programs that put a window behind the desktop's icons no longer turn the desktop black
+  ([#508](https://github.com/everettjf/PocketNT/issues/508)).
+- **A program that puts a window into itself** gets an error. Before, it took all of Windows with it, and PocketNT closed
+  ([#636](https://github.com/everettjf/PocketNT/issues/636), [#639](https://github.com/everettjf/PocketNT/issues/639)).
+- **Letters from the on-screen keyboard** are the keys of the layout to programs that look at keys, and not only characters.
+- **Esc on a keyboard** does not count as Android's Back ([#620](https://github.com/everettjf/PocketNT/issues/620)).
 - **The computer's name** can be changed, for example by `Rename-Computer` in PowerShell. It counts from the next start on ([#618](https://github.com/everettjf/PocketNT/issues/618)).
 - **The form for a report** opens in the browser, since GitHub's app leaves its questions out ([#566](https://github.com/everettjf/PocketNT/issues/566)).
 - **32-bit programs that start many threads** no longer run out of memory after some 1800 of them. By asidko, [#579](https://github.com/everettjf/PocketNT/pull/579).
 - **Sockets close when the program closes them**, also while one of its threads waits. By asidko, [#588](https://github.com/everettjf/PocketNT/pull/588).
 - **Scrolling and moving**: no strip of old text at the edge, no tearing while a window is dragged, and no background is missing in windows that are larger than the screen ([#440](https://github.com/everettjf/PocketNT/issues/440)). By asidko, [#589](https://github.com/everettjf/PocketNT/pull/589), [#553](https://github.com/everettjf/PocketNT/pull/553) and [#550](https://github.com/everettjf/PocketNT/pull/550).
 - **Menus** of dark programs are dark, and large pictures beside their items fit. Timers go on while a menu is open. By asidko, [#586](https://github.com/everettjf/PocketNT/pull/586) and [#558](https://github.com/everettjf/PocketNT/pull/558).
+- **Task Manager shows the GPU**, with its memory and an estimate of how busy it is, and what the phone's memory is used for. Programs start with less work, too. By BunnHack,
+  [#655](https://github.com/everettjf/PocketNT/pull/655).
+- **A keyboard with all the keys of a PC**, *PC keyboard* in the menu: Ctrl, Alt, Win, F1 to F12, shortcuts and what was copied before. Android's keyboard stays the one that
+  opens by itself. By felix021, [#531](https://github.com/everettjf/PocketNT/pull/531).
+- **The display is remembered for portrait and for landscape** on its own, and the desktop can end above the keyboard while you type: *Display* → *Desktop height for typing*.
+  By felix021, [#530](https://github.com/everettjf/PocketNT/pull/530).
+- **Room at both edges in landscape**, for screens with a camera or round corners there: *Display*. Off by default. By felix021, [#527](https://github.com/everettjf/PocketNT/pull/527).
+- **CD and DVD drives on USB**, as drive E:, from the menu while one is connected. By BaranBey1331, [#125](https://github.com/everettjf/PocketNT/pull/125). We have no such drive, so this is new and
+  untested: tell us how it goes ([#124](https://github.com/everettjf/PocketNT/issues/124)).
+- **Remote Desktop takes what is typed on Android's keyboard**, Chinese as well. By BIANper, [#665](https://github.com/everettjf/PocketNT/pull/665) and [#670](https://github.com/everettjf/PocketNT/pull/670).
+- **Icons on the desktop stay where they are** after a restart, for each size of the screen, and never lie on each other ([#651](https://github.com/everettjf/PocketNT/issues/651)). By henryz78, [#671](https://github.com/everettjf/PocketNT/pull/671).
+- **More icons next to the clock** than fit are behind an arrow, as in Windows 11. By henryz78, [#669](https://github.com/everettjf/PocketNT/pull/669).
+- **Text is no longer missing** in Direct3D programs on GPUs without a certain format of textures. By asidko, [#672](https://github.com/everettjf/PocketNT/pull/672).
+- **Citrix Workspace** and others: the folders that every Windows has are there, a program's service no longer holds up the start for two minutes, and two questions of
+  programs get their answer. By sinyuryuu, [#674](https://github.com/everettjf/PocketNT/pull/674), [#675](https://github.com/everettjf/PocketNT/pull/675), [#676](https://github.com/everettjf/PocketNT/pull/676) and [#677](https://github.com/everettjf/PocketNT/pull/677).
+- **OpenGL**: structures without a name in shaders, textures with signed 16-bit numbers, and how many pixel formats there are ([#661](https://github.com/everettjf/PocketNT/issues/661)).
+- **32-bit programs learn where the taskbar is** each time they ask.
+- **Two calls that draw a window's frame or title anew** do so, where they were unknown before ([#656](https://github.com/everettjf/PocketNT/issues/656)).
+- For developers: more of the Vulkan driver, by BaranBey1331, [#663](https://github.com/everettjf/PocketNT/pull/663) and [#374](https://github.com/everettjf/PocketNT/pull/374). Programs do not find it yet, as it cannot show a picture in a window.
 - **Installers** show no stray line across their first and last page. By asidko, [#615](https://github.com/everettjf/PocketNT/pull/615).
 - **Programs that ask who is logged on** no longer get the error 0x80070520. By asidko, [#593](https://github.com/everettjf/PocketNT/pull/593).
 - **A program whose service crashes** gets an error instead of waiting forever. By asidko, [#616](https://github.com/everettjf/PocketNT/pull/616).

@@ -148,7 +148,10 @@ void raise_exception(ucontext_t* uc, const ExceptionRecord& rec) {
 // The translator keeps x64's memory order with ARM64's ordered loads and stores, and does x64's exchanges with ARM64's atomic
 // instructions. Both need aligned addresses where x64 does not. Done here, such an access costs one signal, and not a round
 // through the program's exception handling.
+std::atomic<u32> g_faults[3];  // for POCKETNT_COUNT: unaligned accesses that had to be done here, and other faults
+
 static bool run_unaligned(ucontext_t* uc) {
+    g_faults[0].fetch_add(1, std::memory_order_relaxed);
     auto& m = uc->uc_mcontext;
     const u32 w = *gp<u32>(m.pc), size = w >> 30, n = w >> 5 & 31, t = w & 31;
     i64 off = 0;
@@ -181,7 +184,7 @@ static bool run_unaligned(ucontext_t* uc) {
         std::atomic_thread_fence(std::memory_order_release);
         std::memcpy(gp<void>(at), &v, bytes);
     }
-    if (g_ec) unaligned_again(m.pc);
+    if (g_ec || g_wow) unaligned_again(m.pc);
     m.pc += 4;
     return true;
 }
@@ -305,6 +308,18 @@ void dump_state(ucontext_t* uc, u64 addr) {
         }
 }
 
+// ntdll.dll waits a random time between two looks at a lock, and takes the cycle counter's last bits for it: (cycles & (n - 1)) + n. That
+// counter is a signal here, and threads that want the same locks come to it 30,000 times a second. The last bits of the timer's
+// counter, which can be read, are as good; whoever wants to know the cycles goes on getting them.
+static void random_from_timer(u64 pc, u32 mrs) {
+    static std::atomic<u32> seen{0};
+    if (seen.fetch_add(1, std::memory_order_relaxed) % 16 != 15 || !AddressSpace::get().readable(pc, 12)) return;
+    const u32 less = *gp<u32>(pc + 4), both = *gp<u32>(pc + 8), n = less & 31, rt = mrs & 31;
+    if ((less & 0xFFFFFC00) != 0x51000400) return;                                      // sub wN, w?, #1
+    if (both != (0x0A000000 | rt << 16 | n << 5 | n) && both != (0x0A000000 | n << 16 | rt << 5 | n)) return;  // and wN, wN, wT
+    change_code(pc, 0xD53BE040 | rt);                                                     // mrs xT, CNTVCT_EL0
+}
+
 // Windows lets user mode read (and a few runtimes write/probe) several ARM64 system registers
 // that Linux traps with SIGILL. MRS is 1101 0101 0011 op0(1) op1(3) CRn(4) CRm(4) op2(3) Rt(5)
 // and MSR is 1101 0101 0001 op0(1) op1(3) CRn(4) CRm(4) op2(3) Rt(5).
@@ -339,6 +354,7 @@ static bool emulate_sysreg(ucontext_t* uc) {
     switch (sysreg) {
         case 0x5CE8:  // PMCCNTR_EL0 (S3_3_C9_C13_0), the cycle counter: 2 GHz, as the cycles of threads and processes are
             value = interrupt_time_100ns() * 200;
+            random_from_timer(pc, insn);
             break;
         case 0x5F01:  // CNTPCT_EL0 (S3_3_C14_C0_1): some kernels restrict physical counter access
         case 0x5F02:  // CNTVCT_EL0 (S3_3_C14_C0_2)
@@ -492,6 +508,7 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
     const bool write = fault_esr(uc) >> 6 & 1;
     // Whether there is memory we know ourselves. si_code may be wrong: Android's Linux 5.10 says SEGV_MAPERR for every fault of a process
     // with several threads.
+    if (sig != SIGBUS) g_faults[sig == SIGSEGV ? 1 : 2].fetch_add(1, std::memory_order_relaxed);
     const StackGrowth grown = sig == SIGSEGV ? grow_stack(at) : StackGrowth::None;
     if (grown == StackGrowth::Done || (grown == StackGrowth::Overflow && host_pc(pc))) return;
     if (sig == SIGSEGV && write && AddressSpace::get().clean(at)) {

@@ -386,6 +386,7 @@ NTSTATUS volume_ioctl(Call& c, const std::shared_ptr<File>& f, const Volume& v) 
             const u32 d[3] = {7, 0, f->disk ? 0 : v.number};
             return answer(c, d);
         }
+        case 0x530018: return answer(c, u32(0));  // IOCTL_VOLSNAP_QUERY_NAMES_OF_SNAPSHOTS {bytes of names}: there are none
         case 0x7405C: return answer(c, bytes);  // IOCTL_DISK_GET_LENGTH_INFO
         case 0x560000: {  // IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS {number, {disk, from, length}[]}
             const u64 d[4] = {1, 0, 1 << 20, bytes};

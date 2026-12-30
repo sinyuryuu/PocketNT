@@ -15,6 +15,7 @@ import android.view.ViewConfiguration;
  * The dock of the virtual mouse: the left and the right button, with the wheel between them.
  * Pressing a button presses it at the pointer; sliding while it is held drags, as a mouse does.
  * Dragging the wheel scrolls, and holding it there goes on scrolling; a tap is the middle button.
+ * A tap on the small keyboard shows or hides the phone's one, for programs that do not say where text goes.
  * The grip beside them moves the dock, and a tap on it folds the dock to a small button, since the gestures on the
  * desktop do without it (PanelView). A tap on that one brings it back.
  */
@@ -26,7 +27,7 @@ final class MouseDock extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF bg = new RectF(), leftRect = new RectF(), rightRect = new RectF(), wheelRect = new RectF(), gripRect = new RectF();
+    private final RectF bg = new RectF(), leftRect = new RectF(), rightRect = new RectF(), wheelRect = new RectF(), gripRect = new RectF(), keysRect = new RectF();
     private final Path clip = new Path();
 
     private int activeId = -1;
@@ -37,7 +38,7 @@ final class MouseDock extends View {
 
     private final SharedPreferences prefs;
     private int back, edge, ink, key, wheel, ridge;  // colours
-    private boolean folded, onGrip, moving;
+    private boolean folded, onGrip, onKeys, moving;
     private float placeX, placeY;          // where in the room it has, 0 to 1
     private float gripX, gripY;            // on the screen, when the finger was last seen
 
@@ -73,7 +74,7 @@ final class MouseDock extends View {
 
     @Override
     protected void onMeasure(int widthSpec, int heightSpec) {
-        setMeasuredDimension(resolveSize(Math.round(dp(folded ? 44 : 204)), widthSpec), resolveSize(Math.round(dp(folded ? 44 : 60)), heightSpec));
+        setMeasuredDimension(resolveSize(Math.round(dp(folded ? 44 : 246)), widthSpec), resolveSize(Math.round(dp(folded ? 44 : 60)), heightSpec));
     }
 
     /** Where the user has put it, also after the phone was turned. */
@@ -113,15 +114,17 @@ final class MouseDock extends View {
             leftRect.setEmpty();
             wheelRect.setEmpty();
             rightRect.setEmpty();
+            keysRect.setEmpty();
             return;
         }
-        float pad = dp(8), gap = dp(6), wheelW = dp(26), top = dp(8);
+        float pad = dp(8), gap = dp(6), wheelW = dp(26), keysW = dp(36), top = dp(8);
         gripRect.set(0, 0, dp(40), getHeight());
-        float side = Math.max(0, (getWidth() - gripRect.right - pad - wheelW - 2 * gap) / 2);
+        float side = Math.max(0, (getWidth() - gripRect.right - pad - wheelW - keysW - 3 * gap) / 2);
         float bottom = getHeight() - top;
         leftRect.set(gripRect.right, top, gripRect.right + side, bottom);
         wheelRect.set(leftRect.right + gap, top, leftRect.right + gap + wheelW, bottom);
         rightRect.set(wheelRect.right + gap, top, wheelRect.right + gap + side, bottom);
+        keysRect.set(rightRect.right + gap, top, rightRect.right + gap + keysW, bottom);
     }
 
     /** In the colours of now. */
@@ -152,6 +155,7 @@ final class MouseDock extends View {
         drawButton(canvas, leftRect, leftLabel, (held & 1) != 0);
         drawButton(canvas, rightRect, rightLabel, (held & 2) != 0);
         drawWheel(canvas);
+        drawKeys(canvas);
     }
 
     /** A round button with an arrow that folds the dock, and below it the dots of what can be dragged. */
@@ -188,6 +192,23 @@ final class MouseDock extends View {
         canvas.drawText(label, r.centerX(), r.centerY() - (fm.ascent + fm.descent) / 2f, text);
     }
 
+    /** The button for the phone's keyboard: a small one. */
+    private void drawKeys(Canvas canvas) {
+        float round = dp(18), x = keysRect.centerX(), y = keysRect.centerY(), w = dp(10), h = dp(7);
+        fill.setColor(onKeys ? 0x663B82F6 : key);
+        canvas.drawRoundRect(keysRect, round, round, fill);
+        line.setColor(onKeys ? 0xAA60A5FA : edge);
+        line.setStrokeWidth(dp(1));
+        canvas.drawRoundRect(keysRect, round, round, line);
+        line.setColor(ink);
+        line.setStrokeWidth(dp(1.6f));
+        canvas.drawRoundRect(x - w, y - h, x + w, y + h, dp(2.5f), dp(2.5f), line);
+        canvas.drawLine(x - dp(4), y + dp(3), x + dp(4), y + dp(3), line);
+        fill.setColor(ink);
+        for (int row = 0; row < 2; row++)
+            for (int i = -1; i <= 1; i++) canvas.drawCircle(x + dp(5) * i, y - dp(3.5f) + dp(3.2f) * row, dp(0.9f), fill);
+    }
+
     private void drawWheel(Canvas canvas) {
         float round = wheelRect.width() / 2f;
         fill.setColor(onWheel ? 0x553B82F6 : wheel);
@@ -218,7 +239,10 @@ final class MouseDock extends View {
                 if (leftRect.contains(x, y)) pressButton(1, x, y);
                 else if (rightRect.contains(x, y)) pressButton(2, x, y);
                 else if (wheelRect.contains(x, y)) pressWheel(y);
-                else if (gripRect.contains(x, y)) {
+                else if (keysRect.contains(x, y)) {
+                    onKeys = true;
+                    invalidate();
+                } else if (gripRect.contains(x, y)) {
                     onGrip = true;
                     moving = false;
                     gripX = e.getRawX();
@@ -246,9 +270,13 @@ final class MouseDock extends View {
                 return true;
             }
             case MotionEvent.ACTION_POINTER_UP:
-                if (e.getPointerId(e.getActionIndex()) == activeId) finish(true);
+                if (e.getPointerId(e.getActionIndex()) == activeId) {
+                    if (onKeys && !keysRect.contains(e.getX(e.getActionIndex()), e.getY(e.getActionIndex()))) onKeys = false;
+                    finish(true);
+                }
                 return true;
             case MotionEvent.ACTION_UP:
+                if (onKeys && !keysRect.contains(e.getX(), e.getY())) onKeys = false;  // slid off it
                 finish(true);
                 return true;
             case MotionEvent.ACTION_CANCEL:
@@ -351,6 +379,10 @@ final class MouseDock extends View {
             onGrip = false;
             if (up && !moving) fold(!folded);
             keep();
+        }
+        if (onKeys) {
+            onKeys = false;
+            if (up) panel.toggleKeyboard();
         }
         if (buttonBit != 0) {
             int bit = buttonBit;

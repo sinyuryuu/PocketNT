@@ -1,0 +1,7 @@
+<resources>
+    <string name="typing_fit">Desktop height for typing (saved per orientation)</string>
+    <string name="typing_overlay">Full height · the keyboard overlays the desktop</string>
+    <string name="typing_auto">Automatic height · use all the space above the keys</string>
+    <string name="typing_pan">Keep the scale and follow the caret</string>
+    <string name="typing_percent">Top %1$d%% · stays in place when the keyboard opens</string>
+</resources>

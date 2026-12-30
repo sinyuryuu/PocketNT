@@ -426,7 +426,20 @@ NTSYS(NtQueryInformationToken) {
             *gp<u16>(buf) = 1;
             return st::SUCCESS;
         }
-        case 31: case 41: {  // TokenAppContainerSid, TokenProcessTrustLevel: none
+        case 41: {  // TokenProcessTrustLevel: who may write trust labels. Services that ask for protection have one.
+            struct { u8 revision = 1, count = 2, authority[6] = {0, 0, 0, 0, 0, 19}; u32 type, level; } sid;
+            // PS_PROTECTION: the type in the low three bits, in the high four who has signed the program
+            static constexpr u16 kLevels[] = {0, 1024, 1536, 1536, 4096, 4096, 8192, 8192, 2048};
+            const u8 p = process().protection, signer = p >> 4;
+            const bool has = (p & 7) && signer < std::size(kLevels);
+            sid.type = (p & 7) == 1 ? 512 : 1024;
+            sid.level = has ? kLevels[signer] : 0;
+            if (!need(has ? 8 + sizeof sid : 8)) return st::BUFFER_TOO_SMALL;
+            *gp<u64>(buf) = has ? buf + 8 : 0;
+            if (has) std::memcpy(gp<void>(buf + 8), &sid, sizeof sid);
+            return st::SUCCESS;
+        }
+        case 31: {  // TokenAppContainerSid: none
             if (!need(8)) return st::BUFFER_TOO_SMALL;
             *gp<u64>(buf) = 0;
             return st::SUCCESS;
@@ -468,6 +481,8 @@ u32 allowed_access(u64 sd, const Token& who, const u32* gm, u64 self) {
         static constexpr u8 principal_self[12] = {1, 1, 0, 0, 0, 0, 0, 5, 10};
         if (self && !std::memcmp(gp<void>(sid), principal_self, sizeof principal_self)) sid = self;
         if (user[1] == *gp<u8>(sid + 1) && std::memcmp(user, gp<void>(sid), 8 + 4 * user[1]) == 0) return true;
+        // S-1-5-80-...: one service. All of them run as SYSTEM, and a token does not say which it is for: it may do what any of them may.
+        if (counts == 4 && who.account == Account::System && *gp<u8>(sid + 1) == 6 && *gp<u8>(sid + 7) == 5 && *gp<u32>(sid + 8) == 80) return true;
         for (auto& g : mine)
             if (g.attributes & counts && g.authority == *gp<u8>(sid + 7) && g.count == *gp<u8>(sid + 1) &&
                 std::memcmp(g.subs, gp<void>(sid + 8), 4u * g.count) == 0)
@@ -675,14 +690,77 @@ NTSYS(NtAdjustPrivilegesToken) {
 
 NTSYS(NtAdjustGroupsToken) { return st::SUCCESS; }
 
-// (TokenHandle, Attributes, NumberOfAttributes, Buffer, Length, ReturnLength): the token has no
-// security attributes, so the answer is an empty TOKEN_SECURITY_ATTRIBUTES_INFORMATION.
+// The package that this program belongs to: the folder below WindowsApps that it is in has the package's full name,
+// Name_Version_Processor_Resource_Publisher. Empty: none.
+static const std::u16string& package_name() {
+    static const std::u16string name = [] {
+        const std::u16string& path = process().image_path;
+        const size_t at = upcase(path).find(u"\\WINDOWSAPPS\\");
+        if (at == std::u16string::npos) return std::u16string();
+        const std::u16string rest = path.substr(at + 13);
+        const std::u16string full = rest.substr(0, rest.find(u'\\'));
+        return full != rest && std::count(full.begin(), full.end(), u'_') == 4 ? full : std::u16string();
+    }();
+    return name;
+}
+
+// (TokenHandle, Attributes, NumberOfAttributes, Buffer, Length, ReturnLength), the answer is a TOKEN_SECURITY_ATTRIBUTES_INFORMATION.
+// The only attributes are those of a packaged program: WIN://SYSAPPID with the package's full name, the program's name in it and
+// the name of the package's family, and WIN://PKG with what kind of package it is.
 NTSYS(NtQuerySecurityAttributesToken) {
-    constexpr u32 n = 16;  // {Version, Reserved, AttributeCount, Attribute pointer}
-    if (c.arg(5)) *gp<u32>(c.arg(5)) = n;
+    struct Attribute {
+        std::u16string name;
+        std::vector<std::u16string> texts;
+        u64 number;
+    };
+    std::vector<Attribute> all, found;
+    if (const std::u16string& full = package_name(); !full.empty()) {
+        all.push_back({u"WIN://SYSAPPID", {full, u"App", full.substr(0, full.find(u'_')) + full.substr(full.rfind(u'_'))}, 0});
+        all.push_back({u"WIN://PKG", {}, 3ull << 32 | 5});  // from the Store; a packaged program with full trust
+    }
+    if (!c.arg32(2)) found = all;
+    for (u32 i = 0; i < c.arg32(2) && !all.empty(); ++i) {
+        const u64 at = c.arg(1) + 16 * i;
+        if (!AddressSpace::get().readable(at, 16)) return st::ACCESS_VIOLATION;
+        const u32 n = *gp<u16>(at);
+        const u64 text = *gp<u64>(at + 8);
+        if (n && !AddressSpace::get().readable(text, n)) return st::ACCESS_VIOLATION;
+        const std::u16string asked = upcase(std::u16string(gp<char16_t>(text), n / 2));
+        for (auto& a : all)
+            if (a.name == asked) found.push_back(a);
+    }
+    const u64 heads = 16, values = heads + 40 * found.size();  // {Version, Reserved, AttributeCount, Attribute pointer}
+    u64 texts = values, n = values;
+    for (auto& a : found) {
+        const u64 size = a.texts.empty() ? 8 : 16 * a.texts.size();
+        texts += size, n += size + a.name.size() * 2;
+        for (auto& t : a.texts) n += t.size() * 2;
+    }
+    if (c.arg(5)) *gp<u32>(c.arg(5)) = u32(n);
     if (c.arg32(4) < n) return st::BUFFER_TOO_SMALL;
-    std::memset(gp<void>(c.arg(3)), 0, n);
-    *gp<u16>(c.arg(3)) = 1;
+    const u64 to = c.arg(3);
+    std::memset(gp<void>(to), 0, n);
+    *gp<u16>(to) = 1;
+    *gp<u32>(to + 4) = u32(found.size());
+    if (found.empty()) return st::SUCCESS;
+    *gp<u64>(to + 8) = to + heads;
+    u64 text = to + texts, value = to + values;
+    auto put = [&](u64 at, const std::u16string& v) {
+        *gp<u16>(at) = *gp<u16>(at + 2) = u16(v.size() * 2);
+        *gp<u64>(at + 8) = text;
+        std::memcpy(gp<void>(text), v.data(), v.size() * 2);
+        text += v.size() * 2;
+    };
+    for (size_t i = 0; i < found.size(); ++i) {
+        const u64 at = to + heads + 40 * i;
+        const auto& a = found[i];
+        put(at, a.name);
+        *gp<u16>(at + 16) = a.texts.empty() ? 2 : 3;  // numbers of 64 bits, strings
+        *gp<u32>(at + 24) = a.texts.empty() ? 1 : u32(a.texts.size());
+        *gp<u64>(at + 32) = value;
+        if (a.texts.empty()) *gp<u64>(value) = a.number, value += 8;
+        for (auto& t : a.texts) put(value, t), value += 16;
+    }
     return st::SUCCESS;
 }
 
@@ -741,6 +819,17 @@ NTSYS(NtFilterToken) {
     }
     n->enabled &= held(*n);
     put_word(c.arg(5), handles().insert(n, 0xF01FF));
+    return st::SUCCESS;
+}
+
+// NtCreateLowBoxToken(NewToken, Existing, Access, ObjectAttributes, PackageSid, CapabilityCount, Capabilities, HandleCount, Handles).
+// A token for a process in an AppContainer. Nothing here keeps such a process apart: it is the existing token once more, and says so
+// when it is asked (TokenIsAppContainer).
+NTSYS(NtCreateLowBoxToken) {
+    NTSTATUS s;
+    auto t = token_of(c, c.arg(1), s);
+    if (!t) return s;
+    put_word(c.arg(0), handles().insert(make_token(token_state(t.get())), c.arg32(2), handle_attributes(c.arg(3))));
     return st::SUCCESS;
 }
 

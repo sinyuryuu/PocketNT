@@ -58,6 +58,42 @@ static void online(const IP_ADAPTER_ADDRESSES* all) {
 }
 
 // AcceptEx that wants data ends with them. Who connects and says nothing holds up nobody, as a browser that connects ahead.
+// DisconnectEx never succeeds at once, and tells its port one time, with a read still waiting too.
+static void disconnect_later() {
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0), c = socket(AF_INET, SOCK_STREAM, 0);
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (sockaddr*)&a, sizeof a);
+    int n = sizeof a;
+    getsockname(l, (sockaddr*)&a, &n);
+    listen(l, 1);
+    connect(c, (sockaddr*)&a, sizeof a);
+    SOCKET s = accept(l, nullptr, nullptr);
+    HANDLE port = CreateIoCompletionPort((HANDLE)c, nullptr, 7, 0);
+    LPFN_DISCONNECTEX end = nullptr;
+    GUID id = WSAID_DISCONNECTEX;
+    DWORD got = 0, flags = 0;
+    WSAIoctl(c, SIO_GET_EXTENSION_FUNCTION_POINTER, &id, sizeof id, &end, sizeof end, &got, nullptr, nullptr);
+    OVERLAPPED read = {}, gone = {};
+    char room[8];
+    WSABUF b{sizeof room, room};
+    WSARecv(c, &b, 1, nullptr, &flags, &read, nullptr);
+    BOOL at_once = end(c, &gone, 0, 0);
+    int why = WSAGetLastError(), told = 0;
+    recv(s, room, sizeof room, 0);  // the end
+    closesocket(s);
+    int reads = 0;
+    for (;;) {
+        ULONG_PTR key;
+        OVERLAPPED* o = nullptr;
+        if (!GetQueuedCompletionStatus(port, &got, &key, &o, 500) && !o) break;
+        told += o == &gone, reads += o == &read;
+    }
+    printf("disconnected: at once %d, %d, told %d, the read %d\n", at_once, at_once ? 0 : why, told, reads);
+    closesocket(c), closesocket(l), CloseHandle(port);
+}
+
 static void accept_with_data() {
     SOCKET l = socket(AF_INET, SOCK_STREAM, 0), s[2], c[2];
     sockaddr_in a = {};
@@ -218,5 +254,6 @@ int main() {
     printf("classes of devices end with %lx\n", e);
     online(all);
     accept_with_data();
+    disconnect_later();
     return 0;
 }

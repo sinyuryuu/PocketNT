@@ -498,6 +498,9 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
             } m{memory.total, memory.available, memory.available, memory.committed, 0, memory.limit, memory.committed};
             return put_fixed(buf, len, ret, m);
         }
+        case 0xBD:   // SystemCodeIntegrityPoliciesFullInformation: there are none, so the answer has no bytes
+            if (ret) *ret = 0;
+            return st::SUCCESS;
         case 0xA4:   // SystemCodeIntegrityPolicyInformation: none
             if (len < 0x20) return st::INFO_LENGTH_MISMATCH;
             std::memset(gp<void>(buf), 0, 0x20);
@@ -551,12 +554,13 @@ NTSYS(NtQuerySystemInformationEx) {
     u32* ret = out_ptr<u32>(c.arg(5));
     if (cls == 0xB5 || cls == 0xE6) {  // SystemSupportedProcessorArchitectures(2), for the process whose handle comes in
         // {Machine:16, KernelMode:1, UserMode:1, Native:1, Process:1, WoW64Container:1}, up to an empty entry. x64 programs are no
-        // WoW64 processes, but there have to be some: Roblox takes a system that does not know them for a 32-bit one.
-        bool wow = g_wow;
+        // WoW64 processes, but there have to be some: Roblox takes a system that does not know them for a 32-bit one. And UI
+        // Automation goes another way to a program for another processor.
+        bool wow = g_wow, x64 = g_ec;
         if (const u64 h = c.arg(1) ? *gp<u64>(c.arg(1)) : 0; h && h != kCurrentProcess)
             if (auto o = handles().get(h); o && o->type == ObjType::Process && o.get() != &process())
-                wow = runs_x86(static_cast<Process*>(o.get())->image);
-        u32 all[4] = {wow ? 0x7AA64u : 0xFAA64u, 0x28664}, n = 3;
+                wow = runs_x86(static_cast<Process*>(o.get())->image), x64 = runs_x64(static_cast<Process*>(o.get())->image);
+        u32 all[4] = {wow || x64 ? 0x7AA64u : 0xFAA64u, x64 ? 0xA8664u : 0x28664u}, n = 3;
         if (x86_allowed()) all[2] = wow ? 0x1A014C : 0x12014C, n = 4;
         if (ret) *ret = n * 4;
         if (len < n * 4) return st::BUFFER_TOO_SMALL;
@@ -774,7 +778,7 @@ void ensure_namespace() {
     for (const char16_t* d : {u"\\", u"\\BaseNamedObjects", u"\\Sessions", u"\\Sessions\\0", u"\\Sessions\\1",
                               u"\\Sessions\\1\\BaseNamedObjects", u"\\Sessions\\1\\Windows", u"\\Device",
                               u"\\GLOBAL??", u"\\??", u"\\RPC Control", u"\\Windows", u"\\KernelObjects", u"\\Callback",
-                              u"\\Sessions\\BNOLINKS", u"\\KnownDlls", u"\\KnownDlls32",
+                              u"\\Sessions\\BNOLINKS", u"\\Sessions\\0\\AppContainerNamedObjects", u"\\Sessions\\1\\AppContainerNamedObjects", u"\\KnownDlls", u"\\KnownDlls32",
                               u"\\Security", u"\\Driver", u"\\FileSystem", u"\\DriverStore", u"\\DriverStore\\Nodes"})
         directory(d);
     std::shared_ptr<Object> ex;
@@ -782,7 +786,7 @@ void ensure_namespace() {
     // kernel drivers whose work PocketNT performs in-kernel.
     for (const char16_t* drv : {u"NSI", u"AFD", u"TDX", u"Tcpip", u"NDIS", u"NetBT", u"NetBIOS", u"BFE",
                                 u"Mup", u"rdbss", u"mrxsmb", u"mrxsmb20", u"bowser", u"nsiproxy", u"Npfs",
-                                u"KSecDD", u"CNG", u"HTTP"}) {
+                                u"KSecDD", u"CNG", u"HTTP", u"mpsdrv"}) {
         Namespace::get().insert(std::u16string(u"\\Driver\\") + drv, std::make_shared<Generic>(ObjType::Driver), ex);
     }
     for (const char16_t* fs : {u"Mup", u"rdbss", u"mrxsmb", u"mrxsmb20", u"Npfs"}) {
@@ -1234,15 +1238,20 @@ NTSYS(NtRaiseHardError) {
         params += text.empty() ? b : " \"" + text + "\"";
     }
     const char* name = hard_error_name(status);
-    logf("[hard error] status 0x%x%s%s%s%s", status, name ? " (" : "", name ? name : "", name ? ")" : "",
-         params.empty() ? "" : (std::string(", parameters") + params).c_str());
+    // A program can ask for the same missing DLL hundreds of times: the first tells all of it, and three more that it goes on.
+    static std::mutex lock;
+    static std::map<std::string, u32> seen;
+    u32 times = 0;
+    if (std::lock_guard hold(lock); seen.size() < 200) times = seen[std::to_string(status) + first]++;
+    if (times < 4) logf("[hard error] status 0x%x%s%s%s%s%s", status, name ? " (" : "", name ? name : "", name ? ")" : "",
+         params.empty() ? "" : (std::string(", parameters") + params).c_str(), times == 3 ? ", more of these are not logged" : "");
     // SEM_FAILCRITICALERRORS of the process, or of the thread in TEB.HardErrorMode: the program deals with it, and nobody is told.
     // The bit in the status, HARDERROR_OVERRIDE_ERRORMODE, is for what is told all the same.
     if ((!(process().error_mode & 1) || *gp<u32>(c.th->teb + 0x16B0) & 0x10) && !(status & 0x10000000)) {
         if (c.arg(5)) *gp<u32>(c.arg(5)) = 0;  // ResponseReturnToCaller
         return st::SUCCESS;
     }
-    if (g_verbose >= 1) {
+    if (g_verbose >= 1 && !times) {
         dump_state(c.uc, 0);
         // What was called before is still below the stack pointer: signed return addresses show where the error came from.
         std::string old;
@@ -1267,8 +1276,44 @@ NTSYS(NtRaiseHardError) {
 // The UI language is the boot language and never changes.
 NTSYS(NtIsUILanguageComitted) { return st::SUCCESS; }
 
-// The application compatibility cache is empty.
-NTSYS(NtApphelpCacheControl) { return 0xC0000225; }  // STATUS_NOT_FOUND
+// The switches by which Windows' libraries keep an older behaviour for older programs ("quirks"). In this table all of them are off, for
+// everybody, so that a program hears "off" instead of an error. A switch is asked for by part and number; the parts share their records:
+// at 0 u16 version, u16 parts, u32 size of the table; then for each part u16 records, and at +8 a u64 with their place in the table.
+// A record has 0x22c bytes, and is off with no edition of Windows in it (+0x10c).
+static u64 quirks_of_process() {
+    constexpr u32 kParts = 256, kRecords = 1024, kRecord = 0x22C, kFirst = 8 + kParts * 16;
+    static std::mutex lock;
+    static u64 table = 0;
+    std::lock_guard hold(lock);
+    if (table) return table;
+    u64 base = 0, size = kFirst + kRecords * kRecord;
+    VmPlacement low;
+    if (g_wow) low.zero_bits = 0x7FFFFFFF;
+    if (!nt_success(AddressSpace::get().allocate(base, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE, low))) return 0;
+    *gp<u16>(base) = 1, *gp<u16>(base + 2) = kParts, *gp<u32>(base + 4) = kFirst + kRecords * kRecord;
+    for (u32 i = 0; i < kParts; i++) *gp<u16>(base + 8 + i * 16) = kRecords, *gp<u64>(base + 16 + i * 16) = kFirst;
+    return table = base;
+}
+
+// NtApphelpCacheControl(service, data): the kernel's list of programs with settings for compatibility, which is empty. A question about a
+// package (service 0, kind 1) wants the records in a buffer (+0x178, its size at +0x180), and for a package without any the size is 0.
+// Service 8 wants the address of the table above in that buffer.
+NTSYS(NtApphelpCacheControl) {
+    const u32 service = c.arg32(0);
+    const u64 data = c.arg(1);
+    if (data && service == 0 && *gp<u32>(data) == 1) {
+        *gp<u32>(data + 0x180) = 0;
+        return st::SUCCESS;
+    }
+    if (data && service == 8 && *gp<u64>(data + 0x178) && *gp<u32>(data + 0x180) >= 4) {
+        const u64 table = quirks_of_process();
+        if (!table) return st::NO_MEMORY;
+        const u32 size = std::min<u32>(*gp<u32>(data + 0x180), 8);
+        std::memcpy(gp<void>(*gp<u64>(data + 0x178)), &table, size);
+        return st::SUCCESS;
+    }
+    return 0xC0000225;  // STATUS_NOT_FOUND
+}
 
 // NtShutdownSystem(action): halt 0, reboot 1, power off 2. Whoever calls has asked the programs before.
 NTSYS(NtShutdownSystem) {
@@ -1287,9 +1332,9 @@ NTSYS(NtLoadDriver) {
     const size_t slash = up.rfind(u'\\');
     const std::u16string drv = slash == std::u16string::npos ? up : up.substr(slash + 1);
     static const std::unordered_set<std::u16string> built_in = {
-        u"NSI", u"AFD", u"TDX", u"TCPIP", u"NDIS", u"NETBT", u"NETBIOS", u"BFE",
+        u"NSI", u"AFD", u"TDX", u"TCPIP", u"NDIS", u"NETBT", u"NETBIOS",
         u"MUP", u"RDBSS", u"MRXSMB", u"MRXSMB20", u"BOWSER", u"NSIPROXY", u"NPFS",
-        u"KSECDD", u"CNG", u"HTTP"};
+        u"KSECDD", u"CNG", u"HTTP", u"MPSDRV"};
     if (built_in.count(drv)) return st::SUCCESS;
     PN_INFO("[system] no driver %s", narrow(name).c_str());
     return st::OBJECT_NAME_NOT_FOUND;

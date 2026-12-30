@@ -78,7 +78,7 @@ u32 queue_bits(Queue& q) {
     u32 b = 0;
     if (!q.posted.empty() || !q.idle.empty() || q.quit) b |= QS_POSTMESSAGE | QS_ALLPOSTMESSAGE;
     if (!q.input.empty()) b |= QS_INPUT | QS_RAWINPUT;
-    if (!q.sent.empty() || !q.ll_keys.empty()) b |= QS_SENDMESSAGE;
+    if (!q.sent.empty() || !q.ll_keys.empty() || !q.ll_mice.empty()) b |= QS_SENDMESSAGE;
     if (q.paint_pending) b |= QS_PAINT;
     u64 t = now_ms();
     for (auto& tm : q.timers)
@@ -309,6 +309,7 @@ bool receive_sent(Call& c, Queue& q) {
     bool any = false;
     q.looked = now_ms();
     if (!q.ll_keys.empty()) deliver_ll_keys(c, q);
+    if (!q.ll_mice.empty()) deliver_ll_mice(c, q);
     while (!q.sent.empty()) {
         Sent* s = q.sent.front();
         q.sent.pop_front();
@@ -883,7 +884,10 @@ static u64 timer_wait(Queue& q, u64 max_ms, u64 after = 0) {
     return due <= t ? 0 : std::min(due - t, max_ms);
 }
 
-bool hung(const Queue& q) { return now_ms() - q.looked > 5000; }
+bool hung(const Queue& q) {
+    const u64 looked = q.looked;  // read once, before the time: its thread may look again just now
+    return now_ms() > looked + 5000;
+}
 
 void wait_for_message(Queue& q, u64 max_ms, u64 after) {
     q.looked = now_ms();

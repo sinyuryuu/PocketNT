@@ -105,6 +105,8 @@
     <string name="display_scale_custom_value">縮放比例：%1$d%%（%2$d DPI）</string>
     <string name="display_smooth_zoom">放大時平滑顯示</string>
     <string name="display_smooth_zoom_about">1:1 檢視一律清晰。關閉後，放大時也會顯示銳利的像素，不會模糊。</string>
+    <string name="display_stretch">將畫面拉伸到整個螢幕</string>
+    <string name="display_stretch_about">適合 640 x 480 等低解析度的遊戲，否則兩側會留黑邊。圖像會變寬。</string>
     <string name="display_lies">桌面方向</string>
     <string name="display_landscape">橫向</string>
     <string name="display_upright">直向</string>

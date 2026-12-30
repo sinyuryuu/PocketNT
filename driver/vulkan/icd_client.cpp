@@ -484,6 +484,63 @@ bool IcdClient::cmd_set_scissor(const CmdSetScissorReq& req) {
     return query(Op::CmdSetScissor, &req, sizeof(req), nullptr, 0, nullptr);
 }
 
+bool IcdClient::create_win32_surface(u64 instance, u64 hwnd, u64& out_surface) {
+    out_surface = 0;
+    if (!instance || !hwnd) return false;
+    CreateWin32SurfaceReq req{instance, hwnd};
+    u32 got = 0;
+    return query(Op::CreateWin32Surface, &req, sizeof(req), &out_surface, sizeof(out_surface), &got) &&
+           got == sizeof(out_surface) && out_surface != 0;
+}
+
+bool IcdClient::destroy_surface(u64 instance, u64 surface) {
+    if (!instance || !surface) return false;
+    DestroyResourceReq req{instance, surface};
+    return query(Op::DestroySurface, &req, sizeof(req), nullptr, 0, nullptr);
+}
+
+bool IcdClient::create_swapchain(const CreateSwapchainReq& req, u64& out_swapchain) {
+    out_swapchain = 0;
+    if (!req.device || !req.surface || !req.width || !req.height || !req.image_count ||
+        req.image_count > kMaxSwapchainImages)
+        return false;
+    u32 got = 0;
+    return query(Op::CreateSwapchain, &req, sizeof(req), &out_swapchain, sizeof(out_swapchain), &got) &&
+           got == sizeof(out_swapchain) && out_swapchain != 0;
+}
+
+bool IcdClient::destroy_swapchain(u64 device, u64 swapchain) {
+    if (!device || !swapchain) return false;
+    DestroyResourceReq req{device, swapchain};
+    return query(Op::DestroySwapchain, &req, sizeof(req), nullptr, 0, nullptr);
+}
+
+bool IcdClient::get_swapchain_images(u64 device, u64 swapchain, std::vector<u64>& out_images) {
+    out_images.clear();
+    if (!device || !swapchain) return false;
+    GetSwapchainImagesReq req{device, swapchain};
+    u64 buf[kMaxSwapchainImages]{};
+    u32 got = 0;
+    if (!query(Op::GetSwapchainImages, &req, sizeof(req), buf, sizeof(buf), &got)) return false;
+    if ((got % sizeof(u64)) != 0) return false;
+    const size_t n = got / sizeof(u64);
+    out_images.assign(buf, buf + n);
+    return true;
+}
+
+bool IcdClient::acquire_next_image(const AcquireNextImageReq& req, u32& out_index) {
+    out_index = 0;
+    if (!req.device || !req.swapchain) return false;
+    u32 got = 0;
+    return query(Op::AcquireNextImage, &req, sizeof(req), &out_index, sizeof(out_index), &got) &&
+           got == sizeof(out_index);
+}
+
+bool IcdClient::queue_present(const QueuePresentReq& req) {
+    if (!req.device || !req.swapchain) return false;
+    return query(Op::QueuePresent, &req, sizeof(req), nullptr, 0, nullptr);
+}
+
 bool IcdClient::create_pipeline_layout(const CreatePipelineLayoutReq& req, u64& out_handle) {
     out_handle = 0;
     if (!req.device || req.set_layout_count > kMaxPipelineDescriptorSetLayouts) return false;

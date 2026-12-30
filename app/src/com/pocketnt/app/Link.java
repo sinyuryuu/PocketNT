@@ -13,6 +13,7 @@ import android.os.Message;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.util.Log;
+import android.view.MotionEvent;
 
 import java.io.ByteArrayOutputStream;
 import java.io.FileDescriptor;
@@ -56,6 +57,9 @@ final class Link {
 
         /** Where a mouse can go, in Windows pixels: a program may keep it in. */
         default void onCursorClip(Rect clip) { }
+
+        /** A game turns its view with the mouse, or no longer does. */
+        default void onPointerHeld(boolean held) { }
 
         /** A view's window was closed, or minimized. */
         default void onWindowGone() { }
@@ -311,6 +315,9 @@ final class Link {
                 listener.onCursor(v[0], v[1], v[2]);
                 break;
             }
+            case 'm':
+                listener.onPointerHeld(numbers(line)[0] != 0);
+                break;
             case 'k': {
                 int[] v = numbers(line);
                 listener.onCursorClip(new Rect(v[0], v[1], v[2], v[3]));
@@ -421,12 +428,31 @@ final class Link {
         listener.onFrame(frame);
     }
 
+    private int buttonsTold;
+
+    /** For reports of clicks that come more than once (#625): each change of the buttons, and the event of Android that brought it. */
+    private void noteButtons(int buttons, String from) {
+        if (buttons == buttonsTold) return;
+        buttonsTold = buttons;
+        Log.i(Kernel.TAG, "mouse buttons " + buttons + " from " + from);
+    }
+
+    static String nameOf(MotionEvent e) {
+        return "device " + e.getDeviceId() + ", source " + Integer.toHexString(e.getSource()) + ", action " + e.getActionMasked() + ", tool "
+                + e.getToolType(0);
+    }
+
+    /** What brings the next button: an event of Android, or the mouse on the screen. */
+    String cause = "the screen";
+
     void pointer(int x, int y, int buttons) {
+        noteButtons(buttons, cause);
         send("m " + x + " " + y + " " + buttons);
     }
 
     /** A mouse that says how far it went, which is more than the pointer does at the edge of the screen. */
     void pointer(int x, int y, int buttons, int dx, int dy) {
+        noteButtons(buttons, cause);
         send("m " + x + " " + y + " " + buttons + " " + dx + " " + dy);
     }
 
@@ -474,6 +500,11 @@ final class Link {
 
     void text(String s) {
         send("t " + s.replace("\n", ""));
+    }
+
+    /** The phone has another network now, or a VPN has come or gone. */
+    void networkChanged(long network) {
+        send("N " + network);
     }
 
     void battery(int state) {

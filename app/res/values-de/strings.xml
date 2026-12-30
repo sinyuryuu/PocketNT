@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">Skalierung: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Beim Zoomen glätten</string>
     <string name="display_smooth_zoom_about">In der 1:1-Ansicht ist das Bild immer scharf. Schalten Sie dies aus, um auch vergrößert scharfe, ungeglättete Pixel zu sehen.</string>
+    <string name="display_stretch">Bild auf den ganzen Bildschirm strecken</string>
+    <string name="display_stretch_about">Für Spiele mit kleiner Auflösung wie 640 x 480, die sonst an den Seiten Schwarz lassen. Formen werden breiter.</string>
     <string name="display_lies">Ausrichtung des Desktops</string>
     <string name="display_landscape">Querformat</string>
     <string name="display_upright">Hochformat</string>

@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">स्केल: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">ज़ूम करने पर स्मूद स्केलिंग</string>
     <string name="display_smooth_zoom_about">1:1 व्यू हमेशा साफ़ दिखता है. ज़ूम करने पर भी पिक्सल के किनारे तीखे रखने हों, तो इसे बंद करें.</string>
+    <string name="display_stretch">चित्र को पूरी स्क्रीन पर फैलाएँ</string>
+    <string name="display_stretch_about">640 x 480 जैसे कम रिज़ॉल्यूशन वाले गेम के लिए, जिनमें वरना किनारों पर काला रहता है। आकृतियाँ चौड़ी दिखेंगी।</string>
     <string name="display_lies">डेस्कटॉप की दिशा</string>
     <string name="display_landscape">लैंडस्केप</string>
     <string name="display_upright">पोर्ट्रेट</string>

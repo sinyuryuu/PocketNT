@@ -1,0 +1,13 @@
+one into one: was in nobody, error 87, now in A
+one into two: was in nobody, error 87, now in A
+A into two: was in nobody, error 87, now in the desktop
+two into other: was in one, error 0, now in other
+other into one: was in A, error 0, now in one
+A to A: was nobody's, error 87, now nobody's
+A to C: was nobody's, error 87, now nobody's
+A to two: was nobody's, error 87, now nobody's
+C to A: was B's, error 0, now A's
+two to one: was other's, error 0, now one's
+one to two: was nobody's, error 87, now A's
+destroyed: 1, left: 0 0 0
+[exit 0]

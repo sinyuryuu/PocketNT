@@ -460,10 +460,11 @@ std::vector<std::pair<std::u16string, u32>> pipe_list() {
 }
 
 NTSTATUS pipe_open(const std::u16string& name, u32 access, u32 options, std::shared_ptr<File>& out) {
-    if (name.empty()) {  // the file system root, which CreatePipe creates its pipe relative to
+    // The file system root, which CreatePipe creates its pipe relative to, or a folder, which is made for the pipes of an AppContainer.
+    if (name.empty() || options & FILE_DIRECTORY_FILE) {
         out = make_fd_file(-1, false, Device::Pipe);
         out->pipe_dir = true;
-        out->nt_path = kRoot;
+        out->nt_path = std::u16string(kRoot) + name;
         out->options = options;
         return st::SUCCESS;
     }
@@ -809,10 +810,14 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
                 while (!accept_client(f)) wait_ready(f.fd, POLLIN);
                 return finish_now(c, file, st::SUCCESS, 0);
             }
-            return submit_io(c, file, POLLIN, [w = std::weak_ptr<File>(file)](NTSTATUS& rs, u64&, NTSTATUS end) {
+            return submit_io(c, file, POLLIN, [w = std::weak_ptr<File>(file), tid = gettid()](NTSTATUS& rs, u64&, NTSTATUS end) {
                 auto p = w.lock();
                 if (end || !p) return rs = end ? end : 0xC0000120, true;
-                return accept_client(*p);
+                if (!accept_client(*p)) return false;
+                // A client that comes just now, while this thread still asks, was there before: ConnectNamedPipe never succeeds
+                // at once, and UI Automation takes that for a failure without an error.
+                if (gettid() == tid) rs = PIPE_CONNECTED;
+                return true;
             });
         }
         case FSCTL_PIPE_DISCONNECT: {

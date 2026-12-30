@@ -18,12 +18,12 @@ Rects visible_region(Window* w, bool whole, bool clip_children, bool clip_siblin
     for (Window* p = w->parent(); p && p != desk; p = p->parent()) r = intersect(r, p->client());
     if (r.empty()) return v;
     v.push_back(r);
-    auto shown = [](Window* k) { return k->visible() && !k->destroying && !(k->exstyle() & WS_EX_TRANSPARENT); };
+    auto shown = [](Window* k) { return k->visible() && !k->destroying && !(k->exstyle() & WS_EX_TRANSPARENT) && !k->layer(); };
     if (clip_children)
         for (Window* k = w->first_child(); k; k = k->next())
             if (shown(k)) subtract(v, k->rect());
-    // Siblings above it, and above the windows it is in. A top-level window has its own surface.
-    for (Window* k = w; k->parent() && k->parent() != desk; k = k->parent()) {
+    // Siblings above it, and above the windows it is in. A top-level window has its own surface, and so has a layer.
+    for (Window* k = w; !k->layer() && k->parent() && k->parent() != desk; k = k->parent()) {
         if (!(k->style() & WS_CLIPSIBLINGS) || (k == w && !clip_siblings)) continue;
         for (Window* o = k->prev(); o; o = o->prev())
             if (shown(o)) subtract(v, o->rect());
@@ -464,7 +464,7 @@ static Rects scroll_bits(Window* w, i32 dx, i32 dy, const Rect& area, const Rect
     Rects fresh = intersect_with(vis, intersect(intersect(area, clip), w->client()));
     // Only what is wholly visible, source and destination, can be copied.
     Rects ok = intersect_all(intersect_with(vis, to), shifted(vis, dx, dy));
-    Window* t = w->top();
+    Window* t = w->canvas();
     ensure_surface(t);
     i32 ox = t->rect().left, oy = t->rect().top;
     if (!ok.empty() && !t->own_picture) {

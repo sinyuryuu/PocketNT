@@ -31,6 +31,7 @@ struct Header {
     volatile u32 ready;
     volatile u32 submitted;  // the last submission that was given to the GPU
     u32 max_samples;         // bits: 2, 4, 8
+    u32 level_11_1;          // the GPU has what feature level 11.1 asks for
     u64 timestamp_frequency;
     u8 formats[192];         // Features of each DXGI format
 };
@@ -101,10 +102,10 @@ struct StreamEntry { u8 stream, reg, first, count, slot, pad[3]; u32 offset; };
 struct LayoutElement { u32 slot, offset, format, per_instance, step, reg; };
 struct LayoutCmd : Command { u32 id, count; /* elements */ };
 struct BlendTarget { u32 enable, src, dst, op, src_alpha, dst_alpha, op_alpha, mask; };
-struct BlendCmd : Command { u32 id, coverage; BlendTarget target[8]; };
+struct BlendCmd : Command { u32 id, coverage, logic /* 0, or the operation and 1 */, pad; BlendTarget target[8]; };
 struct StencilFace { u32 fail, depth_fail, pass, func; };
 struct DepthCmd : Command { u32 id, enable, write, func, stencil, read_mask, write_mask, pad; StencilFace front, back; };
-struct RasterCmd : Command { u32 id, fill, cull, ccw; int32_t bias; float clamp, slope; u32 depth_clip, scissor, multisample, line_aa, pad; };
+struct RasterCmd : Command { u32 id, fill, cull, ccw; int32_t bias; float clamp, slope; u32 depth_clip, scissor, multisample, line_aa, forced /* samples */; };
 struct SamplerCmd : Command { u32 id, filter, address[3]; float lod_bias; u32 anisotropy, func; float border[4], min_lod, max_lod; };
 struct TransferCmd : Command {
     u32 image, mip, layer;

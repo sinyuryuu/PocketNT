@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">স্কেল: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">জুম করলে মসৃণ স্কেলিং</string>
     <string name="display_smooth_zoom_about">1:1 ভিউ সব সময় স্পষ্ট থাকে। জুম করলেও পিক্সেলের ধার তীক্ষ্ণ রাখতে চাইলে এটি বন্ধ করুন।</string>
+    <string name="display_stretch">পুরো স্ক্রিন জুড়ে ছবি প্রসারিত করুন</string>
+    <string name="display_stretch_about">640 x 480-এর মতো কম রেজোলিউশনের গেমের জন্য, যেগুলোতে নইলে দুই পাশে কালো থাকে। আকৃতি চওড়া দেখাবে।</string>
     <string name="display_lies">ডেস্কটপের দিক</string>
     <string name="display_landscape">আড়াআড়ি</string>
     <string name="display_upright">লম্বালম্বি</string>

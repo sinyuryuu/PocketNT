@@ -264,6 +264,7 @@ static int attribute(int format, int what) {
     }
 }
 static BOOL WINAPI format_numbers(HDC, int format, int, UINT n, const int* what, int* out) {
+    if (!format && n == 1 && *what == 0x2000) return *out = format_count, TRUE;  // how many there are is asked of none
     if (format < 1 || format > format_count) return FALSE;
     for (UINT i = 0; i < n; ++i) out[i] = attribute(format, what[i]);
     return TRUE;

@@ -97,6 +97,15 @@ final class PanelView extends View {
     }
 
     /** When true, zoomed or scaled frames use bilinear filtering; 1:1 frames always stay crisp. */
+    private boolean stretched;
+
+    /** Whether the picture fills the view also when it has another shape. */
+    void setStretched(boolean on) {
+        if (stretched == on) return;
+        stretched = on;
+        invalidate();
+    }
+
     void setSmoothWhenZoomed(boolean smooth) {
         if (smoothWhenZoomed == smooth) return;
         smoothWhenZoomed = smooth;
@@ -301,15 +310,36 @@ final class PanelView extends View {
             dst.set(left, top, left + w, top + h);
             return scale;
         }
+        // With a height of its own the desktop in landscape lies under the keyboard and its key row. Keep
+        // its scale, pan and touch mapping, including an explicit height cap.
+        boolean upright = portrait();
+        int covered = upright || typingHeight == 0 ? keyboardHeight : 0;
+        boolean docked = upright && getPaddingBottom() > 0;
+        if (docked || (typingHeight > 0 && (typingHeight < 100 || covered > 0))) {
+            // Fixed heights stay at the top even as the IME animates. Only Auto tracks its inset.
+            int available = desktopHeight(typingHeight);
+            if (typingHeight % 100 == 0 && covered > 0)
+                available = Math.max(1, Math.min(available, getHeight() - covered));
+            float scale = Math.min(getWidth() / (float) bw, available / (float) bh);
+            float left = (getWidth() - bw * scale) / 2;
+            dst.set(left, 0, left + bw * scale, bh * scale);
+            paint.setFilterBitmap(smoothWhenZoomed);
+            return scale;
+        }
         float scale = zoom * Math.min(getWidth() / (float) bw, getHeight() / (float) bh);
         float w = bw * scale, h = bh * scale;
+        if (stretched) {
+            w = zoom * getWidth();
+            h = zoom * getHeight();
+            scale = h / bh;
+        }
         float overX = Math.max(0, (w - getWidth()) / 2f), overY = Math.max(0, (h - getHeight()) / 2f);
         panX = Math.max(-overX, Math.min(overX, panX));
         panY = Math.max(-overY, Math.min(overY, panY));
         float left = (getWidth() - w) / 2f + panX, top = (getHeight() - h) / 2f + panY;
         // Above the soft keyboard, enough of the desktop slides up to keep the caret (or taskbar) in sight.
-        if (keyboardHeight > 0) {
-            float visibleBottom = getHeight() - keyboardHeight;
+        if (covered > 0) {
+            float visibleBottom = getHeight() - covered;
             if (!caret.isEmpty()) {
                 float below = top + (caret.bottom + 24 * unit) * scale - visibleBottom;
                 if (below > 0) top -= below;
@@ -317,7 +347,7 @@ final class PanelView extends View {
                 top = Math.max(0, visibleBottom - h);
             }
         }
-        boolean exactOneToOne = Math.abs(scale - 1f) < 0.005f;
+        boolean exactOneToOne = Math.abs(scale - 1f) < 0.005f && Math.abs(w / bw - 1f) < 0.005f;
         if (exactOneToOne) {
             float rl = Math.round(left), rt = Math.round(top);
             dst.set(rl, rt, rl + bw, rt + bh);
@@ -380,7 +410,7 @@ final class PanelView extends View {
         textPaint.setTextSize(at.height() * 0.8f * scale);
         Paint.FontMetrics m = textPaint.getFontMetrics();
         float w = textPaint.measureText(composing);
-        float x = Math.max(dst.left, Math.min(dst.left + at.left * scale, dst.right - w));
+        float x = Math.max(dst.left, Math.min(dst.left + at.left * dst.width() / shown.getWidth(), dst.right - w));
         float top = dst.top + at.top * scale, bottom = dst.top + at.bottom * scale;
         textPaint.setColor(Color.WHITE);
         canvas.drawRect(x, top, x + w, bottom, textPaint);
@@ -874,6 +904,7 @@ final class PanelView extends View {
             clampCursor();
             syncExternalCursor();
         }
+        link.cause = Link.nameOf(e);
         link.pointer((int) dx, (int) dy, buttons);
         return true;
     }
@@ -915,6 +946,7 @@ final class PanelView extends View {
     public boolean onCapturedPointerEvent(MotionEvent e) {
         if (link == null || shown == null) return true;
         ensureCursor();
+        link.cause = Link.nameOf(e);
         if (e.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return onCapturedTrackpad(e);
         int action = e.getActionMasked();
         if (action == MotionEvent.ACTION_SCROLL) return onMouse(e);
@@ -1595,6 +1627,24 @@ final class PanelView extends View {
 
     private boolean keyboardWanted, shownKeyboard;
     private int keyboardHeight;
+    private int typingHeight;
+
+    private boolean portrait() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+    }
+
+    // Ignore any pending portrait padding during a turn to landscape. IME
+    // insets are transient and never change the resolution Windows sees.
+    int desktopHeight(int percent) {
+        if (percent % 100 == 0) return portrait() ? Math.max(1, getHeight() - getPaddingBottom()) : getHeight();
+        return Math.max(1, getHeight() * percent / 100);
+    }
+
+    /** A percentage of the panel in the current orientation. Zero keeps the usual pan to the caret. */
+    void typingHeight(int percent) {
+        typingHeight = Math.max(0, Math.min(100, percent));
+        invalidate();
+    }
 
     private boolean byItself;  // it came up for a text field, and goes with it
     private boolean onlyAsked;
@@ -1611,7 +1661,14 @@ final class PanelView extends View {
         onlyAsked = on;
     }
 
+    private java.util.function.BooleanSupplier builtIn = () -> false;
+
+    void onBuiltInKeyboard(java.util.function.BooleanSupplier action) {
+        builtIn = action;
+    }
+
     void toggleKeyboard() {
+        if (!keyboardWanted && builtIn.getAsBoolean()) return;
         byItself = false;
         showKeyboard(!keyboardWanted);
     }
@@ -1771,6 +1828,10 @@ final class PanelView extends View {
 
     int latched() {
         return latched;
+    }
+
+    void softText(String text) {
+        if (link != null) link.text(text);
     }
 
     void latch(int which) {

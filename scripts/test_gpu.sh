@@ -27,7 +27,7 @@ trap 'rm -rf "$tmp"' EXIT
 one() {  # directory, name:environment
     local name=${2%%:*} env=${2#*:}
     adb shell "cd $1 && $env timeout 120 ./pocketnt --root rootfs C:\\\\t\\\\gpu.exe 2>&1" </dev/null | tr -d '\r' >"$tmp/$name.out" || true
-    if grep -q "^46 of 46 scenes are the same" "$tmp/$name.out"; then
+    if grep -q "^48 of 48 scenes are the same" "$tmp/$name.out"; then
         echo "ok   $name"
     else
         echo "FAIL $name"

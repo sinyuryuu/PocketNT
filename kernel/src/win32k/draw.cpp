@@ -261,7 +261,7 @@ i32 draw_text(Dc& d, FontInstance& f, i32 x, i32 baseline, const char16_t* s, si
 
 Painter::Painter(Window* w, bool whole) {
     if (!w || w->dead || !really_visible(w)) return;
-    Window* t = w->top();
+    Window* t = w->canvas();
     ensure_surface(t);
     d.surface = std::make_shared<Bitmap>();
     d.surface->width = t->surf_w;

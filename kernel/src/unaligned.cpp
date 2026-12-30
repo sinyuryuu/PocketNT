@@ -104,6 +104,12 @@ u64 room_near(u64 pc) {
 
 }  // namespace
 
+// Of a file that is a program's, and not the translator's.
+static bool programs(u64 pc) {
+    auto s = AddressSpace::get().section_at(pc);
+    return s && !s->translated;
+}
+
 bool run_unaligned_exclusive(ucontext_t* uc) {
     auto& m = uc->uc_mcontext;
     const u64 pc = m.pc;
@@ -112,7 +118,7 @@ bool run_unaligned_exclusive(ucontext_t* uc) {
     const u32 n = w >> 5 & 31, t = w & 31, bytes = 1u << (w >> 30);
     const u64 at = n == 31 ? u64(m.sp) : u64(m.regs[n]);
     auto& as = AddressSpace::get();
-    if (!(at & (bytes - 1)) || !as.readable(at, bytes) || as.section_at(pc)) return false;
+    if (!(at & (bytes - 1)) || !as.readable(at, bytes) || programs(pc)) return false;
     u64 store = 0;
     u32 found = 0;
     for (u64 p = pc + 4; p < pc + 4 * kLoopReach && as.readable(p, 4); p += 4) {
@@ -171,7 +177,10 @@ bool run_stopped_store(ucontext_t* uc) {
 }
 
 void room_for_detours(u64 base, u64 size) {
-    if (size != kCache || !(g_ec || g_wow)) return;
+    if (size == kCache && (g_ec || g_wow)) room_behind(base, size);
+}
+
+void room_behind(u64 base, u64 size) {
     std::lock_guard lk(g_lock);
     for (Pool& p : g_pools) {
         if (p.start.load()) continue;
@@ -188,7 +197,7 @@ void unaligned_again(u64 pc) {
     auto& n = seen[(pc >> 2) * 0x9E3779B97F4A7C15ull >> 52];
     if (n.fetch_add(1, std::memory_order_relaxed) + 1u < kOften) return;
     n.store(0, std::memory_order_relaxed);
-    if (AddressSpace::get().section_at(pc)) return;  // of a file: not the translator's
+    if (programs(pc)) return;
     std::lock_guard lk(g_lock);
     w = word_at(pc);
     const bool load = is_load(w);
@@ -207,6 +216,11 @@ void unaligned_again(u64 pc) {
         __builtin___clear_cache(gp<char>(at), gp<char>(at + kDetour));
     }
     put_word(pc, jump(pc, at));
+}
+
+void change_code(u64 at, u32 w) {
+    std::lock_guard lk(g_lock);
+    put_word(at, w);
 }
 
 bool has_detour(u64 pc) {

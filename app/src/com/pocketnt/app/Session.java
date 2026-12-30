@@ -5,6 +5,9 @@ import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
 import android.content.IntentFilter;
 import android.hardware.input.InputManager;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.os.BatteryManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -65,6 +68,7 @@ final class Session implements Link.Listener {
     private Link link, started;           // the running session, and the last one that was started
     private int shownWidth, shownHeight;  // of the desktop, 0 while nobody sees it
     private MainActivity desktop;
+    private volatile boolean pointerHeld;  // by a game, as last told
     private volatile Rect cursorClip;     // what the desktop was last told of it
     private final List<ProgramActivity> programs = new ArrayList<>();
     private PanelActivity front;          // where the user is, or was last
@@ -128,11 +132,13 @@ final class Session implements Link.Listener {
             if (link != null && link == started && !link.ended()) onLost();
         }, 500));
         menuButton = 0;
+        pointerHeld = false;
         started = link = new Link(kernel.socket(), 0, shownWidth, shownHeight, this);
         ++clipVersion;
         picture = null;
         shared = null;
         sendClipboard();
+        watchNetwork();
         if (!watchingBattery) {
             app.registerReceiver(battery, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             watchingBattery = true;
@@ -206,7 +212,49 @@ final class Session implements Link.Listener {
         }
     };
 
+    // Programs that are open have to hear of another network: their connections and the addresses that they have looked up belong
+    // to the old one. A VPN for this app counts, as its network is the app's own then.
+    private void networkIsNew() {
+        Link at = link;
+        if (at == null) return;
+        Network now = app.getSystemService(ConnectivityManager.class).getActiveNetwork();
+        at.networkChanged(now == null ? 0 : now.getNetworkHandle());
+    }
+
+    private final Runnable tellNetwork = this::networkIsNew;
+    private ConnectivityManager.NetworkCallback network;
+
+    private void watchNetwork() {
+        main.removeCallbacks(tellNetwork);
+        networkIsNew();  // what there is at the start
+        if (network != null) return;
+        network = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network n) {
+                later();
+            }
+
+            @Override
+            public void onLost(Network n) {
+                later();
+            }
+
+            @Override
+            public void onLinkPropertiesChanged(Network n, LinkProperties p) {
+                later();
+            }
+
+            private void later() {  // several come at once
+                main.removeCallbacks(tellNetwork);
+                main.postDelayed(tellNetwork, 500);
+            }
+        };
+        app.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network, main);
+    }
+
     private void ended() {
+        if (network != null) app.getSystemService(ConnectivityManager.class).unregisterNetworkCallback(network);
+        network = null;
         sleep.ended();
         external.stopMonitoring();
         if (watchingBattery) {
@@ -231,6 +279,7 @@ final class Session implements Link.Listener {
         desktop = a;
         external.setListener(a::onExternalOutputChanged);
         if (cursorClip != null) a.onCursorClip(cursorClip);
+        a.onPointerHeld(pointerHeld);
     }
 
     void detach(MainActivity a) {
@@ -451,6 +500,13 @@ final class Session implements Link.Listener {
         external.onCursorClip(clip);
         MainActivity d = desktop;
         if (d != null) d.onCursorClip(clip);
+    }
+
+    @Override
+    public void onPointerHeld(boolean held) {
+        pointerHeld = held;
+        MainActivity d = desktop;
+        if (d != null) d.onPointerHeld(held);
     }
 
     @Override
