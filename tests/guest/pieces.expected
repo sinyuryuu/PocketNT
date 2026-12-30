@@ -1,4 +1,6 @@
 one after the other: 40000 of 40000
 a thousand at a time: 0 failed, then one reserved range
+20000 in use: 0 failed, 0 lost, 0 gaps open
+half of them given back and taken again: 0 not empty, 0 lost
 beside one that is in use: no access, 1
 [exit 0]
