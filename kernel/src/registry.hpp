@@ -98,6 +98,17 @@ NTSTATUS reg_delete_value(RegNode& n, const std::u16string& name);
 // Other devices than before (nt/devices.cpp): their keys change, where they were read already.
 void reg_devices_changed(const std::vector<struct ListedDevice>& before);
 
+// A key that somebody wants to hear about (nt/keywatch.cpp).
+struct RegWatch {
+    std::u16string path;
+    u32 filter = 0;  // REG_NOTIFY_CHANGE_*
+    bool tree = false, changed = false;
+};
+u64 reg_journal_end();
+// Marks those whose keys have changed in what the journal has from `from` on. Returns how far that is. Takes no lock.
+u64 reg_find_changes(u64 from, const std::vector<RegWatch*>& watches);
+void reg_wait_change(u64 end);  // until the journal ends somewhere else
+
 // Key objects (nt/registry.cpp) by path, to pass one to another process.
 struct Object;
 std::u16string key_path(Object* key);

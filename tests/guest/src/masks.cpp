@@ -32,6 +32,12 @@ int main() {
         }
         printf("\n");
     }
+    // A mask is no name: cmd's copy goes by this error.
+    for (auto name : {L"*.txt", L"a?b", L"none", L"none\\*"}) {
+        const DWORD there = GetFileAttributesW((dir + L"\\" + name).c_str());
+        printf("%ls: %s, error %lu\n", name, there == INVALID_FILE_ATTRIBUTES ? "not a file" : "a file", GetLastError());
+    }
+    printf("copied: %d\n", _wsystem((L"copy /b " + dir + L"\\t*.exe " + dir + L"\\all >nul").c_str()) == 0 && DeleteFileW((dir + L"\\all").c_str()));
     for (auto name : kNames) DeleteFileW((dir + L"\\" + name).c_str());
     RemoveDirectoryW(dir.c_str());
 }

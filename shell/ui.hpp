@@ -32,6 +32,6 @@ RECT work_area();
 void open(const wchar_t *file, const wchar_t *args = nullptr);
 void run_dialog(HWND owner);
 bool to_android(const wchar_t *verb, const wchar_t *what);  // open or share a file there, or show the app's menu
-void end_session(bool restart);  // asks the programs first
+HANDLE end_session(bool restart);  // asks the programs first; the thread that does, for who wants to wait
 
 }

@@ -85,6 +85,19 @@ void fill_screen_metrics(u64 psi) {
 
 static u32 step_dpi(u32 k) { return k ? 96 + 24 * (k - 1) : system_dpi(); }
 
+namespace {
+
+void logfont(u64 p, i32 height, i32 weight, const char16_t* face) {
+    std::memset(gp<void>(p), 0, 0x5c);
+    *gp<i32>(p) = height;
+    *gp<i32>(p + 0x10) = weight;
+    *gp<u8>(p + 0x17) = 1;  // DEFAULT_CHARSET
+    *gp<u8>(p + 0x1a) = 5;  // CLEARTYPE_QUALITY
+    for (int i = 0; face[i] && i < 31; ++i) gp<char16_t>(p + 0x1c)[i] = face[i];
+}
+
+}  // namespace
+
 void fill_server_metrics(u64 psi) {
     for (int i = 0; i < 0x60; ++i) *gp<i32>(psi + srv::aiSysMet + 4u * i) = sys_metric(i);
     for (u32 k = 0; k < srv::dpiSteps; ++k)
@@ -94,6 +107,7 @@ void fill_server_metrics(u64 psi) {
     *gp<u16>(psi + srv::dpiSystem) = static_cast<u16>(system_dpi());
     *gp<u16>(psi + srv::dpiSystem2) = static_cast<u16>(system_dpi());
     *gp<u16>(psi + srv::bitsPixel) = 32;
+    logfont(psi + srv::lfMessage, -at_dpi(12, system_dpi()) - 1, 400, u"Segoe UI");  // user32 rounds the height up, which makes it 1 less high
     for (u32 k = 0; k < srv::dpiSteps; ++k) {
         const u64 e = psi + srv::dpiInfo + k * srv::dpiInfoSize;
         const u32 dpi = step_dpi(k);
@@ -113,19 +127,6 @@ void fill_server_brushes(u64 psi, const std::function<u64(u32)>& make) {
 
 // NtUserGetSysColorBrush... are client-side. NtUserSetSysColors: accepted, not kept.
 NTSYS(NtUserSetSysColors) { return 1; }
-
-namespace {
-
-void logfont(u64 p, i32 height, i32 weight, const char16_t* face) {
-    std::memset(gp<void>(p), 0, 0x5c);
-    *gp<i32>(p) = height;
-    *gp<i32>(p + 0x10) = weight;
-    *gp<u8>(p + 0x17) = 1;  // DEFAULT_CHARSET
-    *gp<u8>(p + 0x1a) = 5;  // CLEARTYPE_QUALITY
-    for (int i = 0; face[i] && i < 31; ++i) gp<char16_t>(p + 0x1c)[i] = face[i];
-}
-
-}  // namespace
 
 // NtUserSystemParametersInfo(action, uiParam, pvParam, fWinIni)
 // A number that Control Panel\\Desktop has as text.

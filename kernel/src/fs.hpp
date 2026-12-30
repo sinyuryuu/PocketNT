@@ -12,6 +12,8 @@
 
 namespace pn {
 
+const std::string& host_name();  // the system below: Android, Linux or Mac; at most 7 letters
+
 void fs_init(const std::string& root);
 const std::string& fs_root();
 

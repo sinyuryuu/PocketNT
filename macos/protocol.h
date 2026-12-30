@@ -38,10 +38,17 @@ struct pnt_run {
     uint32_t version;    // PNT_VERSION: a machine that another version has started is no use
     uint32_t uid, gid;   // of the user on the Mac, whom the files there belong to
     uint8_t terminal[3];  // whether 0, 1 and 2 are the terminal
-    uint8_t plain;       // the program is one of the Linux, not for the kernel of PocketNT
+    uint8_t plain;       // the program is one of the Linux, not for the kernel of PocketNT. 2: it has the connection for itself after PNT_READY
     struct pnt_size size;
     uint32_t arguments, variables;  // the strings: the directory, the arguments, NAME=VALUE
     uint64_t time;       // as PNT_TIME
 };
 
-#define PNT_VERSION 1u
+// What the display of a desktop (/init display NAME) sends to the Mac, as frames, too. The other way go the session's lines as they are.
+enum {
+    PNT_LINE = 'l',     // a line of the session (kernel/src/win32k/host.cpp), without its end
+    PNT_PICTURE = 'n',  // the name of the file in PNT_SHARED with the pictures
+};
+#define PNT_SHARED "/shared"  // in the Linux. On the Mac it is "shared" in the machine's folder; both have the files mapped
+
+#define PNT_VERSION 2u

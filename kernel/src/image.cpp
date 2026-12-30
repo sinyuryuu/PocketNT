@@ -112,7 +112,7 @@ void ec_mark(u64 at, u64 size, bool native) {
 }
 bool ec_native(u64 at) {
     const u64 map = g_ec && process().peb ? *gp<u64>(process().peb + kPebEcCodeBitMap) : 0;
-    return !map || at >> 39 || (*gp<u8>(map + (at >> 15)) >> (at >> 12 & 7) & 1);
+    return !map || at >= AddressSpace::get().limit() || (*gp<u8>(map + (at >> 15)) >> (at >> 12 & 7) & 1);
 }
 // chpe_metadata, as LLVM's COFF.h has it.
 static u64 chpe_of(u64 base) {

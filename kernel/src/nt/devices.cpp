@@ -16,6 +16,7 @@
 
 #include "../boot.hpp"
 #include "../file.hpp"
+#include "../fs.hpp"
 #include "../hardware.hpp"
 #include "../hostgpu.hpp"
 #include "../image.hpp"
@@ -24,6 +25,7 @@
 #include "../win32k/dxgk.hpp"
 #include "../win32k/gpu.hpp"
 #include "../win32k/session.hpp"
+#include "../win32k/window.hpp"
 #include "drivers.hpp"
 #include "nsi.hpp"
 #include "pad.hpp"
@@ -34,7 +36,8 @@ namespace {
 
 constexpr const char16_t *kComputer = u"{4d36e966-e325-11ce-bfc1-08002be10318}", *kProcessor = u"{50127dc3-0f36-415e-a6cc-4cb3be910b65}",
                          *kDisplay = u"{4d36e968-e325-11ce-bfc1-08002be10318}", *kDisk = u"{4d36e967-e325-11ce-bfc1-08002be10318}",
-                         *kNet = u"{4d36e972-e325-11ce-bfc1-08002be10318}", *kMedia = u"{4d36e96c-e325-11ce-bfc1-08002be10318}";
+                         *kNet = u"{4d36e972-e325-11ce-bfc1-08002be10318}", *kMedia = u"{4d36e96c-e325-11ce-bfc1-08002be10318}",
+                         *kMonitor = u"{4d36e96e-e325-11ce-bfc1-08002be10318}";
 constexpr const char16_t *kRoot = u"HTREE\\ROOT\\0", *kControlSet = u"\\REGISTRY\\MACHINE\\SYSTEM\\CurrentControlSet\\";
 
 std::u16string number(size_t n) {
@@ -102,11 +105,13 @@ std::vector<ListedDevice> find_devices() {
         disp.driver.push_back({u"HardwareInformation.DacType", u"Integrated"});
         disp.driver.push_back({u"HardwareInformation.BiosString", bios});
     }
-    add({u"DISK", kDisk, u"DiskDrive", u"Disk drive", u"Android Storage"});  // as nt/volume.cpp says
+    const std::u16string shows = disp.id;
+    add({u"DISPLAY\\PNT0001", kMonitor, u"Monitor", u"Generic PnP Monitor", u"", u"(Standard monitor types)", u"1&0&UID0", 0, shows}).values[0].second = u"MONITOR\\PNT0001";
+    add({u"DISK", kDisk, u"DiskDrive", u"Disk drive", widen(host_name() + " Storage")});  // as nt/volume.cpp says
     for (const Interface& i : interfaces())
         if (i.type == 6 || i.type == 71 || i.type == 243)
             add({u"NET", kNet, u"Net", interface_description(i), u"", u"PocketNT", upcase(widen(i.name)), i.index}).driver.push_back({u"NetCfgInstanceId", i.guid});
-    add({u"MEDIA", kMedia, u"MEDIA", u"Android audio"});
+    add({u"MEDIA", kMedia, u"MEDIA", widen(host_name() + " audio")});
     const u32 pads = pads_there();  // once: one that goes meanwhile leaves no half behind
     for (int k = 0; pads >> k / 2; ++k) {  // game controllers are two devices each
         if (!(pads >> k / 2 & 1)) continue;
@@ -253,6 +258,8 @@ constexpr Guid kPresentProps = {0x540b947e, 0x45bc8b40, 0x0b6aa2a8, 0xa2bd4c89};
 constexpr Guid kDriverProps = {0xa8b865dd, 0x40942e3d, 0x93e597ad, 0xd6750ca7};  // a8b865dd-2e3d-4094-ad97-e593a70c75d6
 constexpr Guid kClassProps = {0x259abffc, 0x47ce50a7, 0xc96808af, 0x6633d7a7};  // 259abffc-50a7-47ce-af08-68c9a7d73366
 constexpr Guid kDisplayProps = {0x60b193cb, 0x4d0f5276, 0x73f1fc96, 0xc63eadab};  // 60b193cb-5276-4d0f-96fc-f173abad3ec6
+constexpr Guid kInterfaceProps = {0x026e516e, 0x414bb814, 0x6d85cd83, 0x2248ef6f};  // 026e516e-b814-414b-83cd-856d6fef4822
+constexpr Guid kMonitorInterface = {0xe6f07b5f, 0x4a90ee97, 0xf53376b0, 0xa7eaf47b};  // e6f07b5f-ee97-4a90-b076-33f57bf4eaa7
 constexpr Guid kName = {0xb725f130, 0x101a47ef, 0x6002f1a5, 0xaceb9e8c};  // b725f130-47ef-101a-a5f1-02608c9eebac
 constexpr Property kOfDevice[] = {{2, u"DeviceDesc", kString}, {3, u"HardwareID", kStrings}, {4, u"CompatibleIDs", kStrings}, {6, u"Service", kString},
                                   {9, u"Class", kString}, {10, u"ClassGUID", kGuid}, {11, u"Driver", kString}, {12, u"ConfigFlags", kUint32},
@@ -374,8 +381,37 @@ std::vector<PropertyKey> properties_of(Listed what, const std::u16string& name) 
     return all;
 }
 
+std::u16string monitor_path() {
+    std::u16string s = kMonitorId;
+    std::replace(s.begin(), s.end(), u'\\', u'#');
+    return u"\\\\?\\" + s + u"#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}";
+}
+
+// EDID 1.4, 128 bytes: who made it, how large it is, and one mode, that of the screen.
+std::vector<u8> monitor_edid() {
+    const u32 w = std::clamp<u32>(win32k::screen_w(), 1, 4095), h = std::clamp<u32>(win32k::screen_h(), 1, 4095), dpi = std::max<u32>(win32k::system_dpi(), 96);
+    const u32 wide = std::min<u32>(w * 254 / dpi / 10, 4095), high = std::min<u32>(h * 254 / dpi / 10, 4095);  // mm, at the size things are shown in
+    std::vector<u8> e(128);
+    const u8 head[] = {0, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0, kMonitorMaker & 0xFF, kMonitorMaker >> 8, kMonitorProduct, 0, 0, 0, 0, 0, 1, 36, 1, 4,
+                       0xA5, u8(std::min(wide / 10, 255u)), u8(std::min(high / 10, 255u)), 120, 0x06,  // digital, 8 bits, 2.2, sRGB
+                       0xEE, 0x91, 0xA3, 0x54, 0x4C, 0x99, 0x26, 0x0F, 0x50, 0x54};
+    std::copy(std::begin(head), std::end(head), e.begin());
+    std::fill(e.begin() + 38, e.begin() + 54, u8{1});  // no standard modes
+    const u32 blank_w = 160, blank_h = 30, clock = std::min<u32>((w + blank_w) * (h + blank_h) * 60ull / 10000, 0xFFFF);
+    const u8 mode[] = {u8(clock), u8(clock >> 8), u8(w), u8(blank_w), u8(w >> 8 << 4), u8(h), u8(blank_h), u8(h >> 8 << 4), 48, 32, 0x35, 0,
+                       u8(wide), u8(high), u8(wide >> 8 << 4 | high >> 8), 0, 0, 0x1A};
+    std::copy(std::begin(mode), std::end(mode), e.begin() + 54);
+    const u8 name[] = {0, 0, 0, 0xFC, 0, 'P', 'o', 'c', 'k', 'e', 't', 'N', 'T', '\n', ' ', ' ', ' ', ' '};
+    std::copy(std::begin(name), std::end(name), e.begin() + 72);
+    e[93] = e[111] = 0x10;  // nothing in the other two
+    u8 sum = 0;
+    for (const u8 b : e) sum += b;
+    e[127] = u8(-sum);
+    return e;
+}
+
 bool has_devices(const std::u16string& cls) {
-    for (const char16_t* c : {kComputer, kProcessor, kDisplay, kDisk, kNet, kMedia, +kPadClass, +kPadHidClass})
+    for (const char16_t* c : {kComputer, kProcessor, kDisplay, kMonitor, kDisk, kNet, kMedia, +kPadClass, +kPadHidClass})
         if (upcase(cls) == upcase(c)) return true;
     return false;
 }
@@ -395,6 +431,17 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
         std::memcpy(gp<void>(out), all.begin(), info);
         return st::SUCCESS;
     };
+    // {its size with the first ULONG of the data; the status; how many bytes follow; their type; data}
+    auto answer = [&](Answer& a) {
+        const u32 bytes = static_cast<u32>(a.data.size());
+        if (bytes > (out_len < 20 ? 0 : out_len - 20)) a.status = st::BUFFER_TOO_SMALL;
+        const u32 head[4] = {20, static_cast<u32>(a.status), bytes, a.type};
+        std::memset(gp<void>(out), 0, out_len);
+        std::memcpy(gp<void>(out), head, std::min<u32>(sizeof head, out_len));
+        if (bytes && a.status != st::BUFFER_TOO_SMALL) std::memcpy(gp<void>(out + sizeof head), a.data.data(), bytes);
+        info = out_len;
+        return st::SUCCESS;
+    };
     Fields f(in, in_len);
     f.word();  // its size
     const u32 options = f.word();
@@ -407,15 +454,16 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
         for (const ListedDevice& d : *look_again())
             if (options & 0x80 ? upcase(d.cls) == filter : options & 1 ? upcase(d.id).starts_with(filter + u"\\") : !(options & 0x7E)) all.push_back(d.id);
         a = list(all);
-    } else if (code == 0x470807) {  // the interfaces of a class: only controllers have any
+    } else if (code == 0x470807) {  // the interfaces of a class: the monitor and controllers have any
         const Guid cls = f.guid();
-        a = text(pad_interfaces(reinterpret_cast<const u8*>(&cls)), kStrings);
+        if (cls == kMonitorInterface) a = is_removed(kMonitorId) ? text(u"", kStrings) : list({monitor_path()});
+        else a = text(pad_interfaces(reinterpret_cast<const u8*>(&cls)), kStrings);
     } else if (code == 0x47080B) {  // the names of all of a kind: options, kind, index
         const u32 kind = f.word(), index = f.word();
         RegistryLock lk;
         std::shared_ptr<RegNode> n;
         a = failed(st::NO_MORE_ENTRIES);
-        if (kind == kDevice && index < 2) a = text(index ? u"ROOT" : u"HTREE");  // what devices are named after
+        if (kind == kDevice && index < 3) a = text(index == 2 ? u"DISPLAY" : index ? u"ROOT" : u"HTREE");  // what devices are named after
         if (kind == kClass && nt_success(reg_open(std::u16string(kControlSet) + u"Control\\Class", false, n))) {
             reg_load(*n);
             if (index < n->kids.size()) a = text(reg_kid(*n, index)->name);
@@ -440,6 +488,14 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
             u32* head = gp<u32>(out);
             if (pad_property(name, code == 0x470813 ? reinterpret_cast<const u8*>(&set) : nullptr, more.word(), head, out_len) && (!d || head[1] != static_cast<u32>(st::NOT_FOUND)))
                 return info = out_len, st::SUCCESS;
+        }
+        if (!d && code == 0x470813 && upcase(name) == upcase(monitor_path()) && !is_removed(kMonitorId)) {  // of the monitor's interface
+            const Guid set = f.guid();
+            const u32 pid = f.word();
+            if (set == kIdProps && pid == 256) a = text(kMonitorId);
+            else if (set == kInterfaceProps && pid == 3) a = value<u8>(kBoolean, 0xFF);  // it is on
+            else if (set == kInterfaceProps && pid == 4) a = value(kGuid, kMonitorInterface);
+            return answer(a);
         }
         if (!d && kind != kClass) return words({8, kNoDevice});
         if (!d && code != 0x470813 && code != 0x47081B && code != 0x470863) return st::INVALID_DEVICE_REQUEST;
@@ -500,15 +556,7 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
             return st::INVALID_DEVICE_REQUEST;
         }
     }
-    // {its size with the first ULONG of the data; the status; how many bytes follow; their type; data}
-    const u32 bytes = static_cast<u32>(a.data.size());
-    if (bytes > (out_len < 20 ? 0 : out_len - 20)) a.status = st::BUFFER_TOO_SMALL;
-    const u32 head[4] = {20, static_cast<u32>(a.status), bytes, a.type};
-    std::memset(gp<void>(out), 0, out_len);
-    std::memcpy(gp<void>(out), head, std::min<u32>(sizeof head, out_len));
-    if (bytes && a.status != st::BUFFER_TOO_SMALL) std::memcpy(gp<void>(out + sizeof head), a.data.data(), bytes);
-    info = out_len;
-    return st::SUCCESS;
+    return answer(a);
 }
 
 }  // namespace pn

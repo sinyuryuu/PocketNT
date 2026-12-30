@@ -429,7 +429,7 @@ void session_init(int w, int h, const std::string& socket, const std::vector<std
     int fd = static_cast<int>(syscall(SYS_memfd_create, "pocketnt-session", 0));
     if (fd < 0 || ftruncate(fd, static_cast<off_t>(kSessionSize)) != 0) fatal("memfd: %s", strerror(errno));
     keep_as(fd, kSessionFd);
-    fd = static_cast<int>(syscall(SYS_memfd_create, "pocketnt-frame", 0));
+    fd = frame_memory();
     if (fd < 0 || ftruncate(fd, static_cast<off_t>(kFrameSize)) != 0) fatal("memfd: %s", strerror(errno));
     keep_as(fd, kFrameFd);
     fd = static_cast<int>(syscall(SYS_memfd_create, "pocketnt-sound", 0));

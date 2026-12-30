@@ -319,6 +319,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     if (!wcscmp(line, L"present")) return present_user();
     if (!wcscmp(line, L"native")) return native::run(true);
     if (!wcscmp(line, L"programs")) return programs::list_for_android();
+    if (!wcscmp(line, L"end") || !wcscmp(line, L"restart")) return WaitForSingleObject(ui::end_session(*line == L'r'), INFINITE) == WAIT_OBJECT_0 ? 0 : 1;
     int count = 0;
     wchar_t **args = CommandLineToArgvW(GetCommandLineW(), &count);
     if (args && count == 4 && !wcscmp(args[1], L"android")) return ui::to_android(args[2], args[3]) ? 0 : 1;  // open|share PATH
@@ -372,7 +373,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR line, int) {
     // The desktop stays hidden until the taskbar says that it is there.
     if (HWND progman = taskbar::desktop()) {
         PostMessageW(progman, kStartParts, kIcons, 0);
-        ShowWindow(progman, SW_SHOW);
+        // A program that was started as soon as the taskbar was there keeps the keyboard.
+        DWORD front = 0;
+        if (HWND w = GetForegroundWindow()) GetWindowThreadProcessId(w, &front);
+        ShowWindow(progman, front && front != GetCurrentProcessId() ? SW_SHOWNA : SW_SHOW);
         PostMessageW(progman, kTaskbarReady, 0, 1);
         SetTimer(progman, 0x504E54, 50, space_icons);
     }

@@ -1,10 +1,14 @@
 root 0, again 0
 the same 1, one that is not there d
 children: 1, all started and without a problem 1, end d
-list: 0 0, the root and its children 1
+list: 0 0, the root, its children and the monitor 1
 devices: all 1, present 1
 computer 1, a processor for each 1, display 1, disk 1, USB 0
 names: 1 1 1
+monitor: 0 PocketNT
+both ways the same: 1
+interface: 1 (0), EDID 0, 128 bytes, sum 0, the screen's size 1
+shape: 1
 classes 1, a name 1
 key of a class: 0, 0, Display
 the root stays: 1, 1

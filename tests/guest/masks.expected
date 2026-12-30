@@ -14,4 +14,9 @@ a??.txt: abc.txt
 TOOL.EXE.*: tool.exe tool.exe.config
 none.*:
 *.*: a.b ab abc.txt tool tool.exe tool.exe.config tool.tar.gz <e9>t<e9>.txt
+*.txt: not a file, error 123
+a?b: not a file, error 123
+none: not a file, error 2
+none\*: not a file, error 3
+copied: 1
 [exit 0]

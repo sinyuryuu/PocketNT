@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Tests PocketNT.app on a Mac (docs/macos.md), after scripts/pack_macos.sh: scripts/test_macos_app.sh WINDOWS.IMG [tests]
+# It works on copies of that disk, which take no room and are deleted afterwards; nothing may use the disk itself meanwhile. The app is told
+# what to do through its input (test: in macos/app/main.m); its window stays behind the others and has a clipboard of its own. KEEP=DIR keeps the pictures.
+set -uo pipefail
+cd "$(dirname "$0")/.."
+disk=${1:?the disk with Windows}
+shift
+app=$PWD/build/PocketNT.app command=$PWD/build/PocketNT.app/Contents/Resources/pocketnt/pocketnt
+work=$(mktemp -d "$(cd "$(dirname "$disk")" && pwd)/apptest.XXXXXX")
+export POCKETNT_IDLE=5 POCKETNT_APP_TEST=1
+pid= passed=0 failed=0
+clean() {
+    [ -z "$pid" ] || kill "$pid" 2>/dev/null
+    for d in "$work"/*.img; do [ -f "$d" ] && "$command" --disk "$d" --stop; done
+    rm -rf "$work"
+}
+trap clean EXIT
+start() {  # a new copy of the disk, unless it is to go on with the last one
+    [ "${1:-}" = again ] || { rm -f "$work/w.img"; cp -c "$disk" "$work/w.img"; cp "$app/Contents/Resources/pocketnt/version" "$work/w.img.version"; }
+    rm -f "$work/in"; mkfifo "$work/in"
+    POCKETNT_DISK=$work/w.img "$app/Contents/MacOS/PocketNT" <"$work/in" >"$work/out" 2>"$work/err" &
+    pid=$!
+    exec 7>"$work/in"
+    until_line '^< h 1' 40
+}
+tell() { printf "%s\n" "$*" >&7; }
+until_line() {  # pattern, seconds
+    for ((i = 0; i < ${2:-15} * 10; i++)); do grep -q -- "$1" "$work/out" && return; sleep 0.1; done
+    echo "   not seen: $1"
+    return 1
+}
+ends() {  # within so many seconds
+    exec 7>&-
+    for ((i = 0; i < ${1:-15} * 10; i++)); do kill -0 "$pid" 2>/dev/null || { wait "$pid"; local r=$?; pid=; return $r; }; sleep 0.1; done
+    echo "   it has not ended"
+    kill "$pid"; wait "$pid" 2>/dev/null; pid=
+    return 1
+}
+now_in() { "$command" --disk "$work/w.img" cmd.exe /c "$1" </dev/null 2>&1 | tr -d '\r'; }
+notepad() { tell run notepad.exe; until_line 'notepad.exe.*Notepad' && until_line '^< i [1-9]'; }
+save_as() {  # through Notepad's dialog
+    tell key 1 1048576 s
+    sleep 3; tell "type $1" && sleep 0.5 && tell send k 13 1 && tell send k 13 0 && sleep 1.5
+}
+
+explorer() {  # the desktop, Explorer, and the end
+    start && tell run explorer.exe && until_line 'explorer.exe.*File Explorer' 20 && sleep 3 && ! grep -q '^< - ' "$work/out" && tell quit && ends 20
+}
+typing() {  # keys, text of an input method, and what the shutdown does with what is not saved
+    start && notepad || return
+    tell key 4 131072 H; tell key 34 0 i
+    tell mark ni; tell "type  你好"
+    save_as 'C:\t.txt' && tell quit && ends 20 && [ "$(now_in 'type C:\t.txt')" = "Hi 你好" ]
+}
+asks() {  # Windows does not end while a program asks
+    start && notepad || return
+    tell type unsaved; sleep 0.5; tell quit; sleep 4
+    kill -0 "$pid" && tell send k 27 1 && tell send k 27 0 && sleep 1 && kill -0 "$pid" || return
+    save_as 'C:\u.txt'; sleep 11; tell quit
+    ends 20 && [ "$(now_in 'type C:\u.txt')" = unsaved ]
+}
+clipboard() {  # both ways, with one that only the test has
+    start && notepad && tell 'copy one \ two|three ü 你好' && tell front && sleep 0.5 && tell key 9 1048576 v && sleep 1 || return
+    tell copy none; tell key 0 1048576 a; sleep 0.3; tell key 8 1048576 c; sleep 1.5
+    tell paste && until_line '^clipboard one \\ two|three ü 你好$' 3 || return
+    tell key 6 1048576 z; sleep 0.5; save_as 'C:\c.txt'; tell quit; ends 20
+}
+size() {  # the desktop has the size of the window, also after nobody has seen it for a while
+    start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
+        sleep 1 && tell save "$work/size.png" && until_line 'save ok' && [ "$(sips -g pixelWidth -g pixelHeight "$work/size.png" | awk '/pixel/ { print $2 }' | xargs)" = "1800 1300" ] && tell quit && ends 20
+}
+restart() {  # from Start: the app stays, with a new session
+    start && tell "run pntshell.exe|restart" && until_line '^< x 1' 20 && sleep 8 && [ "$(grep -c '^< h 1' "$work/out")" = 2 ] || return
+    notepad && tell quit && ends 20
+}
+opens() {  # a file of the Mac
+    printf '@echo opened> C:\\opened.txt\r\n' >"$work/a b.cmd"
+    start && tell "run pntshell.exe|open|Z:${work//\//\\}\\a b.cmd" && sleep 4 && tell quit && ends 20 && [ "$(now_in 'type C:\opened.txt')" = opened ]
+}
+
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard size restart opens
+for t; do
+    from=$SECONDS
+    if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else
+        echo "FAIL $t"; ((failed++)); [ -z "${KEEP:-}" ] || cp "$work/out" "$KEEP/$t.txt"; tail -5 "$work/out" | cut -c1-150; tail -3 "$work/err"
+        [ -z "$pid" ] || { tell save "$work/$t.png"; sleep 0.5; exec 7>&-; kill "$pid"; wait "$pid" 2>/dev/null; pid=; }
+    fi
+    "$command" --disk "$work/w.img" --stop
+    [ -z "${KEEP:-}" ] || cp "$work"/*.png "$KEEP/" 2>/dev/null
+done
+echo "$passed passed, $failed failed"
+[ $failed = 0 ]

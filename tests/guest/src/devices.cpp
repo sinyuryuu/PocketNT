@@ -39,6 +39,38 @@ static bool told(HWND w) {
     return any;
 }
 
+// The monitor, as toolkits look for it: from the display's configuration to the interface, and from that to the EDID.
+static void monitor() {
+    UINT32 paths = 0, modes = 0;
+    GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &paths, &modes);
+    auto* p = (DISPLAYCONFIG_PATH_INFO*)calloc(paths + 1, sizeof(DISPLAYCONFIG_PATH_INFO));
+    auto* m = (DISPLAYCONFIG_MODE_INFO*)calloc(modes + 1, sizeof(DISPLAYCONFIG_MODE_INFO));
+    QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &paths, p, &modes, m, nullptr);
+    DISPLAYCONFIG_TARGET_DEVICE_NAME t = {};
+    t.header = {DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME, sizeof t, p[0].targetInfo.adapterId, p[0].targetInfo.id};
+    printf("monitor: %ld %ls\n", DisplayConfigGetDeviceInfo(&t.header), t.monitorFriendlyDeviceName);
+    DISPLAY_DEVICEW a = {sizeof a}, d = {sizeof d};
+    EnumDisplayDevicesW(nullptr, 0, &a, 0);
+    EnumDisplayDevicesW(a.DeviceName, 0, &d, EDD_GET_DEVICE_INTERFACE_NAME);
+    printf("both ways the same: %d\n", *d.DeviceID && !lstrcmpiW(d.DeviceID, t.monitorDevicePath));
+    HDEVINFO s = SetupDiCreateDeviceInfoList(nullptr, nullptr);
+    SP_DEVICE_INTERFACE_DATA i = {sizeof i};
+    SP_DEVINFO_DATA x = {sizeof x};
+    const BOOL opened = SetupDiOpenDeviceInterfaceW(s, t.monitorDevicePath, 0, &i);
+    const DWORD why = opened ? 0 : GetLastError();
+    SetupDiGetDeviceInterfaceDetailW(s, &i, nullptr, 0, nullptr, &x);
+    HKEY k = SetupDiOpenDevRegKey(s, &x, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ);
+    BYTE e[256] = {}, sum = 0;
+    DWORD n = sizeof e;
+    const LSTATUS r = RegQueryValueExW(k, L"EDID", nullptr, nullptr, e, &n);
+    for (int b = 0; b < 128; ++b) sum += e[b];
+    const int w = e[56] | (e[58] & 0xF0) << 4, h = e[59] | (e[61] & 0xF0) << 4;
+    printf("interface: %d (%lu), EDID %ld, %lu bytes, sum %d, the screen's size %d\n", opened, why, r, n, sum, w == (int)m[0].sourceMode.width || w == (int)m[1].sourceMode.width);
+    printf("shape: %d\n", h > 0 && w > 0);
+    RegCloseKey(k);
+    SetupDiDestroyDeviceInfoList(s);
+}
+
 int main() {
     DEVINST root = 0, one = 0, up = 0;
     WCHAR top[] = L"HTREE\\ROOT\\0", none[] = L"ROOT\\NOSUCH\\0000", id[MAX_DEVICE_ID_LEN];
@@ -61,7 +93,7 @@ int main() {
     CONFIGRET f = CM_Get_Device_ID_ListW(nullptr, list, size, CM_GETIDLIST_FILTER_PRESENT);
     int listed = 0;
     for (WCHAR* p = list; *p; p += wcslen(p) + 1) listed++;
-    printf("list: %lx %lx, the root and its children %d\n", e, f, listed == count + 1);
+    printf("list: %lx %lx, the root, its children and the monitor %d\n", e, f, listed == count + 2);
     printf("devices: all %d, present %d\n", devices(nullptr, DIGCF_ALLCLASSES) >= count, devices(nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT) >= count);
 
     SYSTEM_INFO si;
@@ -73,6 +105,7 @@ int main() {
            devices(&processor, DIGCF_PRESENT) == (int)si.dwNumberOfProcessors, devices(&display, DIGCF_PRESENT), devices(&disk, DIGCF_PRESENT),
            devices(&usb, DIGCF_PRESENT));
     printf("names: %d %d %d\n", named(processor, L"Processor"), named(display, L"Display"), named(disk, L"DiskDrive"));
+    monitor();
 
     GUID g;
     int classes = 0;

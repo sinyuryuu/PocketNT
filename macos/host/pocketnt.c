@@ -23,152 +23,7 @@
 #include <termios.h>
 #include <unistd.h>
 
-#include "machine.h"
-
-extern char** environ;
-
-static char g_home[PATH_MAX];  // where this program is, with what belongs to it
-static struct machine g_machine;
-
-void fail(const char* text, ...) {
-    va_list a;
-    va_start(a, text);
-    fputs("pocketnt: ", stderr);
-    vfprintf(stderr, text, a);
-    fputs("\n", stderr);
-    va_end(a);
-    exit(2);
-}
-
-static uint64_t now(void) {
-    struct timeval t;
-    gettimeofday(&t, NULL);
-    return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_usec;
-}
-
-// Microseconds while the Mac was awake.
-static uint64_t awake(void) {
-    static mach_timebase_info_data_t base;
-    if (!base.denom) mach_timebase_info(&base);
-    return mach_absolute_time() / 1000 * base.numer / base.denom;
-}
-
-// ---- the machine ----
-
-// Everybody who means the same disk has to find the same socket, whatever TMPDIR is.
-static void find_machine(const char* disk) {
-    struct stat st;
-    if (!realpath(disk, g_machine.disk) || stat(g_machine.disk, &st) != 0)
-        fail("There is no Windows in %s.\nInstall it with setup.sh, or say where it is with --disk or POCKETNT_DISK.", disk);
-    char folder[PATH_MAX], id[64];
-    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, folder, sizeof folder)) fail("this user has no directory for temporary files");
-    snprintf(id, sizeof id, "%llx.%llx", (unsigned long long)st.st_dev, (unsigned long long)st.st_ino);
-    snprintf(g_machine.folder, sizeof g_machine.folder, "%spocketnt-%s", folder, id);
-    if (mkdir(g_machine.folder, 0700) != 0 && errno != EEXIST) fail("%s: %s", g_machine.folder, strerror(errno));
-    struct stat own;
-    if (lstat(g_machine.folder, &own) != 0 || !S_ISDIR(own.st_mode) || own.st_uid != getuid()) fail("%s is not mine", g_machine.folder);
-    snprintf(g_machine.home, sizeof g_machine.home, "%s", g_home);
-}
-
-static int connect_to_machine(void) {
-    struct sockaddr_un a = {.sun_family = AF_UNIX};
-    if (snprintf(a.sun_path, sizeof a.sun_path, "%s/door", g_machine.folder) >= (int)sizeof a.sun_path) fail("%s: too long", g_machine.folder);
-    const int s = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (s < 0) fail("socket: %s", strerror(errno));
-    fcntl(s, F_SETFD, FD_CLOEXEC);
-    const int on = 1;
-    setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on);
-    if (connect(s, (struct sockaddr*)&a, sizeof a) == 0) return s;
-    close(s);
-    return -1;
-}
-
-static bool write_all(int fd, const void* p, size_t n) {
-    for (const char* at = p; n;) {
-        const ssize_t put = write(fd, at, n);
-        if (put < 0 && errno == EINTR) continue;
-        if (put < 0 && errno == EAGAIN) {
-            struct pollfd w = {fd, POLLOUT, 0};
-            poll(&w, 1, -1);
-            continue;
-        }
-        if (put <= 0) return false;
-        at += put, n -= (size_t)put;
-    }
-    return true;
-}
-
-static bool read_all(int fd, void* p, size_t n) {
-    for (char* at = p; n;) {
-        const ssize_t got = read(fd, at, n);
-        if (got < 0 && errno == EINTR) continue;
-        if (got <= 0) return false;
-        at += got, n -= (size_t)got;
-    }
-    return true;
-}
-
-// The end of what the machine has said, where it did not come up.
-static void show_log(void) {
-    for (int i = 0; i < 2; i++) {
-        char path[PATH_MAX + 16], text[2000];
-        snprintf(path, sizeof path, "%s/%s", g_machine.folder, i ? "console" : "log");
-        const int fd = open(path, O_RDONLY);
-        if (fd < 0) continue;
-        const off_t end = lseek(fd, 0, SEEK_END);
-        lseek(fd, end > (off_t)sizeof text ? end - (off_t)sizeof text : 0, SEEK_SET);
-        const ssize_t n = read(fd, text, sizeof text);
-        if (n > 0) fwrite(text, 1, (size_t)n, stderr);
-        close(fd);
-    }
-}
-
-// Has the machine take the request, and starts it if it does not run. It may be turning itself off just now, or on.
-static int ask(const void* request, size_t size) {
-    pid_t started = 0;
-    const uint64_t begin = awake();
-    for (;;) {
-        const int s = connect_to_machine();
-        if (s >= 0) {
-            struct pnt_frame f;
-            if (write_all(s, request, size) && read_all(s, &f, sizeof f) && f.type == PNT_READY) return s;
-            close(s);
-        }
-        if (started && waitpid(started, NULL, WNOHANG) == started) {
-            show_log();
-            fail("the virtual machine did not start");
-        }
-        if (!started) {
-            // Whoever has the lock of the disk is the machine. It goes to the new one with the descriptor.
-            const int disk = open(g_machine.disk, O_RDONLY | O_CLOEXEC);
-            if (disk < 0) fail("%s: %s", g_machine.disk, strerror(errno));
-            if (flock(disk, LOCK_EX | LOCK_NB) == 0) started = machine_start(&g_machine, disk);
-            close(disk);
-        }
-        if (awake() - begin > 30000000)
-            fail(started ? "the virtual machine does not answer. Its log is in %s"
-                         : "%s is in use, by another user or another version of PocketNT. pocketnt --stop ends that.",
-                 started ? g_machine.folder : g_machine.disk);
-        usleep(3000);
-    }
-}
-
-static int stop_machine(void) {
-    const uint64_t begin = awake();
-    const int disk = open(g_machine.disk, O_RDONLY | O_CLOEXEC);
-    while (disk >= 0 && flock(disk, LOCK_EX | LOCK_NB) != 0) {
-        const int s = connect_to_machine();
-        if (s >= 0) {
-            const struct pnt_frame f = {PNT_STOP, 0};
-            char c;
-            if (write_all(s, &f, sizeof f)) while (read(s, &c, 1) > 0) {}
-            close(s);
-        }
-        if (awake() - begin > 20000000) fail("the virtual machine of %s does not stop", g_machine.disk);
-        usleep(20000);
-    }
-    return 0;
-}
+#include "client.h"
 
 // ---- the program there ----
 
@@ -243,14 +98,6 @@ static struct pnt_size terminal_size(void) {
     return (struct pnt_size){w.ws_row, w.ws_col};
 }
 
-static void add_string(char** data, size_t* size, const char* s) {
-    const size_t n = strlen(s) + 1;
-    if (*size + n > PNT_FRAME_MAX) fail("too many arguments");
-    if (!(*data = realloc(*data, *size + n))) fail("no memory");
-    memcpy(*data + *size, s, n);
-    *size += n;
-}
-
 static bool g_terminal[3];
 static _Atomic size_t g_on_way;  // input that the program has not taken yet
 
@@ -290,38 +137,17 @@ static void* send_all(void* unused) {
 }
 
 static int run(int count, char** arguments, bool plain) {
-    struct pnt_run r = {.version = PNT_VERSION, .uid = getuid(), .gid = getgid(), .plain = plain, .size = terminal_size(), .time = now()};
-    for (int i = 0; i < 3; i++) r.terminal[i] = g_terminal[i] = isatty(i) == 1;
-    char* data = NULL;
-    size_t size = sizeof(struct pnt_frame) + sizeof r;
-    if (!(data = calloc(1, size))) fail("no memory");
-    char here[PATH_MAX];
-    add_string(&data, &size, getcwd(here, sizeof here) ? here : "/");
-    for (int i = 0; i < count; i++) add_string(&data, &size, arguments[i]);
-    r.arguments = (uint32_t)count;
-    // The settings of the kernel, and nothing else of the Mac's.
-    for (char** e = environ; *e; e++) {
-        static const char* const mine[] = {"POCKETNT_DISK=", "POCKETNT_CPUS=", "POCKETNT_MEMORY=", "POCKETNT_IDLE=", "POCKETNT_ROOT="};
-        bool pass = !strncmp(*e, "POCKETNT_", 9) || !strncmp(*e, "TZ=", 3);
-        for (size_t i = 0; i < sizeof mine / sizeof *mine; i++) pass &= strncmp(*e, mine[i], strlen(mine[i])) != 0;
-        if (pass) add_string(&data, &size, *e), r.variables++;
-    }
-    const struct pnt_frame f = {PNT_RUN, (uint32_t)(size - sizeof f)};
-    memcpy(data, &f, sizeof f);
-    memcpy(data + sizeof f, &r, sizeof r);
-    signal(SIGPIPE, SIG_IGN);
-    g_host = ask(data, size);
-    free(data);
-
+    for (int i = 0; i < 3; i++) g_terminal[i] = isatty(i) == 1;
+    g_host = start_program(count, arguments, plain ? PLAIN : WINDOWS, g_terminal, terminal_size());
     if (pipe(g_signals) != 0) fail("pipe: %s", strerror(errno));
     for (int i = 0; i < 2; i++) fcntl(g_signals[i], F_SETFL, O_NONBLOCK), fcntl(g_signals[i], F_SETFD, FD_CLOEXEC);
     struct sigaction sa = {.sa_handler = on_signal, .sa_flags = SA_RESTART};
     for (size_t i = 0; i < 6; i++) sigaction((const int[]){SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGWINCH, SIGCONT}[i], &sa, NULL);
-    if (r.terminal[0] && tcgetattr(0, &g_saved) == 0) {
+    if (g_terminal[0] && tcgetattr(0, &g_saved) == 0) {
         atexit(restore_terminal);
         make_raw();
     }
-    const int terminal = r.terminal[1] ? 1 : r.terminal[2] ? 2 : 0;
+    const int terminal = g_terminal[1] ? 1 : g_terminal[2] ? 2 : 0;
     pthread_t writer, sender;
     if (pthread_create(&writer, NULL, write_pieces, NULL) != 0 || pthread_create(&sender, NULL, send_all, NULL) != 0) fail("no thread");
     uint32_t word = 0;
@@ -372,19 +198,19 @@ static void usage(void) {
 }
 
 int main(int argc, char** argv) {
-    char self[PATH_MAX];
+    char self[PATH_MAX], home[PATH_MAX];
     uint32_t size = sizeof self;
-    if (_NSGetExecutablePath(self, &size) != 0 || !realpath(self, g_home)) fail("where am I?");
-    if (argc == 5 && !strcmp(argv[1], "--machine")) machine_run(g_home, argv[2], argv[3], atoi(argv[4]));
-    *strrchr(g_home, '/') = 0;
+    if (_NSGetExecutablePath(self, &size) != 0 || !realpath(self, home)) fail("where am I?");
+    if (argc == 5 && !strcmp(argv[1], "--machine")) machine_run(home, argv[2], argv[3], atoi(argv[4]));
+    *strrchr(home, '/') = 0;
 
     const char* disk = getenv("POCKETNT_DISK");
     char beside[PATH_MAX + 16];
-    snprintf(beside, sizeof beside, "%s/windows.img", g_home);
+    snprintf(beside, sizeof beside, "%s/windows.img", home);
     int i = 1;
     if (argc > 2 && !strcmp(argv[1], "--disk")) disk = argv[2], i = 3;
     if (i >= argc || !strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) usage();
-    find_machine(disk && *disk ? disk : beside);
+    find_machine(home, disk && *disk ? disk : beside);
     if (!strcmp(argv[i], "--stop")) return stop_machine();
     const bool plain = !strcmp(argv[i], "--linux");  // a program of the Linux, for setup.sh
     if (plain && ++i >= argc) usage();

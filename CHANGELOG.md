@@ -2,6 +2,12 @@
 
 ## 0.3.5
 
+- **Console programs no longer end at random**: a request to the console could be read wrongly, depending on what was in memory before. Installers that start many of them were hit most.
+- **Programs hear of changes in the registry**, those of other programs too. Google Chrome's installer could fail with error 1603 without that.
+- **`copy *.txt`** and other names with wildcards work in every program.
+- **Message boxes** of PocketNT are as large as the rest of the desktop.
+- **A monitor** is among the devices, with its size: DB Browser for SQLite and others look for it.
+- **On a Mac with an Apple chip**, the Windows desktop runs in a window ([docs/macos.md](docs/macos.md)). It is in the source, and not among the downloads yet.
 - **Installers can add signed drivers** to Windows' driver store, so those that bring one go on. The drivers themselves do not run. By sinyuryuu, [#686](https://github.com/everettjf/PocketNT/pull/686) and [#687](https://github.com/everettjf/PocketNT/pull/687).
 - **Pipes that are not to wait** (`PIPE_NOWAIT`) no longer do: the installer of WeCom stopped at that before its window came ([#684](https://github.com/everettjf/PocketNT/issues/684)).
 

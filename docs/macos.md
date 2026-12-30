@@ -1,8 +1,12 @@
 # On a Mac with an Apple chip
 
-**This is a preview, for the command line only.** PocketNT runs `cmd.exe`, PowerShell and other console programs of Windows from the Mac's
-terminal. What programs print and their exit codes are passed on, so scripts can use them. There are no windows, no sound and no GPU yet.
-The archive is not among the downloads yet; [development.md](development.md) says how to build it.
+**This is a preview.** There are two ways to use PocketNT on a Mac, each with a Windows of its own:
+
+- [The app](#the-app) shows the Windows desktop in a window.
+- [The command](#the-command) runs `cmd.exe`, PowerShell and other console programs from the Mac's terminal. What programs print and their exit codes are
+  passed on, so scripts can use them.
+
+There is no sound and no GPU yet: the processor draws. Neither is among the downloads yet; [development.md](development.md) says how to build them.
 
 PocketNT needs a Linux. On a Mac it brings one: 8 MB, in a small virtual machine that the first command starts in about a fifth of a second
 and that turns itself off when nobody has used it for a minute. You need not install or set up anything else, and no password is asked for.
@@ -16,7 +20,23 @@ and that turns itself off when nobody has used it for a minute. You need not ins
 The archive contains no Windows. The script gets it from Microsoft, whose license terms apply to it. Whether they allow what you have in mind
 is for you to find out. In particular, **it is not settled whether they cover use in CI**, on computers that are not yours.
 
-## Install
+## The app
+
+Open `PocketNT.app`. The first time it asks for the language of Windows and whether you accept Microsoft's terms, then downloads and installs Windows.
+A download that was interrupted goes on where it stopped. Windows is in `~/Library/Application Support/PocketNT/windows.img`.
+
+- **Keys.** Command and Control are both Windows' Ctrl, so ⌘C and ⌘V copy and paste. Option is Alt. The right Command key is the Windows key.
+  ⌘Q, ⌘H, ⌘M and ⌃⌘F stay the Mac's. The Mac's input methods work.
+- **Clipboard.** Text goes both ways.
+- **Size.** The desktop follows the window. ⌃⌘F is for full screen.
+- **Programs of the Mac's disk.** Open an `.exe`, `.msi`, `.bat` or `.cmd` with PocketNT in the Finder, or find it on drive `Z:`.
+- **Quit.** ⌘Q shuts Windows down. Programs with something unsaved ask first, and Windows goes on if you cancel. *Turn Off at Once* asks nobody.
+- **Update.** A newer app gives Windows its new drivers by itself.
+
+If something goes wrong, attach `~/Library/Logs/PocketNT/kernel.log` to your [report](https://github.com/everettjf/PocketNT/issues/new/choose);
+`kernel.last.log` is that of the start before. To remove everything, delete the app and the folder in `Application Support`.
+
+## The command
 
 ```bash
 tar -xzf PocketNT-macos-arm64.tar.gz
@@ -40,7 +60,7 @@ archive; `curl -LO` with its address does not mark it as such.
 
 `windows.img` says that it has 256 GB, but takes only what is in it, about 6 GB at first. To remove everything, run `./pocketnt --stop` and delete the folder.
 
-## Run
+### Run
 
 ```bash
 ./pocketnt cmd.exe /c ver
@@ -62,12 +82,12 @@ all after it belongs to the program.
 - **Terminal.** Programs learn its size when they start, not when it changes.
 - **Variables.** Programs get the environment of Windows, not that of the Mac. Set what they need in a command:
   `./pocketnt cmd.exe /c "set CI=1&& test.exe"`.
-- **x64 programs** run through Windows' own translator, Prism.
+- **x64 and 32-bit programs** run through Windows' own translator, Prism.
 - **Network.** Programs reach the internet and your network through the Mac. Servers that they start cannot be reached from the Mac.
 
 Time zone, `/etc/hosts` and trusted certificate authorities are those of the Mac. Certificates that you added in Keychain Access are not among them.
 
-## The virtual machine
+### The virtual machine
 
 All commands with the same disk share one, so terminals and scripts can use Windows at the same time.
 
@@ -88,7 +108,7 @@ would store the whole file again after each change: `tmutil addexclusion windows
 If it does not start, `pocketnt` shows its log. `--log 'k.log' -v` before the program's name writes what the kernel does. Attach both when you
 [report a problem](https://github.com/everettjf/PocketNT/issues/new/choose), and name your Mac and its version of macOS.
 
-## Update
+### Update
 
 Unpack the new archive over the old one, then give Windows the new drivers:
 
@@ -98,8 +118,8 @@ Unpack the new archive over the old one, then give Windows the new drivers:
 
 ## What does not work yet
 
-- Windows on your screen, sound and the GPU. Direct3D is drawn with the processor.
-- 32-bit programs: the script does not install the part of Windows they need.
+- Sound and the GPU. Direct3D is drawn with the processor, so games are slow, and programs that insist on a GPU say so or do not start.
+- What happens when the Mac sleeps and wakes has not been tried enough.
 - Drivers, and what depends on them.
 - Macs with an Intel processor, and those that are virtual machines themselves, as in most CI services.
 
@@ -111,5 +131,5 @@ The [roadmap](roadmap.md) has the limits that PocketNT has everywhere.
   [that of kernel.org](https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.121.tar.xz), unchanged; `licenses/linux.config` is its configuration,
   and `macos/build_linux.sh` in PocketNT's repository builds it.
 - `lib/libkrun.dylib` is [libkrun](https://github.com/containers/libkrun) 2.0.0, which makes the virtual machine with the Mac's own hypervisor, and
-  `lib/gvproxy` is [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.1, its network. Both are under the Apache license, version 2,
-  and unchanged.
+  `lib/gvproxy` is [gvproxy](https://github.com/containers/gvisor-tap-vsock) 0.9.1, its network. Both are under the Apache license, version 2.
+  gvproxy is unchanged; libkrun has the change in [`macos/libkrun.patch`](../macos/libkrun.patch).

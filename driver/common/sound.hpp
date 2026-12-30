@@ -43,6 +43,7 @@ struct Shared {
     std::atomic<uint32_t> latency;     // frames between a ring and the ear
     std::atomic<uint32_t> gain, mute;  // of everything (the bits of a float)
     std::atomic<uint32_t> peak[2];
+    std::atomic<uint32_t> silent;      // the sound process was waited for, and did not come
     Stream streams[kStreams];
 };
 constexpr uint64_t kHeader = 16384;

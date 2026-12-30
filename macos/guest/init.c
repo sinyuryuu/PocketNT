@@ -15,6 +15,7 @@
 #include <pty.h>
 #include <signal.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <sys/un.h>
 #include <sys/vfs.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -184,6 +186,7 @@ _Noreturn static void run_program(const struct pnt_run* r, char* const* strings,
     clearenv();
     setenv("PATH", "/", 1);
     setenv("HOME", "/", 1);
+    setenv("POCKETNT_HOST", "Mac", 1);
     for (uint32_t i = 0; i < r->variables; i++) putenv(strings[1 + r->arguments + i]);
     if (setgroups(0, NULL) != 0 || setresgid(r->gid, r->gid, r->gid) != 0 || setresuid(r->uid, r->uid, r->uid) != 0) _exit(126);
     if (chdir(strings[0]) != 0 && chdir("/") != 0) _exit(126);  // a directory that the Linux does not see
@@ -214,6 +217,11 @@ _Noreturn static void serve(int host) {
     }
     set_time(r.time);
 
+    if (r.plain == 2) {
+        const struct pnt_frame ready = {PNT_READY, 0};
+        if (write(host, &ready, sizeof ready) == sizeof ready) run_program(&r, strings, host, host, 2, -1);
+        _exit(0);
+    }
     // The terminal is one here, too. What is none is a pipe.
     int ours[3] = {-1, -1, -1}, theirs[3], terminal = -1, slave = -1;
     if (r.terminal[0] || r.terminal[1] || r.terminal[2]) {
@@ -352,6 +360,78 @@ _Noreturn static void serve(int host) {
     _exit(1);
 }
 
+// init display NAME: a display of the session with this name, for the Mac (../protocol.h). Lines go through both ways. The
+// pictures do not come this way: the Mac maps the file that they are in.
+static bool write_all(int fd, const void* p, size_t n) {
+    for (const char* at = p; n;) {
+        const ssize_t w = write(fd, at, n);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return false;
+        at += w, n -= (size_t)w;
+    }
+    return true;
+}
+
+static bool tell_mac(uint32_t type, const char* text, size_t n) {
+    const struct pnt_frame f = {type, (uint32_t)n};
+    return write_all(1, &f, sizeof f) && write_all(1, text, n);
+}
+
+static int display(const char* name) {
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    const size_t length = strlen(name);
+    if (length > sizeof a.sun_path - 1) return 2;
+    memcpy(a.sun_path + 1, name, length);
+    int s = -1;
+    for (int i = 0; i < 1500 && s < 0; i++) {  // the session is still starting
+        s = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+        if (connect(s, (struct sockaddr*)&a, (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + length)) == 0) break;
+        close(s), s = -1, usleep(10000);
+    }
+    if (s < 0) return 1;
+    static char b[65536];
+    if (fork() == 0) {
+        for (ssize_t n; (n = read(0, b, sizeof b)) > 0;) if (!write_all(s, b, (size_t)n)) break;
+        shutdown(s, SHUT_RDWR);
+        _exit(0);
+    }
+    char* line = NULL;
+    size_t have = 0, room = 0;
+    for (;;) {
+        char control[CMSG_SPACE(sizeof(int))];
+        struct iovec io = {b, sizeof b};
+        struct msghdr m = {.msg_iov = &io, .msg_iovlen = 1, .msg_control = control, .msg_controllen = sizeof control};
+        const ssize_t n = recvmsg(s, &m, MSG_CMSG_CLOEXEC);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return 0;
+        const struct cmsghdr* c = CMSG_FIRSTHDR(&m);
+        if (c && c->cmsg_type == SCM_RIGHTS) {
+            static bool told;
+            int file;
+            char link[64], path[256];
+            memcpy(&file, CMSG_DATA(c), sizeof file);
+            snprintf(link, sizeof link, "/proc/self/fd/%d", file);
+            const ssize_t size = readlink(link, path, sizeof path);
+            close(file);
+            const size_t folder = sizeof PNT_SHARED;  // with the slash
+            if (!told && size > (ssize_t)folder && !memcmp(path, PNT_SHARED "/", folder)) {
+                told = true;
+                if (!tell_mac(PNT_PICTURE, path + folder, (size_t)size - folder)) return 0;
+            }
+        }
+        if (have + (size_t)n > room && !(line = realloc(line, room = (have + (size_t)n) * 2))) return 1;
+        memcpy(line + have, b, (size_t)n);
+        size_t from = 0;
+        for (size_t i = have; i < have + (size_t)n; i++) {
+            if (line[i] != '\n') continue;
+            if (!tell_mac(PNT_LINE, line + from, i - from)) return 0;
+            from = i + 1;
+        }
+        have += (size_t)n - from;
+        memmove(line, line + from, have);
+    }
+}
+
 // init copy FROM TO [NAME]: the files of one directory, or this one, into another, for setup.sh.
 static int copy_files(const char* from, const char* to, const char* only) {
     DIR* d = opendir(from);
@@ -375,6 +455,7 @@ static int copy_files(const char* from, const char* to, const char* only) {
 }
 
 int main(int argc, char** argv) {
+    if (getpid() != 1 && argc == 3 && !strcmp(argv[1], "display")) return display(argv[2]);
     if (getpid() != 1) return argc >= 4 && !strcmp(argv[1], "copy") ? copy_files(argv[2], argv[3], argv[4]) : 2;
     attach("proc", "/proc", "proc", 0, NULL);
     attach("sysfs", "/sys", "sysfs", 0, NULL);
@@ -398,6 +479,7 @@ int main(int argc, char** argv) {
     if (!attach("/dev/vda", DISK, "ext4", MS_NOATIME, NULL)) turn_off();
     grow("/dev/vda");
     chown(DISK, uid, 0);
+    attach("shared", PNT_SHARED, "virtiofs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "dax=always");
     // The Mac's own folders, where they are there: so a path means the same on both sides.
     static const char* const folders[][2] = {{"users", "/Users"}, {"volumes", "/Volumes"}, {"private", "/private"}};
     for (size_t i = 0; i < sizeof folders / sizeof *folders; i++) attach(folders[i][0], folders[i][1], "virtiofs", MS_NOSUID | MS_NODEV, NULL);

@@ -63,7 +63,7 @@ it belongs to the program. The first start takes longer, since Windows creates i
   not handle it ends with code 58, the lowest 8 bits of Windows' code for it.
 - **Variables.** Programs get the environment of Windows, not that of Linux. Set what they need in a command:
   `./pocketnt cmd.exe /c "set CI=1&& test.exe"`.
-- **x64 programs** run through Windows' own translator, Prism.
+- **x64 and 32-bit programs** run through Windows' own translator, Prism.
 - **Screen.** There is a desktop that nobody sees. `screen.bmp` beside `rootfs` has its picture, which helps with a program that waits in a message box.
 - **Log.** `--log k.log -v` writes what the kernel does. Attach it when you
   [report a problem](https://github.com/everettjf/PocketNT/issues/new/choose), and name your distribution and processor.
@@ -91,7 +91,6 @@ Nothing of this needs a change on an ordinary Debian, Ubuntu or Fedora.
 ## What does not work yet
 
 - Windows on your screen, sound and the GPU. Direct3D is drawn with the processor.
-- 32-bit programs: the script does not install the part of Windows they need.
 - Drivers, and what depends on them.
 - Computers with an x64 processor.
 

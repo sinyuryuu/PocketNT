@@ -78,6 +78,14 @@ int main() {
                is.right - is.left, is.bottom - is.top);
         DestroyWindow(d);
     }
+    HWND a = CreateWindowExW(0, L"placement", L"a", WS_OVERLAPPEDWINDOW, 0, 0, 200, 200, 0, 0, c.hInstance, 0), b = CreateWindowExW(0, L"placement", L"b", WS_OVERLAPPEDWINDOW, 9, 9, 200, 200, 0, 0, c.hInstance, 0);
+    ShowWindow(a, SW_SHOW);
+    ShowWindow(b, SW_SHOW);
+    printf("shown: %s", GetActiveWindow() == b ? "active" : "not active");
+    ShowWindow(a, SW_SHOW);
+    printf(", shown again: %s\n", GetActiveWindow() == a ? "active" : "not active");
+    DestroyWindow(b);
+    DestroyWindow(a);
     WNDCLASSW t = {0, DefWindowProcW, 0, 0, GetModuleHandleW(0), 0, 0, 0, 0, L"Shell_TrayWnd"};
     RegisterClassW(&t);
     HWND bar = CreateWindowExW(WS_EX_TOOLWINDOW, L"Shell_TrayWnd", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, c.hInstance, 0);

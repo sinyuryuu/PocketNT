@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cstring>
 
@@ -30,8 +31,15 @@ Shared* shared() {
     return s;
 }
 
+u64 clock_us() {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return u64(ts.tv_sec) * 1'000'000 + u64(ts.tv_nsec) / 1000;
+}
+
 struct Open {
     int stream = -1;
+    std::atomic<u64> silent_since{0};  // us: up to then the stream went on by itself; 0 while somebody plays it
     ~Open() {
         if (stream < 0) return;
         Stream& s = shared()->streams[stream];
@@ -39,6 +47,33 @@ struct Open {
         s.pid = 0;
     }
 };
+
+// Where nobody plays sound, as on a computer without it, streams go on in silence, in their own time: games and players take
+// it from them, and would stand still. The one that plays gets a second to come.
+void go_on(Shared* all, Open& o) {
+    Stream& s = all->streams[o.stream];
+    if (all->alive) all->silent = 0;
+    if (all->alive || !s.running) {
+        o.silent_since = 0;
+        return;
+    }
+    const u64 now = clock_us();
+    u64 since = o.silent_since;
+    if (!since) return void(o.silent_since.compare_exchange_strong(since, all->silent ? now : now + 1'000'000));
+    if (now < since + 10'000) return;
+    all->silent = 1;
+    const u64 periods = (now - since) / 10'000;
+    if (!o.silent_since.compare_exchange_strong(since, since + periods * 10'000)) return;  // another thread has done it
+    const u64 frames = periods * sound::kPeriod, at = s.read, end = s.written;
+    if (!s.recording) {
+        s.read = at + std::min(frames, end - at);
+        return;
+    }
+    const u64 n = std::min<u64>(frames, sound::kRingFrames - std::min<u64>(end - at, sound::kRingFrames));
+    Frame* ring = sound::ring(all, static_cast<u32>(o.stream));
+    for (u64 i = 0; i < n; ++i) ring[(end + i) % sound::kRingFrames] = {};
+    s.written = end + n;
+}
 
 long futex(std::atomic<u32>& w, int op, u32 val, const timespec* ts = nullptr) {
     return syscall(SYS_futex, reinterpret_cast<u32*>(&w), op, val, ts, nullptr, 0);
@@ -131,13 +166,14 @@ NTSTATUS sound_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len
             // Waits are short, so that a thread that is to end does.
             u32 seen = all->tick;
             if ((s.recording ? s.written : s.read) < r.value) {
-                timespec ts{0, 20'000'000};
+                timespec ts{0, all->alive ? 20'000'000 : 10'000'000};
                 futex(all->tick, FUTEX_WAIT, seen, &ts);
             }
             [[fallthrough]];
         }
         case sound::kStatus: {
             if (out_len < sizeof(sound::Status)) return st::BUFFER_TOO_SMALL;
+            go_on(all, *open);
             auto peak = [&](int c) { return s.running ? std::bit_cast<float>(s.peak[c].load()) : 0; };
             u64 read = s.read;  // first: it never passes `written`
             *gp<sound::Status>(out) = {s.written, read, s.running, all->latency, {peak(0), peak(1)}};

@@ -1,0 +1,15 @@
+before: nothing
+a value of the key above: nothing
+a value: heard
+one from between two requests: heard
+and that only once: nothing
+another process: heard
+a value, asked for keys: nothing
+a new key: heard
+one below it: nothing
+a deleted key: heard
+the whole tree: heard
+closed: heard
+without an event: 0, waited
+deleted: 0
+[exit 0]

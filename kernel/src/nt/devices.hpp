@@ -23,6 +23,13 @@ using Devices = std::shared_ptr<const std::vector<ListedDevice>>;
 Devices listed_devices();
 bool has_devices(const std::u16string& cls);  // whether there may be some of this class, without looking
 
+// The one monitor, which programs ask for its size and its name: the path of its interface, \\?\DISPLAY#PNT0001#...#{...}, and its EDID,
+// which its key in the registry has, as the screen is now.
+constexpr const char16_t* kMonitorId = u"DISPLAY\\PNT0001\\1&0&UID0";
+constexpr u16 kMonitorMaker = 0xD441, kMonitorProduct = 1;  // "PNT", as it is in the EDID
+std::u16string monitor_path();
+std::vector<u8> monitor_edid();
+
 // Devices and classes, by their names: ROOT\DISK\0000, {class}.
 enum class Listed { Device, Class };
 struct PropertyKey {

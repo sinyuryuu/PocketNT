@@ -9,7 +9,9 @@
 #include <asm/hwcap.h>
 #include <fcntl.h>
 #include <sys/file.h>
+#include <linux/futex.h>
 #include <sys/mman.h>
+#include <sys/syscall.h>
 #include <sys/random.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -398,6 +400,7 @@ void journal(u32 op, const RegNode& n, const std::u16string& name, u32 type, con
     g_seen = static_cast<u64>(lseek(g_journal, 0, SEEK_END));
     sh.end = g_seen;
     sh.lock.unlock();
+    syscall(SYS_futex, &sh.end, FUTEX_WAKE, INT_MAX, nullptr, nullptr, 0);
 }
 
 // Applies the records at `from` up to `to`, both places in the journal. Returns where the last whole one ends.
@@ -972,6 +975,43 @@ void build_hardware(RegNode& machine) {
 
 }  // namespace
 
+u64 reg_journal_end() { return shared().end; }
+
+void reg_wait_change(u64 end) {
+    // The lower half of `end` is what the kernel compares.
+    while (shared().end == end) syscall(SYS_futex, &shared().end, FUTEX_WAIT, static_cast<u32>(end), nullptr, nullptr, 0);
+}
+
+u64 reg_find_changes(u64 from, const std::vector<RegWatch*>& watches) {
+    constexpr u32 kNames = 1, kValues = 4;  // REG_NOTIFY_CHANGE_NAME, _LAST_SET
+    const u64 to = shared().end;
+    if (from >= to || g_journal < 0) return to;
+    if (std::all_of(watches.begin(), watches.end(), [](const RegWatch* w) { return w->changed; })) return to;
+    std::vector<u8> in(to - from);
+    for (size_t have = 0; have < in.size();) {
+        const ssize_t n = pread(g_journal, &in[have], in.size() - have, static_cast<off_t>(from + have));
+        if (n <= 0) return to;
+        have += static_cast<size_t>(n);
+    }
+    std::u16string path;
+    for (size_t at = 0, size; (size = record_size(in, at)); at += size) {
+        const u32 op = rd<u32>(in.data(), static_cast<u32>(at)) & ~kVolatile, length = rd<u32>(in.data(), static_cast<u32>(at + 8));
+        if (op > kRenameKey) continue;
+        path.resize(length / 2);
+        std::memcpy(path.data(), &in[at + 12], length);
+        const bool value = op == kSetValue || op == kDeleteValue;
+        const size_t parent = path.rfind(u'\\');
+        for (RegWatch* w : watches) {
+            if (w->changed || path.size() < w->path.size() || !within(path, w->path)) continue;
+            const bool self = path.size() == w->path.size();
+            if (value) w->changed = (w->filter & kValues) && (self || w->tree);
+            else if (self) w->changed = op == kDeleteKey;  // whatever it listens for
+            else w->changed = (w->filter & kNames) && (w->tree || parent == w->path.size());
+        }
+    }
+    return to;
+}
+
 std::recursive_mutex& registry_mutex() {
     static std::recursive_mutex m;
     return m;
@@ -1184,7 +1224,8 @@ static void add_devices(RegNode& n) {
             for (const std::u16string& part : split(d.id)) k = &ensure(*k, part, true);
             if (!k->values.empty()) continue;  // it was there before
             add_text(*k, d.values);
-            ensure(*k, u"Device Parameters", true);
+            RegNode& own = ensure(*k, u"Device Parameters", true);
+            if (d.id == kMonitorId) own.values.push_back({u"EDID", reg::REG_BINARY, monitor_edid()});
         }
     } else if (same_name(n.parent->name, u"Class") && n.parent->parent && same_name(n.parent->parent->name, u"Control") && has_devices(n.name)) {
         const Devices all = listed_devices();

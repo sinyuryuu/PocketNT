@@ -1202,7 +1202,8 @@ bool show_window(Call& c, Window* w, u32 cmd) {
     if ((minimize || maximize || (normal && (st & (WS_MINIMIZE | WS_MAXIMIZE)))) && (call_hooks(c, WH_CBT, HCBT_MINMAX, w->hwnd, cmd) || w->dead)) return was;
     if ((minimize && (st & WS_MINIMIZE) && was) || (maximize && (st & WS_MAXIMIZE) && was) ||
         (!minimize && !maximize && cmd != 0 && was && !(normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))))) {
-        if (top && cmd != 4 && cmd != 7 && cmd != 8) activate(&c, w);
+        // Not for SW_SHOW: the shell shows its desktop a second time, when a program may be in front already.
+        if (top && cmd != 4 && cmd != 5 && cmd != 7 && cmd != 8) activate(&c, w);
         return was;
     }
     if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);

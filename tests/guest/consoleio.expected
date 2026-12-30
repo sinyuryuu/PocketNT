@@ -1,0 +1,5 @@
+open: 00000000
+0 between: 00000000, 9 bytes
+d between: 00000000, 9 bytes
+ffffffff between: 00000000, 9 bytes
+[exit 0]

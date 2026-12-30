@@ -1,0 +1,359 @@
+// PocketNT as an app of the Mac: the desktop of Windows in one window (docs/macos.md). The virtual machine and the programs in it are
+// those of the command, which is inside the app as well (Contents/Resources/pocketnt).
+#import <Cocoa/Cocoa.h>
+#include <signal.h>
+
+#include "../host/client.h"
+#import "desk.h"
+#import "session.h"
+#import "setup.h"
+
+@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, SessionWatcher>
+@end
+
+@implementation App {
+    NSString *_home, *_disk;
+    NSWindow* _window;
+    Desk* _desk;
+    Session* _session;
+    NSTextField* _wait;
+    NSMutableArray<NSArray<NSString*>*>* _later;  // programs to start once the shell is there
+    bool _there, _ended, _again, _asked;
+    NSInteger _copied;  // which state of the Mac's clipboard both sides have
+    id _awake;
+}
+
+// Tests (scripts/test_macos_app.sh) must not disturb who works at this Mac meanwhile: they have a clipboard of their own, and a window that
+// stays behind the others and does not see the mouse.
+static bool g_test;
+static NSPasteboard* clipboard(void) {
+    static NSPasteboard* own;
+    if (!g_test) return NSPasteboard.generalPasteboard;
+    return own = own ?: [NSPasteboard pasteboardWithUniqueName];
+}
+
+// ---- start ----
+
+static void failed(const char* text) {
+    NSString* s = @(text) ?: @"";
+    void (^show)(void) = ^{
+        NSAlert* a = [NSAlert new];
+        a.messageText = @"PocketNT cannot go on", a.informativeText = s;
+        [a runModal];
+        _exit(2);
+    };
+    if (NSThread.isMainThread) show();
+    else dispatch_sync(dispatch_get_main_queue(), show);
+}
+
+- (void)applicationWillFinishLaunching:(NSNotification*)n {
+    _later = [NSMutableArray array];
+    [self makeMenus];
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification*)n {
+    _home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"pocketnt"];
+    const char* disk = getenv("POCKETNT_DISK");
+    NSURL* support = [NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
+    _disk = disk && *disk ? @(disk) : [support.path stringByAppendingPathComponent:@"PocketNT/windows.img"];
+    g_failed = failed;
+    if ([NSFileManager.defaultManager fileExistsAtPath:_disk]) [self open];
+    else install_windows(_home, _disk, ^{ [self open]; });
+    if (!g_test) [NSApp activateIgnoringOtherApps:YES];
+}
+
+- (void)open {
+    find_machine(_home.fileSystemRepresentation, _disk.fileSystemRepresentation);
+    _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 800)
+        styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
+    _window.releasedWhenClosed = NO, _window.delegate = self, _window.title = @"PocketNT", _window.contentMinSize = NSMakeSize(640, 400);
+    _window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary, _window.acceptsMouseMovedEvents = YES;
+    _window.backgroundColor = NSColor.blackColor;
+    [_window center];
+    _window.frameAutosaveName = @"Desktop";
+    _desk = [[Desk alloc] initWithFrame:_window.contentView.bounds];
+    _window.contentView = _desk;
+    [_window makeFirstResponder:_desk];
+    [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(woken:) name:NSWorkspaceDidWakeNotification object:nil];
+    [self say:@"Starting Windows…"];
+    if (g_test) _window.ignoresMouseEvents = YES, [_window orderBack:nil];
+    else [_window makeKeyAndOrderFront:nil];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        const bool ready = update_drivers(self->_home, self->_disk);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!ready) failed("The Windows that is installed did not get the drivers of this version. Try again after \"pocketnt --stop\", or restart the Mac.");
+            [self begin];
+        });
+    });
+}
+
+- (void)begin {
+    _there = _ended = _asked = _again = false, _copied = -1;
+    NSString* logs = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Logs/PocketNT"];
+    [NSFileManager.defaultManager createDirectoryAtPath:logs withIntermediateDirectories:YES attributes:nil error:nil];
+    // One log for each start, and that of the last one.
+    NSString *log = [logs stringByAppendingPathComponent:@"kernel.log"], *last = [logs stringByAppendingPathComponent:@"kernel.last.log"];
+    rename(log.fileSystemRepresentation, last.fileSystemRepresentation);
+    _session = [[Session alloc] initWithHello:_desk.hello dpi:_desk.dpi log:log watcher:self];
+    _desk.session = _session;
+    [_session run:@[@"pntshell.exe"]];
+}
+
+- (void)say:(NSString*)text {
+    [_wait removeFromSuperview];
+    _wait = nil;
+    if (!text) return;
+    _wait = [NSTextField labelWithString:text];
+    _wait.textColor = NSColor.whiteColor, _wait.font = [NSFont systemFontOfSize:17], _wait.translatesAutoresizingMaskIntoConstraints = NO;
+    [_desk addSubview:_wait];
+    [_wait.centerXAnchor constraintEqualToAnchor:_desk.centerXAnchor].active = [_wait.centerYAnchor constraintEqualToAnchor:_desk.centerYAnchor].active = YES;
+}
+
+// Without the shell, Explorer takes itself for the desktop, and ends.
+- (void)run:(NSArray<NSString*>*)program {
+    if (_there) [_session run:program];
+    else [_later addObject:program];
+}
+
+- (void)application:(NSApplication*)a openURLs:(NSArray<NSURL*>*)urls {
+    for (NSURL* u in urls)
+        if (u.fileURL) [self run:@[@"pntshell.exe", @"open", [@"Z:" stringByAppendingString:[u.path stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]]];
+}
+
+// ---- what the session says ----
+
+- (void)pictureIn:(void*)memory size:(size_t)size { [_desk pictureIn:memory size:size]; }
+- (void)pictureWidth:(int)w height:(int)h stride:(int)stride start:(int)start { [_desk pictureWidth:w height:h stride:stride start:start]; }
+- (void)pictureChanged:(NSRect)part { [_desk pictureChanged:part]; }
+
+- (void)sessionSays:(NSString*)line {
+    if (g_test) printf("< %s\n", [line substringToIndex:MIN(line.length, 300)].UTF8String), fflush(stdout);
+    if ([_desk says:line]) return;
+    if ([line hasPrefix:@"h "]) {
+        _there = true;
+        [self say:nil];
+        [self giveClipboard];
+        for (NSArray* p in _later) [_session run:p];
+        [_later removeAllObjects];
+    } else if ([line hasPrefix:@"p "]) {
+        NSMutableString* t = [NSMutableString string];
+        for (NSUInteger i = 2; i < line.length; i++) {
+            unichar c = [line characterAtIndex:i];
+            if (c == '\\' && i + 1 < line.length && (c = [line characterAtIndex:++i]) == 'n') c = '\n';
+            [t appendFormat:@"%C", c];
+        }
+        [self take:@{NSPasteboardTypeString: [t dataUsingEncoding:NSUTF8StringEncoding]}];
+    } else if ([line hasPrefix:@"I "]) {
+        // A picture as Windows has it there, a DIB, in hexadecimal. With this in front it is a BMP file.
+        const size_t n = (line.length - 2) / 2;
+        NSMutableData* d = [NSMutableData dataWithLength:14 + n];
+        unsigned char* p = d.mutableBytes;
+        const char* s = line.UTF8String + 2;
+        for (size_t i = 0; i < n; i++) p[14 + i] = (unsigned char)(digittoint(s[2 * i]) << 4 | digittoint(s[2 * i + 1]));
+        if (n < 40) return;
+        uint32_t header, compression;
+        memcpy(&header, p + 14, 4), memcpy(&compression, p + 30, 4);
+        const uint32_t size = (uint32_t)(14 + n), start = 14 + header + (header == 40 && compression == 3 ? 12 : 0);
+        p[0] = 'B', p[1] = 'M', memcpy(p + 2, &size, 4), memcpy(p + 10, &start, 4);
+        NSData* png = [[NSBitmapImageRep imageRepWithData:d] representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        if (png) [self take:@{NSPasteboardTypePNG: png}];
+    } else if ([line hasPrefix:@"y "]) {
+        if (_awake) [NSProcessInfo.processInfo endActivity:_awake];
+        _awake = [line isEqual:@"y 1"] ? [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleDisplaySleepDisabled | NSActivityUserInitiated reason:@"A program of Windows plays a video"] : nil;
+    } else if ([line hasPrefix:@"s open http://"] || [line hasPrefix:@"s open https://"]) {
+        NSURL* u = [NSURL URLWithString:[line substringFromIndex:7]];
+        if (u) [NSWorkspace.sharedWorkspace openURL:u];
+    } else if ([line hasPrefix:@"x "]) {
+        _ended = true, _again = ![line isEqual:@"x 0"];
+    }
+}
+
+- (void)sessionEnded {
+    if (_again) return [self say:@"Starting Windows…"], [self begin];
+    if (_ended || _asked) exit(0);
+    failed([NSString stringWithFormat:@"Windows has ended. The virtual machine's log is in %s, that of Windows in ~/Library/Logs/PocketNT.", g_machine.folder].UTF8String);
+}
+
+// ---- the clipboard ----
+
+- (void)take:(NSDictionary<NSPasteboardType, NSData*>*)what {
+    NSPasteboard* b = clipboard();
+    [b clearContents];
+    for (NSPasteboardType t in what) [b setData:what[t] forType:t];
+    _copied = b.changeCount;
+}
+- (void)giveClipboard {
+    NSPasteboard* b = clipboard();
+    if (!_there || b.changeCount == _copied) return;
+    _copied = b.changeCount;
+    NSString* s = [b stringForType:NSPasteboardTypeString];
+    if (!s) return [self givePicture:b];
+    if (s.length > 1 << 20) return;
+    s = [[s stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
+    s = [[s stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"] stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    [_session send:[@"p " stringByAppendingString:s]];
+}
+- (void)givePicture:(NSPasteboard*)b {
+    NSData* d = [b dataForType:NSPasteboardTypePNG] ?: [b dataForType:NSPasteboardTypeTIFF];
+    NSBitmapImageRep* from = d ? [NSBitmapImageRep imageRepWithData:d] : nil;
+    const NSInteger w = from.pixelsWide, h = from.pixelsHigh;
+    if (w <= 0 || h <= 0 || w * h > 4 << 20) return;
+    NSBitmapImageRep* to = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
+        isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:to];
+    [from drawInRect:NSMakeRect(0, 0, w, h)];
+    [NSGraphicsContext restoreGraphicsState];
+    const uint32_t header[10] = {40, (uint32_t)w, (uint32_t)h, 1 | 32 << 16, 0, (uint32_t)(w * h * 4)};
+    NSMutableData* dib = [NSMutableData dataWithBytes:header length:sizeof header];
+    for (NSInteger y = h - 1; y >= 0; y--) {
+        unsigned char* p = to.bitmapData + y * w * 4;
+        for (NSInteger x = 0; x < w; x++, p += 4) {
+            const unsigned char c[4] = {p[2], p[1], p[0], 255};
+            [dib appendBytes:c length:4];
+        }
+    }
+    char* s = malloc(dib.length * 2 + 3), *at = s + 2;
+    memcpy(s, "I ", 2);
+    const unsigned char* p = dib.bytes;
+    for (NSUInteger i = 0; i < dib.length; i++) *at++ = "0123456789abcdef"[p[i] >> 4], *at++ = "0123456789abcdef"[p[i] & 15];
+    *at = 0;
+    [_session send:@(s)];
+    free(s);
+}
+
+// ---- the window ----
+
+- (void)windowDidBecomeKey:(NSNotification*)n { [self toFront]; }
+- (void)toFront { [self giveClipboard], [_session send:@"f"]; }
+- (void)windowDidResignKey:(NSNotification*)n { [_desk letGo]; }
+- (void)windowDidChangeOcclusionState:(NSNotification*)n { if (!g_test) _desk.seen = _window.occlusionState & NSWindowOcclusionStateVisible; }
+- (void)woken:(NSNotification*)n { [_session tellTime]; }
+- (BOOL)windowShouldClose:(NSWindow*)w { return [NSApp terminate:nil], NO; }
+
+// Windows shuts down as from Start: programs may ask what to do with work that is not saved, and stop it.
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)a {
+    if (!_session || !_there) return NSTerminateNow;
+    if (_asked) {
+        [self turnOff:nil];
+        return NSTerminateCancel;
+    }
+    _asked = true;
+    [_session run:@[@"pntshell.exe", @"end"]];
+    // Who has cancelled it in a program may ask again later.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ self->_asked = false; });
+    return NSTerminateCancel;
+}
+- (void)turnOff:(id)sender {
+    NSAlert* a = [NSAlert new];
+    a.messageText = @"Turn off Windows at once?";
+    a.informativeText = @"What is not saved in its programs is lost. If a program asks whether to save something, answer it instead, and Windows shuts down.";
+    [a addButtonWithTitle:@"Cancel"], [a addButtonWithTitle:@"Turn Off"];
+    if ([a runModal] == NSAlertSecondButtonReturn) exit(0);
+}
+
+// ---- menus ----
+
+- (void)strike:(NSArray<NSNumber*>*)keys {
+    for (NSNumber* k in keys) [_desk press:k.intValue down:true];
+    for (NSNumber* k in keys.reverseObjectEnumerator) [_desk press:k.intValue down:false];
+}
+- (void)showStart:(id)sender { [self strike:@[@0x5B]]; }
+- (void)taskManager:(id)sender { [self run:@[@"taskmgr.exe"]]; }
+- (void)explorer:(id)sender { [self run:@[@"explorer.exe"]]; }
+- (void)restart:(id)sender { [self run:@[@"pntshell.exe", @"restart"]]; }
+- (void)printScreen:(id)sender { [self strike:@[@0x2C]]; }
+- (void)help:(id)sender { [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:@"https://github.com/everettjf/PocketNT/blob/main/docs/macos.md"]]; }
+
+- (void)makeMenus {
+    NSMenu* bar = [NSMenu new];
+    NSMenu* (^add)(NSString*) = ^(NSString* title) {
+        NSMenuItem* i = [bar addItemWithTitle:title action:nil keyEquivalent:@""];
+        return i.submenu = [[NSMenu alloc] initWithTitle:title];
+    };
+    NSMenu* m = add(@"PocketNT");
+    [m addItemWithTitle:@"About PocketNT" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [m addItem:NSMenuItem.separatorItem];
+    [m addItemWithTitle:@"Hide PocketNT" action:@selector(hide:) keyEquivalent:@"h"];
+    [m addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
+    [m addItem:NSMenuItem.separatorItem];
+    [m addItemWithTitle:@"Turn Off at Once…" action:@selector(turnOff:) keyEquivalent:@""].target = self;
+    [m addItemWithTitle:@"Shut Down Windows and Quit" action:@selector(terminate:) keyEquivalent:@"q"];
+    m = add(@"Windows");
+    [m addItemWithTitle:@"Start" action:@selector(showStart:) keyEquivalent:@""].target = self;
+    [m addItemWithTitle:@"File Explorer" action:@selector(explorer:) keyEquivalent:@""].target = self;
+    [m addItemWithTitle:@"Task Manager" action:@selector(taskManager:) keyEquivalent:@""].target = self;
+    [m addItemWithTitle:@"Print Screen" action:@selector(printScreen:) keyEquivalent:@""].target = self;
+    [m addItem:NSMenuItem.separatorItem];
+    [m addItemWithTitle:@"Restart Windows" action:@selector(restart:) keyEquivalent:@""].target = self;
+    m = add(@"Window");
+    [m addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+    [m addItemWithTitle:@"Enter Full Screen" action:@selector(toggleFullScreen:) keyEquivalent:@"f"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagControl;
+    NSApp.windowsMenu = m;
+    m = add(@"Help");
+    [m addItemWithTitle:@"PocketNT on a Mac" action:@selector(help:) keyEquivalent:@""].target = self;
+    NSApp.mainMenu = bar;
+}
+- (BOOL)validateMenuItem:(NSMenuItem*)i { return i.action == @selector(help:) || _there; }
+
+// ---- tests (scripts/test_macos_app.sh): POCKETNT_APP_TEST=1, and one command in each line of the input ----
+
+- (void)test:(NSString*)line {
+    NSString* verb = [line componentsSeparatedByString:@" "].firstObject;
+    NSString* rest = line.length > verb.length ? [line substringFromIndex:verb.length + 1] : @"";
+    NSArray<NSString*>* f = [rest componentsSeparatedByString:@" "];
+    const NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
+    if ([verb isEqual:@"send"]) [_session send:rest];
+    else if ([verb isEqual:@"run"]) [self run:[rest componentsSeparatedByString:@"|"]];
+    else if ([verb isEqual:@"save"]) printf("save %s\n", [_desk save:rest] ? "ok" : "failed");
+    else if ([verb isEqual:@"size"]) [_window setContentSize:NSMakeSize(f[0].doubleValue, f[1].doubleValue)];
+    else if ([verb isEqual:@"seen"]) _desk.seen = f[0].boolValue;
+    else if ([verb isEqual:@"full"]) [_window toggleFullScreen:nil];
+    else if ([verb isEqual:@"front"]) [self toFront];
+    else if ([verb isEqual:@"copy"]) [clipboard() clearContents], [clipboard() setString:[rest stringByReplacingOccurrencesOfString:@"|" withString:@"\n"] forType:NSPasteboardTypeString];
+    else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
+    else if ([verb isEqual:@"setup"]) test_setup(f);
+    else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
+    else if ([verb isEqual:@"type"]) [_desk insertText:rest replacementRange:NSMakeRange(NSNotFound, 0)];
+    else if ([verb isEqual:@"mark"]) [_desk setMarkedText:rest selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
+    else if ([verb isEqual:@"key"] && f.count == 3) {  // code, modifiers, character
+        void (^flags)(NSUInteger) = ^(NSUInteger m) {
+            [self->_window sendEvent:[NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:m timestamp:t windowNumber:self->_window.windowNumber context:nil
+                characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:55]];
+        };
+        flags((NSUInteger)f[1].longLongValue);
+        for (int i = 0; i < 2; i++) {
+            NSEvent* e = [NSEvent keyEventWithType:i ? NSEventTypeKeyUp : NSEventTypeKeyDown location:NSZeroPoint modifierFlags:(NSUInteger)f[1].longLongValue timestamp:t
+                windowNumber:_window.windowNumber context:nil characters:f[2] charactersIgnoringModifiers:f[2] isARepeat:NO keyCode:(unsigned short)f[0].intValue];
+            if (i || ![_desk performKeyEquivalent:e]) [_window sendEvent:e];
+        }
+        flags(0);
+    } else if ([verb isEqual:@"click"]) {
+        const NSPoint p = [_desk convertPoint:NSMakePoint(f[0].doubleValue, f[1].doubleValue) toView:nil];
+        for (int i = 0; i < 3; i++)
+            [_window sendEvent:[NSEvent mouseEventWithType:i == 0 ? NSEventTypeMouseMoved : i == 1 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp location:p modifierFlags:0
+                timestamp:t windowNumber:_window.windowNumber context:nil eventNumber:i clickCount:1 pressure:1]];
+    } else printf("? %s\n", line.UTF8String);
+    fflush(stdout);
+}
+@end
+
+int main(int argc, char** argv) {
+    signal(SIGPIPE, SIG_IGN);
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        static App* app;
+        NSApp.delegate = app = [App new];
+        g_test = getenv("POCKETNT_APP_TEST") != NULL;
+        NSApp.activationPolicy = g_test ? NSApplicationActivationPolicyAccessory : NSApplicationActivationPolicyRegular;
+        if (g_test) [NSThread detachNewThreadWithBlock:^{
+            char* line = NULL;
+            size_t room = 0;
+            for (ssize_t n; (n = getline(&line, &room, stdin)) > 0;) {
+                NSString* s = [@(line) stringByTrimmingCharactersInSet:NSCharacterSet.newlineCharacterSet];
+                dispatch_async(dispatch_get_main_queue(), ^{ [app test:s]; });
+            }
+        }];
+        [NSApp run];
+    }
+}

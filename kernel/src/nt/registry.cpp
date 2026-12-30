@@ -7,6 +7,7 @@
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "accounts.hpp"
+#include "keywatch.hpp"
 #include "token.hpp"
 #include "triggers.hpp"
 
@@ -18,7 +19,11 @@ constexpr u32 OBJ_OPENLINK = 0x100;
 
 struct Key : Object {
     explicit Key(std::shared_ptr<RegNode> n) : Object(ObjType::Key), node(std::move(n)) {}
+    ~Key() override {
+        if (watch) end_key_watch(*watch);
+    }
     std::shared_ptr<RegNode> node;
+    std::shared_ptr<KeyWatch> watch;
 };
 
 std::shared_ptr<Key> key_of(u64 h, NTSTATUS& s) {
@@ -484,9 +489,43 @@ NTSYS(NtQueryOpenSubKeys) {
     return st::SUCCESS;
 }
 
-// Change notifications never fire: our registry only changes under the caller's own hand.
-NTSYS(NtNotifyChangeKey) { return 0x103; }           // STATUS_PENDING
-NTSYS(NtNotifyChangeMultipleKeys) { return 0x103; }
+// (key, event, APC, its context, status block, filter, tree, buffer, its size, asynchronous)
+NTSYS(NtNotifyChangeKey) {
+    NTSTATUS s;
+    auto k = key_of(c.arg(0), s);
+    if (!k) return s;
+    std::vector<std::u16string> paths;
+    {
+        RegistryLock lk;
+        paths.push_back(reg_path(*k->node));
+    }
+    return watch_keys(c, k->watch, std::move(paths), {c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg32(5), c.flag(6), c.flag(9)});
+}
+
+// (key, how many others, their OBJECT_ATTRIBUTES, event and on as above). There can be one other.
+NTSYS(NtNotifyChangeMultipleKeys) {
+    NTSTATUS s;
+    auto k = key_of(c.arg(0), s);
+    if (!k) return s;
+    if (c.arg32(1) > 1) return st::INVALID_PARAMETER;
+    std::vector<std::u16string> paths;
+    std::u16string other;
+    if (c.arg32(1)) {
+        s = object_path(c.arg(2), other);
+        if (!nt_success(s)) return s;
+    }
+    {
+        RegistryLock lk;
+        paths.push_back(reg_path(*k->node));
+        if (c.arg32(1)) {
+            std::shared_ptr<RegNode> n;
+            s = reg_open(other, false, n);
+            if (!nt_success(s)) return s;
+            paths.push_back(reg_path(*n));
+        }
+    }
+    return watch_keys(c, k->watch, std::move(paths), {c.arg(3), c.arg(4), c.arg(5), c.arg(6), c.arg32(7), c.flag(8), c.flag(11)});
+}
 
 // A program can load a hive for itself. No other can be loaded, but the person's own registry is there from the start, as after
 // a logon. The profile service asks for it when a program loads the user's profile, and makes a temporary profile where it

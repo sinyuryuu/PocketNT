@@ -316,6 +316,10 @@ the shell:
 ./scripts/pack_macos.sh
 ```
 
+That also makes `build/PocketNT.app`, the desktop in a window (`macos/app`). `./scripts/test_macos_app.sh WINDOWS.IMG` tests it with copies of a disk
+that has Windows; its window stays behind the others meanwhile. `POCKETNT_DISK` gives the app another disk, and `POCKETNT_VERBOSE=1` writes every system
+call to `~/Library/Logs/PocketNT/kernel.log`, which makes Windows many times slower.
+
 GitHub does nothing of this: its Macs offer no virtual machines. Build and test it on yours: `./scripts/test_macos.sh DIR` those of the command, and
 `BUSYBOX=FILE ./scripts/test_macos.sh DIR guest` the guest tests, where DIR is the unpacked archive after `setup.sh`.
 

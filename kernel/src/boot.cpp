@@ -648,7 +648,7 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
     if (exe && exe->img.runs() && !exe->img.reloc_rva && !nt_success(map_image(exe, eb))) eb = 0;
     if (g_ec) {
         proc.peb = alloc_guest(0x1000);
-        *gp<u64>(proc.peb + kPebEcCodeBitMap) = alloc_guest(16 << 20);
+        *gp<u64>(proc.peb + kPebEcCodeBitMap) = alloc_guest(AddressSpace::get().limit() >> 15);  // a bit for every page; only what is written takes memory
         const u64 info = alloc_guest(0x1000);
         *gp<u16>(info + 4) = IMAGE_FILE_MACHINE_ARM64, *gp<u16>(info + 6) = IMAGE_FILE_MACHINE_AMD64;
         *gp<u64>(proc.peb + kPebChpeV2ProcessInfo) = info;

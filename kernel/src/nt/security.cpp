@@ -104,10 +104,10 @@ std::string make_dacl(std::initializer_list<Ace> aces, u8 flags) {
 constexpr u32 kAll = 0x1F01FF, kReadAndRun = 0x1200A9;
 constexpr u8 kInherit = 3;  // OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE
 
-Descriptor default_descriptor() {
+Descriptor default_descriptor(Account owner = Account::User) {
     Descriptor d;
     alignas(4) u8 b[64] = {};
-    d.owner.assign(reinterpret_cast<char*>(b), write_account_sid(reinterpret_cast<u64>(b), Account::User));
+    d.owner.assign(reinterpret_cast<char*>(b), write_account_sid(reinterpret_cast<u64>(b), owner));
     d.group = d.owner;
     d.dacl = make_dacl({{kAll, 1, {0}}}, kInherit);  // Everyone
     d.control = kDaclPresent;
@@ -208,7 +208,9 @@ void set_file_security(const std::string& path, u64 sd, u32 what) {
 // NtQuerySecurityObject(Handle, SecurityInformation, Descriptor, Length, LengthNeeded)
 NTSYS(NtQuerySecurityObject) {
     if (!has_descriptor(c.arg(0))) return st::INVALID_HANDLE;
-    Descriptor d = descriptor_of(path_of(c.arg(0)));
+    const std::string path = path_of(c.arg(0));
+    // What is no file belongs to who asks: a service that makes a pipe looks whether it is its own.
+    Descriptor d = path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
     if (c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
     std::string sd = write_descriptor(d, c.arg32(1));
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(sd.size());

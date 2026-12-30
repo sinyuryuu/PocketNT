@@ -210,7 +210,7 @@ void run_dialog(HWND owner) {
     if (t) CloseHandle(t);
 }
 
-void end_session(bool restart) {
+HANDLE end_session(bool restart) {
     HANDLE t = CreateThread(nullptr, 0, [](void *restart) -> DWORD {
         // A program that has something to save says no, and asks its user.
         HWND no = nullptr;
@@ -239,7 +239,7 @@ void end_session(bool restart) {
         if (end) reinterpret_cast<Shutdown>(reinterpret_cast<void *>(end))(restart ? 1 : 2);
         return 0;
     }, reinterpret_cast<void *>(static_cast<INT_PTR>(restart)), 0, nullptr);
-    if (t) CloseHandle(t);
+    return t;
 }
 
 }

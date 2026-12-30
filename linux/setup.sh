@@ -16,6 +16,7 @@ usage: ./setup.sh [options]
                      $(cut -f1 "$here/windows-images.txt" | tr '\n' ' ')
   --update           give the Windows that is there the drivers of this archive, after a new one was unpacked
   --image FILE       use this file, one of those of docs/windows-image.md, and download nothing
+  --edge             Microsoft Edge, too, as on phones: 750 MB more
   --keep-image       keep the downloaded file, windows-CODE.esd beside Windows
   $place $([ $place = --root ] && echo "DIR " || echo FILE)        where Windows goes (default: $usual beside this script)
 EOF
@@ -28,11 +29,12 @@ fail() {
 
 bytes_of() { if [ -f "$1" ]; then wc -c <"$1"; else echo 0; fi; }
 
-update=0 accepted=0 language=en image= keep=0 root=$here/$usual
+update=0 accepted=0 edge= language=en image= keep=0 root=$here/$usual
 while [ $# -gt 0 ]; do
     case $1 in
         --accept-license) accepted=1 ;;
         --keep-image) keep=1 ;;
+        --edge) edge=--edge ;;
         --update) update=1 ;;
         --language | --image | $place)
             [ $# -gt 1 ] || usage 2
@@ -121,7 +123,7 @@ else
     # An earlier try goes on where it ended. A file that is whole already is not asked for again.
     [ "$(bytes_of "$image")" -eq "$size" ] ||
         curl -fL $show --retry 5 --retry-delay 2 -C - -o "$image" "$url" || fail "the download failed. Start this again to go on with it."
-    echo "Checking it"
+    echo "Checking the download"
     if [ "$(sha256 <"$image" | cut -d' ' -f1)" != "$want" ]; then
         rm -f "$image"
         fail "the downloaded file is damaged, and was removed. Start this again."
@@ -162,7 +164,7 @@ edition=$(awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { pri
     fail "the image has no Windows 11 Pro for ARM64."
 }
 echo "Installing Windows"
-unpacker install "$image" "$edition" "$windows" >"$part.log" || {
+unpacker install "$image" "$edition" "$windows" $edge >"$part.log" || {
     tail -1 "$part.log" >&2
     clear_part
     rm -f "$part.log"

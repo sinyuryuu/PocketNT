@@ -1017,7 +1017,8 @@ NTSTATUS console_ioctl(Call& c, File& f, u32 code, u64 in, u32 in_len, u64 outp,
     u64 client = *gp<u64>(in);
     u32 nin = *gp<u32>(in + 8), nout = *gp<u32>(in + 12);
     if (!nin || 16 + 16ull * (nin + nout) > in_len) return st::INVALID_PARAMETER;
-    auto buf = [&](u32 i) { return std::pair<u64, u64>(*gp<u64>(in + 24 + 16ull * i), *gp<u64>(in + 16 + 16ull * i)); };
+    // CD_IO_BUFFER {ULONG size, void* at}: what is between them is whatever was there before.
+    auto buf = [&](u32 i) { return std::pair<u64, u64>(*gp<u64>(in + 24 + 16ull * i), *gp<u32>(in + 16 + 16ull * i)); };
     auto [hdr, hdr_len] = buf(0);
     if (hdr_len < 8) return st::INVALID_PARAMETER;
     Msg m;

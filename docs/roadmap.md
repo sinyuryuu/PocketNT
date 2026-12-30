@@ -318,8 +318,8 @@ out may not help there.
 The same kernel on computers with Linux ([#247](https://github.com/everettjf/PocketNT/issues/247)) and on Macs with an Apple chip. The phone versions go on meanwhile.
 
 - **The command line** for [ARM64 Linux](linux.md) and for the [Mac](macos.md) is written and tested, and in the source. There are no downloads of it yet.
-- **The Windows desktop in a window on the Mac**: a guided installation, input methods, paste, the Mac's keys. Explorer still ends there in most
-  starts, since it is faster than the services that it needs.
+- **The Windows desktop in a window on the Mac** is written and tested, too: a guided installation, input methods, the clipboard, the Mac's keys. Windows' own
+  programs and most of the [list](programs.md) were tried there. Before it is a download it needs Apple's notarization, and tests of sleeping and waking.
 - **x64 Linux**, first the command line.
 - **The desktop on Linux**, sound, and the GPU: on Linux through its Vulkan driver, on the Mac through Metal.
 
@@ -373,6 +373,8 @@ Apart from what the next versions are about:
   leaves them out. Local Users and Groups and `net user`
   need services that are not started.
 - .NET programs start slowly in the first minutes after Windows was installed, until the libraries of .NET are compiled.
+- The folder `C:\Windows\Fonts` shows no fonts, though programs have them all.
+- 32-bit PowerShell prints an error at its end after commands such as `Get-CimInstance`. Their results are right.
 - Debuggers do not work: a program cannot be started under one, nor one be attached.
 - Remote Desktop Connection stops where it asks for the password, in a window made with XAML.
 - AAC sound does not play: Windows' decoder asks for a license check that PocketNT does not have.

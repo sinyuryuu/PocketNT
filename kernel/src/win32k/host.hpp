@@ -9,6 +9,7 @@ namespace pn::win32k {
 
 // The frame buffer (kFrameFd): a header page {u32 'PNTF', width, height, stride; u64 frames}
 // and 32-bit BGRX rows, top down.
+int frame_memory();
 constexpr u64 kFrameHeader = 4096;
 constexpr i32 kScreenMost = 3840;  // pixels each way; what is not used takes no memory
 constexpr u64 kFrameSize = kFrameHeader + u64(kScreenMost) * kScreenMost * 4;

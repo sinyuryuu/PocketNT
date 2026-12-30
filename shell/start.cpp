@@ -434,7 +434,7 @@ void power_menu(HWND owner, POINT at) {
     DestroyMenu(menu);
     if (!command) return;
     hide();
-    ui::end_session(command == 2);
+    CloseHandle(ui::end_session(command == 2));
 }
 
 static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {

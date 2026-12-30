@@ -1,0 +1,17 @@
+Lets the Linux map files of the Mac (DAX of virtiofs): libkrun has all of it, but for this line that connects the two.
+
+diff --git a/src/libkrun/src/api/device_builders.rs b/src/libkrun/src/api/device_builders.rs
+index 2f9dd877..447d4f1e 100644
+--- a/src/libkrun/src/api/device_builders.rs
++++ b/src/libkrun/src/api/device_builders.rs
+@@ -917,6 +917,10 @@ impl<'vmm> AttachDevice<'vmm> for FsDevice<'vmm> {
+                 ));
+             }
+             fs.set_num_sync_queues(ctx.num_sync_queues);
++            #[cfg(target_os = "macos")]
++            if let Some(sender) = ctx.map_sender() {
++                fs.set_map_sender(sender);
++            }
+             // Resolve overlay entries and opt-in exit-code ioctl
+             if let Some(overlay) = self.overlay {
+                 if overlay.exit_code_ioctl {

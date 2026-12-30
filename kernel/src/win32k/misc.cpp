@@ -7,6 +7,7 @@
 #include <mutex>
 #include <vector>
 
+#include "../nt/devices.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
@@ -790,8 +791,8 @@ NTSYS(NtUserEnumDisplayDevices) {
     }
     if (cb >= 0x144) put_text(out + 0x44, monitor ? u"Generic PnP Monitor" : adapter, 128);
     if (cb >= 0x148) *gp<u32>(out + 0x144) = monitor ? 3 : 5;  // active, attached / attached, primary
-    if (cb >= 0x248) put_text(out + 0x148, monitor ? u"MONITOR\\Default_Monitor" : device_id, 128);
-    if (cb >= 0x348) put_text(out + 0x248, monitor ? u"" : device_key, 128);
+    if (cb >= 0x248) put_text(out + 0x148, monitor ? (c.arg32(3) & 1 ? monitor_path() : u"MONITOR\\PNT0001\\{4d36e96e-e325-11ce-bfc1-08002be10318}\\0000") : device_id, 128);
+    if (cb >= 0x348) put_text(out + 0x248, monitor ? u"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Class\\{4d36e96e-e325-11ce-bfc1-08002be10318}\\0000" : device_key, 128);
     return 0;
 }
 

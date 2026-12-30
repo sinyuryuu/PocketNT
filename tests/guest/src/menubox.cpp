@@ -14,6 +14,11 @@ static DWORD WINAPI look(void *) {
     for (int i = 0; i < 100 && !(box && IsWindowVisible(box)); ++i) Sleep(50), box = FindWindowW(L"#32770", L"menubox");
     Sleep(200);
     printf("with the box: box %d, menu %d\n", box && IsWindowVisible(box), popup_seen());
+    LOGFONTW font{};
+    NONCLIENTMETRICSW wanted{sizeof wanted};
+    GetObjectW(reinterpret_cast<HFONT>(SendMessageW(box, WM_GETFONT, 0, 0)), sizeof font, &font);
+    SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, sizeof wanted, &wanted, 0);
+    printf("its font: %ls, %s\n", font.lfFaceName, font.lfHeight == wanted.lfMessageFont.lfHeight ? "as large as it should be" : "of another size");
     PostMessageW(FindWindowExW(box, nullptr, L"Button", nullptr), BM_CLICK, 0, 0);
     return 0;
 }

@@ -59,6 +59,7 @@ constexpr u64 dpiInfoSize = 0x68;
 constexpr u64 dpiInfo_iBorder = 0x04;      // i32: the width of a sizing border
 constexpr u64 dpiInfo_cxSysFontChar = 0x20;  // i32, and cySysFontChar: GetDialogBaseUnits
 constexpr u64 dpiInfo_tmSysFont = 0x28;    // TEXTMETRICW of the system font
+constexpr u64 lfMessage = 0x138c;     // LOGFONTW at the system's DPI: the font of message boxes
 constexpr u64 ForegroundWindow = 0x1de0;  // HWND: GetForegroundWindow
 constexpr u64 Size = 0x4000;
 }  // namespace srv

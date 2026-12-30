@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "../nt/devices.hpp"
 #include "../boot.hpp"
 #include "../fs.hpp"
 #include "../hostgpu.hpp"
@@ -555,8 +556,11 @@ NTSYS(NtUserDisplayConfigGetDeviceInfo) {
     case 2:  // GET_TARGET_NAME {flags, technology, ids, connector, name[64], path[128]}
         if (size < 0x1A4) return st::INVALID_PARAMETER;
         std::memset(gp<void>(p + 0x14), 0, 0x1A4 - 0x14);
+        *gp<u32>(p + 0x14) = 5;  // the name and the numbers are the EDID's
         *gp<u32>(p + 0x18) = 0x80000000;
-        put(p + 0x24, u"PocketNT Display");
+        gp<u16>(p + 0x1C)[0] = kMonitorMaker, gp<u16>(p + 0x1C)[1] = kMonitorProduct;
+        put(p + 0x24, u"PocketNT");
+        put(p + 0xA4, monitor_path());
         return st::SUCCESS;
     case 4:  // GET_ADAPTER_NAME
         if (size < 0x114) return st::INVALID_PARAMETER;

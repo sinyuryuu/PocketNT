@@ -1362,6 +1362,14 @@ void accept_all(int listener) {
 
 }  // namespace
 
+// POCKETNT_SHARED: a folder whose files the computer around this Linux has in its memory as well (macos/).
+int frame_memory() {
+    const char* folder = std::getenv("POCKETNT_SHARED");
+    if (!folder || !*folder) return static_cast<int>(syscall(SYS_memfd_create, "pocketnt-frame", 0));
+    const std::string path = std::string(folder) + "/frame." + std::to_string(getpid());
+    return ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL, 0600);
+}
+
 bool want_services() {
     if (fcntl(kLivenessFd, F_GETFD) < 0) return false;
     u32 none = 0;

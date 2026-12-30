@@ -1,5 +1,6 @@
 #include "machine.h"
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -173,6 +174,19 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
         TRY(fs_device_set_cache_timeouts, f, 0, 0);
         KRUN(device_manager_add, devices, f);
     }
+
+    // Its files are memory of both: what programs there draw is in it (../protocol.h). Whatever is left in it is of a machine that has ended.
+    char shared[PATH_MAX + 16];
+    snprintf(shared, sizeof shared, "%s/shared", folder);
+    mkdir(shared, 0700);
+    DIR* left = opendir(shared);
+    for (struct dirent* e; left && (e = readdir(left));) if (e->d_name[0] != '.') unlinkat(dirfd(left), e->d_name, 0);
+    if (left) closedir(left);
+    const KrunFsDevice s = TRY(fs_device_new, KRUN_STR("shared"), KRUN_PATH(shared));
+    TRY(fs_device_set_permission_semantics, s, KRUN_PERMISSION_SEMANTICS_LINUX_SIMPLIFIED_FIXED_OWNER);
+    TRY(fs_device_set_fixed_owner, s, getuid(), getgid());
+    KRUN(fs_device_set_dax_window_size, s, 256ull << 20);
+    KRUN(device_manager_add, devices, s);
 
     const uint8_t mac[6] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};  // to which gvproxy gives 192.168.127.2
     const uint32_t features = 1u << 0 | 1u << 1 | 1u << 7 | 1u << 10 | 1u << 11 | 1u << 14;  // checksums and segments, both ways

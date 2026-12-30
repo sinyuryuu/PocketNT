@@ -469,8 +469,8 @@ static void menu(POINT at) {
             tell_reach();
             break;
         }
-        case kOff: ui::end_session(false); break;
-        case kRestart: ui::end_session(true); break;
+        case kOff: CloseHandle(ui::end_session(false)); break;
+        case kRestart: CloseHandle(ui::end_session(true)); break;
     }
 }
 
