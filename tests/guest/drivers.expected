@@ -1,0 +1,16 @@
+pnputil: 0
+not signed: 0 e000022f
+the manager: 0
+before: c0000034, listed 0
+  a key 0 with nothing in it
+made: 0
+  a key 0 with nothing in it
+there: 0, among Windows' own: c0000034, listed 1
+a property: c0000225, set 0, then 0 type 12, 18 bytes: PocketNT, without room c0000023
+taken away: 0, then c0000225
+deleted: 0, again c0000034, listed 0
+not a name: made c0000034, deleted c0000034
+not a name: made c0000034, deleted c0000034
+not a name: made c0000034, deleted c0000034
+not a name: made c0000034, deleted c0000034
+[exit 0]

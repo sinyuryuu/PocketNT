@@ -1062,11 +1062,10 @@ static const std::unordered_set<std::u16string>& automatic_services() {
 }
 
 static const std::unordered_set<std::u16string>& disabled_services() {
-    // services.exe starts the first ones by itself, whatever the registry says about when. They look
-    // after packaged apps, devices and network adapters. The search index needs the first one.
+    // services.exe starts the first one by itself, whatever the registry says about when. It looks
+    // after network adapters. The search index needs packaged apps.
     // Delivery Optimization and Windows Update Medic cannot run here and stall delayed-autostart services.
-    static const std::unordered_set<std::u16string> disabled = {u"DEVICEINSTALL", u"NETSETUPSVC",
-                                                                u"WSEARCH", u"DOSVC", u"WAASMEDICSVC"};
+    static const std::unordered_set<std::u16string> disabled = {u"NETSETUPSVC", u"WSEARCH", u"DOSVC", u"WAASMEDICSVC"};
     return disabled;
 }
 
@@ -1077,8 +1076,9 @@ static u32 clamped_service_start(const RegNode& n, u32 value) {
         return it->second;
     if (disabled_services().count(name)) return 4;  // SERVICE_DISABLED
     // Programs' keys (CNG) are with this one. Windows starts it when somebody looks for its interface, which nobody tells the service
-    // manager here, and no program starts it by name. It runs in lsass.exe, so it costs no process.
-    if (name == u"KEYISO") return 2;  // SERVICE_AUTO_START
+    // manager here, and no program starts it by name. It runs in lsass.exe, so it costs no process. The same goes for the service that
+    // adds packages of drivers to the store, which many installers bring; it shares the process of DcomLaunch.
+    if (name == u"KEYISO" || name == u"DEVICEINSTALL") return 2;  // SERVICE_AUTO_START
     if (value <= 2 && !automatic_services().count(name)) return 3;  // SERVICE_DEMAND_START
     return value;
 }
@@ -1122,8 +1122,9 @@ static void fix_service(RegNode& n) {
         auto* p = reinterpret_cast<const u8*>(more.data());
         v.data.insert(v.data.begin(), p, p + more.size() * 2);
     }
-    // Without its triggers a service no longer starts because of a device, a network, a policy...
-    erase_kids_named(n, u"TRIGGERINFO");
+    // Without its triggers a service no longer starts because of a device, a network, a policy... Those of this one stay: with them who
+    // looks for its interface before it runs waits for it.
+    if (upcase(n.name) != u"DEVICEINSTALL") erase_kids_named(n, u"TRIGGERINFO");
     u32 value;
     std::memcpy(&value, start->data.data(), 4);
     value = clamped_service_start(n, value);
