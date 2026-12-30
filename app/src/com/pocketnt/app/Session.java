@@ -289,8 +289,8 @@ final class Session implements Link.Listener {
         if (front == a) front = null;
         if (external.isActive()) return;  // keep Windows alive on the external monitor
         showDesktop(0, 0, 0);
-        // Without the desktop and without a window there is nothing to come back to.
-        if (programs.isEmpty() && !sleep.keep()) stop();
+        // Without the desktop and without a window there is nothing to come back to, unless nobody has closed it.
+        if (programs.isEmpty() && !sleep.keep() && !(running() && a.displayGone())) stop();
     }
 
     void attach(ProgramActivity a) {
@@ -301,7 +301,7 @@ final class Session implements Link.Listener {
         programs.remove(a);
         starting.remove(a);
         if (front == a) front = null;
-        if (programs.isEmpty() && desktop == null && windows.isEmpty() && !sleep.keep()) stop();
+        if (programs.isEmpty() && desktop == null && windows.isEmpty() && !sleep.keep() && !(running() && a.displayGone())) stop();
     }
 
     PanelActivity visiblePanel() {

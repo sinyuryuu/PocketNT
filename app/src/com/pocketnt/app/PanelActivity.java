@@ -205,6 +205,11 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         }
     }
 
+    /** Android ends what is on a display with the display: on that of Phone Link, when the computer disconnects. The user has closed nothing then. */
+    boolean displayGone() {
+        return !getWindowManager().getDefaultDisplay().isValid();
+    }
+
     @Override
     protected void onStop() {
         getSystemService(InputManager.class).unregisterInputDeviceListener(devices);

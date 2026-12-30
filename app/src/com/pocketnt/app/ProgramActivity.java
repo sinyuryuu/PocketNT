@@ -261,7 +261,7 @@ public final class ProgramActivity extends PanelActivity {
         main.removeCallbacks(noWindow);
         if (late != null) late.dismiss();
         // Its card was swiped away: the window closes, as with its button.
-        if (isFinishing() && !free && hwnd != 0 && session.link() != null) session.link().closeWindow(hwnd);
+        if (isFinishing() && !displayGone() && !free && hwnd != 0 && session.link() != null) session.link().closeWindow(hwnd);
         if (view != null) view.close();
         session.detach(this);
     }
