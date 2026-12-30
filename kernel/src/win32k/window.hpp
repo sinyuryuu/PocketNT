@@ -391,6 +391,12 @@ bool draw_icon(Dc& d, u64 hicon, i32 x, i32 y, i32 cx, i32 cy, u32 flags = 3, bo
 u32 pointer_shape();  // the same of the pointer as it is now: 0 as well where the program has hidden it
 bool pointer_held();  // a game turns its view with the mouse: it hides the pointer, and keeps it in one place
 u32 cursor_shape(u64 hcursor);  // an IDC_* number, 0 for none, 1 for a program's own
+// A pointer as a picture, for one that is a program's own: its colours, and where in it the pointer points.
+struct PointerPicture {
+    i32 w = 0, h = 0, x = 0, y = 0;
+    std::vector<u32> bgra;
+};
+bool pointer_picture(PointerPicture& out);  // of the pointer as it is now
 i32 icon_pixels(u64 hicon, std::vector<u32>& bgra);  // its width and height, 0 if it has none
 
 // ---- menus (menu.cpp) ---------------------------------------------------------------------

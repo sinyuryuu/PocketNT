@@ -1058,6 +1058,7 @@ final class PanelView extends View {
     }
 
     private int pointer = PointerIcon.TYPE_ARROW;
+    private PointerIcon ownIcon;  // a program's own pointer
 
     /** The desktop has no pointer of its own: Android's takes the shape Windows wants. */
     void setPointerShape(int shape) {
@@ -1079,12 +1080,24 @@ final class PanelView extends View {
             case 32651: pointer = PointerIcon.TYPE_HELP; break;
             default: pointer = PointerIcon.TYPE_ARROW;
         }
-        setPointerIcon(PointerIcon.getSystemIcon(getContext(), pointer));
+        setPointerIcon(pointerIcon());
+    }
+
+    /** What a program's own pointer looks like, from now on. */
+    void setPointerPicture(Bitmap picture, int x, int y, int unit) {
+        cursorArt.picture(picture, x, y, unit);
+        ownIcon = cursorArt.icon(dp(24));
+        if (ownPointer()) invalidate();
+        setPointerIcon(pointerIcon());
+    }
+
+    private PointerIcon pointerIcon() {
+        return cursorShape == 1 && ownIcon != null ? ownIcon : PointerIcon.getSystemIcon(getContext(), pointer);
     }
 
     @Override
     public PointerIcon onResolvePointerIcon(MotionEvent e, int index) {
-        return PointerIcon.getSystemIcon(getContext(), pointer);
+        return pointerIcon();
     }
 
     // ---- The virtual mouse ----
