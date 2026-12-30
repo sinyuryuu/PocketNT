@@ -199,6 +199,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `profile` | `LoadUserProfile` keeps the person's own profile |
 | `answers` | what programs are told about sockets, jobs, processes, memory and window classes, and the counters Task Manager reads; services that share processes |
 | `hardware` | processor identity, topology, caches, frequencies, SMBIOS, system identity and DXGI through the standard Windows interfaces |
+| `serviceorder` | A program's service that starts by itself starts after Windows' own, and needs the session manager, so that neither waits for the other |
 | `clients` | Services go on when many of their clients end, some of them in the middle of a call, and so do programs that copy handles to one that ends |
 | `unanswered` | One side of a remote procedure call ends in the middle of it, and the other one's call fails |
 | `drivers` | The driver store refuses a package that is not signed, for that, also when its service has ended before; and the database that Windows keeps it in |
