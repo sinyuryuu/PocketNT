@@ -240,6 +240,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `idle` | How long the user has been away: every kind of input counts |
 | `clip` | A program keeps the mouse in a part of the screen, until it lets go or another one comes to the front |
 | `guards` | Several threads come to one guard page at once: one gets the exception, the others go on |
+| `pieces` | Memory that is committed, written to and given back in many small pieces, as browsers do it, never runs out |
 | `resting` | The mouse rests, and the window under it changes: it hears of the mouse, as when that moves |
 | `times` | The processor time of processes, threads and jobs, also of those that have ended |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
