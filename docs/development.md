@@ -60,7 +60,7 @@ The Direct3D driver and the audio library are Windows DLLs, built with zig. `mak
 into the root if they are built; to replace them:
 
 ```bash
-./scripts/build_driver.sh && adb push build/guest/pntd3d.dll build/guest/pntaudio.dll build/guest/pntsxs.dll /data/local/tmp/pnt/rootfs/Windows/System32/
+./scripts/build_driver.sh && adb push build/guest/pntd3d.dll build/guest/pntaudio.dll build/guest/pntsxs.dll build/guest/pntui.dll /data/local/tmp/pnt/rootfs/Windows/System32/
 ```
 
 So is the shell, `pntshell.exe`, which shows the desktop, Start and the taskbar:
@@ -162,7 +162,7 @@ Environment variables for debugging:
 | `POCKETNT_SERVICES=Themes=4,WerSvc=3` | when services start: 2 with Windows, 3 when a program wants them, 4 never |
 | `POCKETNT_GPU_MEMORY=imported` | this way of sharing memory with the GPU and no other: `exported`, `plain`, `dmabuf` or `imported` |
 | `POCKETNT_GPU_CACHE=FILE` | where the pipelines that the GPU's driver has made are kept; without it `rootfs.pipelines`, beside the root |
-| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more). `zero`: new images are magenta, which shows who counts on zeros |
+| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), draws of as many vertices as were streamed out (`streamed`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
 
 `--system` runs a program as the system account, as services run.
 
@@ -179,8 +179,8 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 
 | Test | What it checks |
 | --- | --- |
-| `graphics` | Windows with Direct3D (both present models), Direct2D and DirectWrite, and DirectComposition: pixels on the screen, with WARP and with the GPU |
-| `gpu` | 42 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
+| `graphics` | Windows with Direct3D (both present models, whole frames and parts), Direct2D and DirectWrite, DirectComposition and Windows.UI.Composition: pixels on the screen, with WARP and with the GPU |
+| `gpu` | 45 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
 | `direct3d` | Direct3D 12 (30 frames) and Direct3D 9 in a window, by WARP |
 | `display` | The display through `QueryDisplayConfig` and DXGI and the pace of `WaitForVBlank` |
 | `signed` | Windows' own files are signed: their catalogs, and the database that finds the right one |
@@ -189,7 +189,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `clock` | The performance counter and the precise times, against each other and across threads. `clock.exe x` also measures what asking costs |
 | `sound` | Playing by WASAPI, waveOut, DirectSound and Media Foundation, and what comes out |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
-| `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed |
+| `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed, also as a program opens it |
 | `changes` | Directory change notifications, file attributes and times |
 | `sharing` | Share modes, and files that are mapped, run or deleted while open |
 | `profile` | `LoadUserProfile` keeps the person's own profile |
@@ -199,23 +199,33 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
+| `owners` | Whose the folders of Windows are, and what users may do there |
+| `packet` | Characters that no key stands for |
+| `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
+| `repaint` | `WM_PAINT` without anything to paint, for programs that ask for the next frame |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
+| `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `opening` | Files and links lead to a program that is there; the picture of the desktop is kept, and windows hear of a new one |
+| `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
 | `threads` | Suspending, inspecting, redirecting and ending threads |
 | `firsthand` | A program that hears of every exception first, as Java does, hears of none from Windows' own libraries |
 | `layered` | A window with a picture from `UpdateLayeredWindow` shows that picture, whatever is painted into it |
-| `messages` | Messages between threads and processes, timeouts, programs that hang |
+| `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
 | `winhooks` | Window hooks, and the hook of the message loop |
 | `focus` | The focus and the keys go to a child window of another thread, as WebView2's page is |
 | `hotkeys` | Hot keys and the shell hook |
+| `hung` | Programs that no longer answer do not stop the taskbar, nor who asks for their windows without waiting |
+| `tray` | An icon and a message in the notification area, and what the taskbar tells of its place |
 | `idle` | How long the user has been away: every kind of input counts |
 | `clip` | A program keeps the mouse in a part of the screen, until it lets go or another one comes to the front |
+| `guards` | Several threads come to one guard page at once: one gets the exception, the others go on |
+| `resting` | The mouse rests, and the window under it changes: it hears of the mouse, as when that moves |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
-| `look` | What windows and controls look like; pictures stretched and scrolled |
+| `look` | What windows and controls look like; pictures stretched and scrolled; regions of polygons |
 
 ```bash
 ./scripts/test_gpu.sh
@@ -261,6 +271,8 @@ get from Microsoft and install for the run; nothing of it is kept ([build.yml](.
 `OLD_LINUX=1 ./scripts/test_device.sh` runs the tests without what Linux got after 4.14, as on many phones with Android 10 to 12
 (`kernel/src/oldlinux.hpp`).
 
+`UNTRAPPED=1 ./scripts/test_device.sh` runs them as on a Linux that does not show the seccomp filter every system call, as the Android side of
+HarmonyOS seems not to: Windows' DLLs get another instruction in place of `svc` then (`replace_calls` in `kernel/src/image.cpp`).
 `OLD_CPU=1 ./scripts/test_device.sh` runs them as on a processor of ARMv8.0, which most budget phones up to the Snapdragon 680
 have: the atomic instructions of ARMv8.1 in Windows and in programs are replaced, and the few that are not are made illegal, so that the
 kernel does their work (`kernel/src/oldcpu.hpp`). It uses several hundred MB for libraries of its own in `rootfs.images-old-cpu`.
@@ -272,7 +284,8 @@ translator. What they print is the same.
 ./scripts/check_images.py
 ```
 
-asks whether Microsoft still has the Windows images the app downloads. `scripts/check_programs.py` asks the
+asks whether Microsoft still has the Windows images the app downloads. With `--x86` it also checks the numbers the app knows their
+32-bit parts by; run it so after every change to what `setup/main.cpp` takes for that part. `scripts/check_programs.py` asks the
 makers of the programs in *Get programs* the same, and compares the checksums. GitHub runs both once a week.
 
 ## How fast it is

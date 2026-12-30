@@ -1,0 +1,17 @@
+tool.exe.*: tool.exe tool.exe.config
+tool.exe: tool.exe
+tool.*: tool tool.exe tool.exe.config tool.tar.gz
+tool*: tool tool.exe tool.exe.config tool.tar.gz
+*.: ab tool
+*.exe: tool.exe
+*.gz: tool.tar.gz
+tool.*.gz: tool.tar.gz
+?.?: a.b
+??: ab
+???.txt: abc.txt <e9>t<e9>.txt
+a??.txt: abc.txt
+???????.exe: tool.exe
+TOOL.EXE.*: tool.exe tool.exe.config
+none.*:
+*.*: a.b ab abc.txt tool tool.exe tool.exe.config tool.tar.gz <e9>t<e9>.txt
+[exit 0]

@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "../nt.hpp"
@@ -24,6 +25,9 @@ struct FontSignature {
     u32 csb[2];
 };
 
+// The path of a font that a program has in memory: this and a descriptor.
+constexpr std::string_view kFontInMemory = "/proc/self/fd/";
+
 class FontFile {
 public:
     static std::shared_ptr<FontFile> open(const std::string& host_path, u32 face_index);
@@ -39,6 +43,7 @@ public:
     FontSignature sig{};
     u32 os2 = 0, head = 0, hhea = 0, post = 0, directory = 0;  // table offsets
     std::string path;                             // on the host
+    u64 written = 0;                              // the file's time, as Windows counts it
     u32 index = 0;                                // face in a collection
     std::atomic<bool> removed{false};             // a program's own font that it took back
     std::u16string family, style, full;           // in the system's language, else English
@@ -51,7 +56,7 @@ public:
     // The glyph's contours in font units (y up).
     bool outline(u16 g, std::vector<std::vector<Point>>& contours, int depth = 0) const;
     i32 advance_units(u16 g) const;
-    // A table by its tag ('cmap' = 0x636d6170), or the whole file for 0.
+    // A table by its tag ('cmap' = 0x636d6170), or the whole file for 0, and for 'ttcf' in a collection.
     bool table(u32 tag, u32& offset, u32& length) const;
     // Runs of characters the font has: {first, count}.
     std::vector<std::pair<u32, u32>> coverage() const;

@@ -1,4 +1,5 @@
 // Window hooks: which are called, in which order, with what, and what refusing does.
+#include <initializer_list>
 #include <windows.h>
 
 #include <cstdio>
@@ -59,9 +60,24 @@ static LRESULT CALLBACK filter(int code, WPARAM wp, LPARAM lp) {
     std::printf("filter: %d\n", code);
     return reinterpret_cast<MSG *>(lp)->message == WM_USER + 3 ? 1 : CallNextHookEx(g_filter, code, wp, lp);
 }
+static LRESULT CALLBACK ll_key(int code, WPARAM wp, LPARAM lp) {
+    if (code == HC_ACTION) {
+        auto *k = reinterpret_cast<KBDLLHOOKSTRUCT *>(lp);
+        if (k->vkCode == 'A' || k->vkCode == 'B') {
+            std::printf("ll: %s vk %lx injected %d extra %lx\n",
+                        (k->flags & LLKHF_UP) ? "up" : "down",
+                        (unsigned long)k->vkCode, !!(k->flags & LLKHF_INJECTED),
+                        (unsigned long)k->dwExtraInfo);
+            if (k->vkCode == 'B') return 1;
+        }
+    }
+    return CallNextHookEx(g_keys, code, wp, lp);
+}
 static LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (m == WM_USER + 1) return static_cast<LRESULT>(wp + lp);
     if (m == WM_USER + 2) std::printf("window: %lld\n", (long long)wp);
+    if (g_keys && (m == WM_KEYDOWN || m == WM_KEYUP) && (wp == 'A' || wp == 'B'))
+        std::printf("key: %s %lx\n", m == WM_KEYDOWN ? "down" : "up", (unsigned long)wp);
     if (m == WM_NCCREATE && !g_quiet) std::printf("window: nccreate\n");
     return DefWindowProcW(w, m, wp, lp);
 }
@@ -178,4 +194,33 @@ int main() {
     PeekMessageW(&m, nullptr, WM_USER + 5, WM_USER + 5, PM_REMOVE);
     std::printf("unhooked: %d\n", unhook());
     PeekMessageW(&m, nullptr, WM_USER + 5, WM_USER + 5, PM_REMOVE);
+
+    SetForegroundWindow(w);
+    SetFocus(w);
+    pump();
+    g_keys = SetWindowsHookExW(WH_KEYBOARD_LL, ll_key, GetModuleHandleW(nullptr), 0);
+    INPUT seq[4] = {};
+    seq[0].type = INPUT_KEYBOARD; seq[0].ki.wVk = 'A'; seq[0].ki.dwExtraInfo = 0x1234;
+    seq[1].type = INPUT_KEYBOARD; seq[1].ki.wVk = 'A'; seq[1].ki.dwFlags = KEYEVENTF_KEYUP; seq[1].ki.dwExtraInfo = 0x1234;
+    seq[2].type = INPUT_KEYBOARD; seq[2].ki.wVk = 'B';
+    seq[3].type = INPUT_KEYBOARD; seq[3].ki.wVk = 'B'; seq[3].ki.dwFlags = KEYEVENTF_KEYUP;
+    SendInput(4, seq, sizeof seq[0]);
+    pump();
+    // A hot key comes after the hook, and only when the hook lets the key pass.
+    for (int vk : {'C', 'B'}) {
+        RegisterHotKey(nullptr, vk, MOD_CONTROL, vk);
+        INPUT k[4] = {};
+        for (INPUT& i : k) i.type = INPUT_KEYBOARD;
+        k[0].ki.wVk = k[3].ki.wVk = VK_CONTROL;
+        k[1].ki.wVk = k[2].ki.wVk = static_cast<WORD>(vk);
+        k[2].ki.dwFlags = k[3].ki.dwFlags = KEYEVENTF_KEYUP;
+        SendInput(4, k, sizeof k[0]);
+        MSG hot;
+        const BOOL came = PeekMessageW(&hot, nullptr, WM_HOTKEY, WM_HOTKEY, PM_REMOVE);
+        std::printf("hot key %c: %d\n", vk, came);
+        UnregisterHotKey(nullptr, vk);
+        pump();
+    }
+    UnhookWindowsHookEx(g_keys);
+    g_keys = nullptr;
 }

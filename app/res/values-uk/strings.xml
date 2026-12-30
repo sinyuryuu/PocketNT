@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Цей головний екран не підтримує ярлики.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Розмір вказівника: %1$d %%</string>
     <string name="mouse_dock">Кнопки миші</string>
     <string name="mouse_dock_off">Дотик: ліва кнопка. Два пальці: права кнопка. Утримання: перетягування.</string>
     <string name="mouse_left">Ліва</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Вебсайт</string>
     <string name="about_source">Вихідний код на GitHub</string>
     <string name="about_license">Ліцензія: GNU GPL 3.0</string>
+    <string name="bar_external">Зовнішній екран</string>
+    <string name="bar_external_phone">Екран телефону</string>
+    <string name="display_external_auto">Автоматично виводити на зовнішній екран</string>
+    <string name="display_external_auto_about">Коли підключено зовнішній монітор, Windows автоматично з’являється на ньому, а телефон стає тачпадом.</string>
+    <string name="display_external_fill">Заповнити зовнішній екран (розтягнути)</string>
+    <string name="display_external_fill_about">Розтягує робочий стіл на весь зовнішній екран без чорних смуг. Корисно, якщо монітор 16:10 отримує сигнал 16:9.</string>
+    <string name="external_none">Зовнішній екран не підключено.</string>
+    <string name="external_pick">Виберіть зовнішній екран</string>
+    <string name="external_failed">Не вдалося показати Windows на зовнішньому екрані.</string>
+    <string name="external_notif_text">Зовнішній екран: %1$s</string>
+    <string name="external_return_phone">Повернутися на телефон</string>
+    <string name="external_return_short">Телефон</string>
+    <string name="external_touchpad_title">Режим тачпада</string>
+    <string name="external_touchpad_hint">1 палець: рух · Дотик: клацання · 2 пальці: прокручування / праве клацання · Утримання: перетягування</string>
 </resources>

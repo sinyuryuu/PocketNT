@@ -1,0 +1,15 @@
+minimized yes, back yes, from maximized yes, back yes, the desktop shown yes, and back yes
+sleeps: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+busy: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+minimized: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+hidden, then shown: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+maximized: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+waits for a thread: its button yes, again yes, its menu yes, its icon yes, all windows yes, half the screen yes
+  another one: in front yes, minimized yes, back yes, the desktop shown yes, and back yes, the taskbar answers yes, it goes on yes
+sleeps: minimize yes, restore yes, move yes, behind another one yes, placement yes, still as it was: yes, then: yes, not on top yes, it goes on yes
+[exit 0]

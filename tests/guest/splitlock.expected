@@ -1,0 +1,9 @@
+inc: 20 20 20
+add: 60 60 60
+inc of 16 bits: 20 20 20
+inc of 64 bits: 20 20 20
+four threads, one place: 800 800 800 800
+four threads, across 16 bytes: 800 800 800 800
+four threads, one aligned place and one not: 400 400 400 400
+ended 0
+[exit 0]

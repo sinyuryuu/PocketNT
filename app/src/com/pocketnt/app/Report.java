@@ -42,6 +42,7 @@ import java.nio.file.Files;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 /**
  * What somebody else needs to know to find a mistake on this phone: the phone, its GPU, how Windows started and ended, and
@@ -416,14 +417,29 @@ final class Report {
         return out.toString().trim();
     }
 
-    /** Without the names of the user's files, web addresses and mail addresses. */
+    private static final String REST = "[^\"'<>|\\r\\n]*";
+    private static final Pattern WEB = Pattern.compile("(?i)(https?|ftp)://[^\\s\"'<>]*"),
+            MAIL = Pattern.compile("[\\w.+-]+@[\\w-]+\\.[\\w.-]+"),
+            OWN = Pattern.compile("(?i)(Users[\\\\/]+user[\\\\/]+(?:Desktop|Documents|Downloads|Pictures|Music|Videos))[\\\\/]" + REST),
+            DRIVE = Pattern.compile("(?i)\\bD:[\\\\/]" + REST),
+            STORAGE = Pattern.compile("(/storage/emulated/\\d+|/sdcard)/" + REST);
+
+    /** Without the names of the user's files, web addresses and mail addresses. A log has a hundred thousand lines, and most have none. */
     static String clean(String s) {
-        String rest = "[^\"'<>|\\r\\n]*";
-        return s.replaceAll("(?i)(https?|ftp)://[^\\s\"'<>]*", "$1://...")
-                .replaceAll("[\\w.+-]+@[\\w-]+\\.[\\w.-]+", "...@...")
-                .replaceAll("(?i)(Users[\\\\/]+user[\\\\/]+(?:Desktop|Documents|Downloads|Pictures|Music|Videos))[\\\\/]" + rest, "$1/...")
-                .replaceAll("(?i)\\bD:[\\\\/]" + rest, "D:/...")
-                .replaceAll("(/storage/emulated/\\d+|/sdcard)/" + rest, "$1/...");
+        if (s.contains("://")) s = WEB.matcher(s).replaceAll("$1://...");
+        if (s.indexOf('@') >= 0) s = MAIL.matcher(s).replaceAll("...@...");
+        if (s.indexOf(':') >= 0 || s.indexOf('\\') >= 0 || s.indexOf('/') >= 0) {
+            if (has(s, "user")) s = OWN.matcher(s).replaceAll("$1/...");
+            if (has(s, "d:")) s = DRIVE.matcher(s).replaceAll("D:/...");
+            if (s.contains("/storage/") || s.contains("/sdcard")) s = STORAGE.matcher(s).replaceAll("$1/...");
+        }
+        return s;
+    }
+
+    /** Whether it is in there, in capitals or not. */
+    private static boolean has(String s, String what) {
+        for (int i = 0, n = s.length() - what.length(); i <= n; i++) if (s.regionMatches(true, i, what, 0, what.length())) return true;
+        return false;
     }
 
     // ---- The app's own mistakes ----

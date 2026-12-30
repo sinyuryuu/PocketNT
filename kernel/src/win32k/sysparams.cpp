@@ -93,6 +93,7 @@ void fill_server_metrics(u64 psi) {
     for (int i = 0; i < 31; ++i) *gp<u32>(psi + srv::argbSystem + 4u * i) = kColors[i];
     *gp<u16>(psi + srv::dpiSystem) = static_cast<u16>(system_dpi());
     *gp<u16>(psi + srv::dpiSystem2) = static_cast<u16>(system_dpi());
+    *gp<u16>(psi + srv::bitsPixel) = 32;
     for (u32 k = 0; k < srv::dpiSteps; ++k) {
         const u64 e = psi + srv::dpiInfo + k * srv::dpiInfoSize;
         const u32 dpi = step_dpi(k);
@@ -194,8 +195,11 @@ static u64 parameters(Call& c, u32 dpi) {
         if (r.empty()) return 0;
         work_area() = r;
         if (c.arg32(3) & 2)  // SPIF_SENDCHANGE
-            for (Window* w = desktop()->first_child(); w; w = w->next())
-                if (!w->server_proc) send_notify(w, 0x1A /*WM_SETTINGCHANGE*/, action, 0);
+            for (Window* w = desktop()->first_child(); w; w = w->next()) {
+                if (w->server_proc) continue;
+                if (w->style() & WS_MAXIMIZE) fit_later(w);
+                send_notify(w, 0x1A /*WM_SETTINGCHANGE*/, action, 0);
+            }
         return 1;
     }
     case 0x14: {  // SPI_SETDESKWALLPAPER: a UNICODE_STRING; none or an empty one is no picture. Our shell paints it (shell/wallpaper.cpp).

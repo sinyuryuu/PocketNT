@@ -8,7 +8,7 @@
 namespace dxbc {
 namespace {
 
-bool g_check_buffers = false, g_kill = false;
+bool g_check_buffers = false, g_kill = false, g_work = false;
 u32 g_view_bits = 27;
 
 using namespace spv;
@@ -1773,7 +1773,12 @@ private:
         switch (op) {
         case MOV: {
             Operand to = operand(), a = operand();
-            store(to, src(a, to.mask, F), F, sat);
+            u32 v = src(a, to.mask, F);
+            if (g_work && stage_ == Stage::Pixel && to.type == OUTPUT && a.type == INPUT && !key_.out[to.idx[0].imm & 7]) {
+                int n = count(to.mask);
+                v = m_.op(OpFMul, type(F, n), {v, fs(1, n)});
+            }
+            store(to, v, F, sat);
             return;
         }
         case MOVC: {
@@ -2023,6 +2028,7 @@ void write_older() { g_spirv = 0x00010400; }
 void check_buffers() { g_check_buffers = true; }
 void texels_in_view(u32 log2) { g_view_bits = log2; }
 void kill_pixels() { g_kill = true; }
+void work_on_inputs() { g_work = true; }
 
 bool translate(const u32* code, u32 words, const Key& key, u32 set, std::vector<u32>& out, Info& info, std::string& error) {
     if (words < 2) {

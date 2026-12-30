@@ -408,8 +408,14 @@ static void item_menu(int item, POINT at) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu, MF_STRING, 1, ui::word(pinned == g_pins.end() ? ui::Word::Pin : ui::Word::Unpin));
     AppendMenuW(menu, MF_STRING, 2, ui::word(ui::Word::ToDesktop));
+    if (programs::can_limit(g_all[program])) AppendMenuW(menu, MF_STRING, 3, text_of(Text::NoAdmin));
     UINT command = TrackPopupMenu(menu, Canvas::menu(TPM_RETURNCMD), at.x, at.y, 0, g_window, nullptr);
     DestroyMenu(menu);
+    if (command == 3) {
+        const programs::Program p = g_all[program];
+        hide();
+        return programs::start_limited(p);
+    }
     if (command == 2) programs::to_desktop(g_all[program]);
     if (command != 1) return;
     if (pinned == g_pins.end()) g_pins.push_back(g_all[program].path);
@@ -442,6 +448,8 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             delete all;
             g_looking = false;
             layout();
+            // What was typed may be found only now: Enter opens it, as if it had been there before.
+            if (g_selected < 0 && !g_typed.empty() && !g_items.empty()) g_selected = 0;
             draw();
             return 0;
         }

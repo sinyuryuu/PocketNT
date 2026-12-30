@@ -1,0 +1,6 @@
+SUCCESS: The scheduled task "PntTask" has successfully been created.
+"\PntTask","N/A","Ready"
+SUCCESS: The scheduled task "PntTask" was successfully deleted.
+ERROR: The system cannot find the path specified.
+        STATE              : 4  RUNNING 
+[exit 0]

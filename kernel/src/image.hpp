@@ -87,6 +87,7 @@ struct Section : Object {
     Section() : Object(ObjType::Section) {}
     ~Section() override;
     bool image = false;
+    bool last = false;  // an image that goes to the end of the addresses it may have
     u64 size = 0;
     u32 prot = 0;    // section page protection
     u32 attrs = 0;   // SEC_* flags

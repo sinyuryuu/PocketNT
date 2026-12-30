@@ -57,6 +57,60 @@ static void online(const IP_ADAPTER_ADDRESSES* all) {
     printf("online: any %d, connected %d, alike %d, used %d\n", up > 0, connected == up, alike == up, used > 0);
 }
 
+// AcceptEx that wants data ends with them. Who connects and says nothing holds up nobody, as a browser that connects ahead.
+static void accept_with_data() {
+    SOCKET l = socket(AF_INET, SOCK_STREAM, 0), s[2], c[2];
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    bind(l, (sockaddr*)&a, sizeof a);
+    int n = sizeof a;
+    getsockname(l, (sockaddr*)&a, &n);
+    listen(l, 5);
+    char room[2][256 + 2 * 64] = {};
+    OVERLAPPED o[2] = {};
+    DWORD got[2] = {};
+    for (int i = 0; i < 2; i++) {
+        s[i] = socket(AF_INET, SOCK_STREAM, 0), c[i] = socket(AF_INET, SOCK_STREAM, 0);
+        o[i].hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        AcceptEx(l, s[i], room[i], 256, 64, 64, &got[i], &o[i]);
+    }
+    connect(c[0], (sockaddr*)&a, sizeof a);
+    Sleep(50);
+    connect(c[1], (sockaddr*)&a, sizeof a);
+    send(c[1], "second", 6, 0);
+    const DWORD second = WaitForSingleObject(o[1].hEvent, 1500), first = WaitForSingleObject(o[0].hEvent, 0);
+    send(c[0], "one", 3, 0);
+    const DWORD then = WaitForSingleObject(o[0].hEvent, 1500);
+    for (int i = 0; i < 2; i++) GetOverlappedResult((HANDLE)l, &o[i], &got[i], FALSE);
+    printf("with data: second %lu %lu %s, first %lu, then %lu %lu %s\n", second, got[1], room[1], first, then, got[0], room[0]);
+    for (int i = 0; i < 2; i++) closesocket(c[i]), closesocket(s[i]), CloseHandle(o[i].hEvent);
+    // Told by an event, one connection after the other: each is told of once, and none is missed.
+    WSAEVENT e = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    WSAEventSelect(l, e, FD_ACCEPT);
+    int told = 0, taken = 0, nothing = 0;
+    for (int i = 0; i < 20; i++) {
+        SOCKET to = socket(AF_INET, SOCK_STREAM, 0);
+        connect(to, (sockaddr*)&a, sizeof a);
+        for (int again = 0; again < 2; again++) {
+            if (WaitForSingleObject(e, again ? 5 : 1000)) continue;
+            told++;
+            SOCKET of = accept(l, nullptr, nullptr);
+            if (of == INVALID_SOCKET) {
+                nothing++;
+                continue;
+            }
+            taken++;
+            WSAEventSelect(of, nullptr, 0);
+            closesocket(of);
+        }
+        closesocket(to);
+    }
+    printf("by an event: told %d, taken %d, nothing there %d\n", told, taken, nothing);
+    CloseHandle(e);
+    closesocket(l);
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     WSADATA w;
@@ -139,5 +193,6 @@ int main() {
     printf("devices for input: %d, first: %d, %lu\n", d != INVALID_HANDLE_VALUE, any, GetLastError());
     printf("classes of devices end with %lx\n", CM_Enumerate_Classes(0, &id, 0));
     online(all);
+    accept_with_data();
     return 0;
 }

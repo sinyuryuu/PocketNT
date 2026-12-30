@@ -58,6 +58,7 @@ final class Session implements Link.Listener {
 
     final Kernel kernel;
     private final Context app;
+    private final ExternalOutput external;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Link link, started;           // the running session, and the last one that was started
     private int shownWidth, shownHeight;  // of the desktop, 0 while nobody sees it
@@ -78,8 +79,13 @@ final class Session implements Link.Listener {
     private Session(Context app) {
         this.app = app;
         kernel = new Kernel(app);
+        external = new ExternalOutput(app, this);
         clipboard = app.getSystemService(ClipboardManager.class);
         clipboard.addPrimaryClipChangedListener(this::sendClipboard);
+    }
+
+    ExternalOutput external() {
+        return external;
     }
 
     boolean running() {
@@ -120,8 +126,10 @@ final class Session implements Link.Listener {
             if (state != null) battery.onReceive(app, state);
         }
         SessionService.start(app);
+        external.startMonitoring();
         told = look();
         link.start(shell() + (hasShell() ? told : ""));
+        external.checkAutoConnect();
     }
 
     /** What the shell is told, to start or later. */
@@ -171,6 +179,7 @@ final class Session implements Link.Listener {
     };
 
     private void ended() {
+        external.stopMonitoring();
         if (watchingBattery) {
             app.unregisterReceiver(battery);
             watchingBattery = false;
@@ -191,14 +200,17 @@ final class Session implements Link.Listener {
 
     void attach(MainActivity a) {
         desktop = a;
+        external.setListener(a::onExternalOutputChanged);
         if (cursorClip != null) a.onCursorClip(cursorClip);
     }
 
     void detach(MainActivity a) {
         if (desktop != a) return;
         desktop = null;
-        showDesktop(0, 0, 0);
+        external.setListener(null);
         if (front == a) front = null;
+        if (external.isActive()) return;  // keep Windows alive on the external monitor
+        showDesktop(0, 0, 0);
         // Without the desktop and without a window there is nothing to come back to.
         if (programs.isEmpty()) stop();
     }
@@ -355,12 +367,14 @@ final class Session implements Link.Listener {
 
     @Override
     public void onFrame(Bitmap frame) {
+        if (external.isActive()) external.onFrame(frame);
         MainActivity d = desktop;
         if (d != null) d.onFrame(frame);
     }
 
     @Override
     public void onCaret(Rect caret, Rect window) {
+        if (external.isActive()) external.onCaret(caret);
         MainActivity d = desktop;
         if (d != null) d.onCaret(caret, window);
     }
@@ -373,12 +387,14 @@ final class Session implements Link.Listener {
 
     @Override
     public void onPointerShape(int shape) {
+        external.onPointerShape(shape);
         MainActivity d = desktop;
         if (d != null) d.onPointerShape(shape);
     }
 
     @Override
     public void onCursor(int x, int y, int buttons) {
+        external.onHostCursor(x, y, buttons);
         MainActivity d = desktop;
         if (d != null) d.onCursor(x, y, buttons);
     }
@@ -386,6 +402,7 @@ final class Session implements Link.Listener {
     @Override
     public void onCursorClip(Rect clip) {
         cursorClip = clip;
+        external.onCursorClip(clip);
         MainActivity d = desktop;
         if (d != null) d.onCursorClip(clip);
     }

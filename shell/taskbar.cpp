@@ -31,7 +31,11 @@ struct Button {
 };
 static HWND g_window, g_desktop, g_active, g_tip;
 static std::vector<Button> g_buttons;
-static std::vector<HWND> g_put_away;  // by Show desktop, to come back
+struct PutAway {
+    HWND window;
+    bool gone;  // seen minimized since: a program that hangs does it later, or never
+};
+static std::vector<PutAway> g_put_away;  // by Show desktop, to come back
 static HANDLE g_ready;
 static UINT g_shell_hook;
 static int g_edge;  // left free at both sides
@@ -116,6 +120,47 @@ static bool whole_screen(HWND w) {
     return r.left <= 0 && r.top <= 0 && r.right >= GetSystemMetrics(SM_CXSCREEN) && r.bottom >= GetSystemMetrics(SM_CYSCREEN);
 }
 
+static void place();
+
+// Another shell with a taskbar of its own hides this one, as it does with Explorer's. It stays hidden then: showing it again
+// and again would have the two flicker. It comes back when those that may have hidden it, who have a window on top, are gone.
+static bool g_away;                    // hidden by ourselves
+static std::vector<HANDLE> g_hiders;  // processes
+
+static bool hidden_by_others() {
+    static ULONGLONG since;  // when nobody was seen; one that starts gets a little time for its window
+    if (g_away) return false;
+    if (IsWindowVisible(g_window)) {
+        since = 0;
+        for (HANDLE h : g_hiders) CloseHandle(h);
+        g_hiders.clear();
+        const RECT work = ui::work_area();
+        if (work.top || work.bottom < GetSystemMetrics(SM_CYSCREEN)) return false;
+        place();  // who hid it has given back the whole screen
+        return true;
+    }
+    if (g_hiders.empty()) {
+        std::vector<DWORD> ids;
+        EnumWindows([](HWND w, LPARAM p) -> BOOL {
+            auto &ids = *reinterpret_cast<std::vector<DWORD> *>(p);
+            DWORD id = 0;
+            GetWindowThreadProcessId(w, &id);
+            if (IsWindowVisible(w) && (GetWindowLongPtrW(w, GWL_EXSTYLE) & WS_EX_TOPMOST) && id != GetCurrentProcessId() && std::find(ids.begin(), ids.end(), id) == ids.end())
+                ids.push_back(id);
+            return TRUE;
+        }, reinterpret_cast<LPARAM>(&ids));
+        for (DWORD id : ids)
+            if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, id)) g_hiders.push_back(h);
+    }
+    if (std::any_of(g_hiders.begin(), g_hiders.end(), [](HANDLE h) { return WaitForSingleObject(h, 0) == WAIT_TIMEOUT; })) return true;
+    for (HANDLE h : g_hiders) CloseHandle(h);
+    g_hiders.clear();
+    if (!since) since = GetTickCount64();
+    if (GetTickCount64() - since < 3000) return true;
+    place();
+    return false;
+}
+
 // Brings the list up to date; windows keep their places and new ones go last.
 static void refresh() {
     std::vector<HWND> now;
@@ -127,6 +172,7 @@ static void refresh() {
     for (size_t i = now.size(); i-- > 0;)
         if (std::none_of(g_buttons.begin(), g_buttons.end(), [&](const Button &b) { return b.window == now[i]; }))
             g_buttons.push_back({now[i], false});
+    for (PutAway &p : g_put_away) p.gone |= IsIconic(p.window) != 0;
     HWND front = GetForegroundWindow();
     // The window in front stays marked under the shell's own popups.
     DWORD process = 0;
@@ -136,7 +182,10 @@ static void refresh() {
     for (Button &b : g_buttons)
         if (b.window == g_active) b.alert = false;
     const bool away = whole_screen(front ? GetAncestor(front, GA_ROOT) : nullptr);
-    if (away == static_cast<bool>(IsWindowVisible(g_window))) ShowWindow(g_window, away ? SW_HIDE : SW_SHOWNOACTIVATE);
+    if (!hidden_by_others() && away != g_away) {
+        g_away = away;
+        ShowWindow(g_window, away ? SW_HIDE : SW_SHOWNOACTIVATE);
+    }
 }
 
 // The app has a handle at the edge for the same menu as our button. It shows it only while the button cannot be reached: under a
@@ -302,8 +351,9 @@ static void hide_tip() { ShowWindow(g_tip, SW_HIDE); }
 static void place() {
     int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN), tall = px(44);
     RECT work{g_edge, 0, w - g_edge, h - tall};
-    SystemParametersInfoW(SPI_SETWORKAREA, 0, &work, SPIF_SENDCHANGE);
-    SetWindowPos(g_window, HWND_TOPMOST, 0, h - tall, w, tall, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    const bool theirs = !g_hiders.empty();  // the work area is, too
+    if (!theirs) SystemParametersInfoW(SPI_SETWORKAREA, 0, &work, SPIF_SENDCHANGE);
+    SetWindowPos(g_window, HWND_TOPMOST, 0, h - tall, w, tall, SWP_NOACTIVATE | (theirs || g_away ? 0 : SWP_SHOWWINDOW));
 }
 
 void set_edge(int edge) { g_edge = edge; }
@@ -323,17 +373,19 @@ void bring(HWND w) {
 }
 
 static void show_desktop() {
-    std::vector<HWND> open;
+    refresh();
+    auto asked = [](HWND w) { return std::any_of(g_put_away.begin(), g_put_away.end(), [&](const PutAway &p) { return p.window == w && !p.gone; }); };
+    std::vector<PutAway> open;
     for (const Button &b : g_buttons)
-        if (!IsIconic(b.window)) open.push_back(b.window);
+        if (!IsIconic(b.window) && !asked(b.window)) open.push_back({b.window, false});
     if (!open.empty()) {
-        for (HWND w : open) ShowWindowAsync(w, SW_MINIMIZE);
+        for (const PutAway &p : open) ShowWindowAsync(p.window, SW_SHOWMINNOACTIVE);  // each at its own time: none may bring the next one to the front
         g_put_away = open;
         g_active = nullptr;
         if (g_desktop) SetForegroundWindow(g_desktop);
     } else {
-        for (HWND w : g_put_away)
-            if (IsWindow(w) && IsIconic(w)) ShowWindowAsync(w, SW_RESTORE);
+        for (const PutAway &p : g_put_away)
+            if (IsIconic(p.window) || !p.gone) ShowWindowAsync(p.window, SW_RESTORE);
         g_put_away.clear();
     }
     changed();
@@ -348,7 +400,7 @@ static void snap(int key) {
     if (key == VK_DOWN) ShowWindowAsync(w, IsZoomed(w) ? SW_RESTORE : SW_MINIMIZE);
     if (key == VK_UP && (style & WS_MAXIMIZEBOX)) ShowWindowAsync(w, SW_MAXIMIZE);
     if ((key == VK_LEFT || key == VK_RIGHT) && (style & WS_THICKFRAME)) {
-        if (IsZoomed(w)) ShowWindow(w, SW_RESTORE);
+        if (IsZoomed(w)) ShowWindowAsync(w, SW_RESTORE);
         RECT r = ui::work_area();
         int half = (r.right - r.left) / 2, edge = 7;  // the frame's part that cannot be seen
         SetWindowPos(w, nullptr, (key == VK_LEFT ? r.left : r.left + half) - edge, r.top, half + 2 * edge, r.bottom - r.top + edge,
@@ -483,14 +535,6 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         changed();
         return 0;
     }
-    if (msg == WM_COPYDATA) {
-        const auto *c = reinterpret_cast<const COPYDATASTRUCT *>(lp);
-        if (!c || c->dwData != kStartProgram || !c->lpData) return FALSE;
-        programs::Program p{};
-        p.path.assign(static_cast<const wchar_t *>(c->lpData), c->cbData / sizeof(wchar_t));
-        programs::start(p);  // does not wait for it
-        return TRUE;
-    }
     POINT p = Canvas::pointer(w, lp);
     switch (msg) {
         case WM_PAINT: {
@@ -601,6 +645,12 @@ static DWORD WINAPI run(void *) {
     g_window = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.lpszClassName, L"", WS_POPUP | WS_CLIPCHILDREN, 0,
                                0, 0, 0, nullptr, nullptr, cls.hInstance, nullptr);
     if (g_window) {
+        // ITaskbarList::HrInit looks for this property, and installers with buttons on the taskbar end without it. The window takes their
+        // messages and does nothing yet.
+        cls.lpfnWndProc = DefWindowProcW;
+        cls.lpszClassName = L"MSTaskListWClass";
+        RegisterClassExW(&cls);
+        SetPropW(g_window, L"TaskbandHWND", CreateWindowExW(0, cls.lpszClassName, L"", WS_CHILD, 0, 0, 0, 0, g_window, nullptr, cls.hInstance, nullptr));
         g_tip = ui::popup(L"PntTip", DefWindowProcW, WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
         place();
         tray::init();

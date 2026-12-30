@@ -60,7 +60,7 @@ void bind_syscalls(u64 base, const char* image_name) {
     pe_exports(base, [&](const char* name, u64 va) {
         if (name[0] != 'N' || name[1] != 't') return;
         u32 insn = *gp<u32>(va);
-        if ((insn & 0xFFE0001F) != 0xD4000001) return;  // svc #imm16
+        if (!is_service_call(insn)) return;
         u32 ssn = (insn >> 5) & 0xFFFF;
         ++total;
         auto it = registry().find(name);

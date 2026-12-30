@@ -1,8 +1,11 @@
 this program: elevated 1, administrator 1, integrity 3000, all privileges, may debug: 1
+this program: filters 0, disk 0 (dirty 0), a service's settings 0
 restricted: 1
 as for a user: elevated 0, administrator 0, integrity 2000, few privileges, may debug: 0
 child: elevated 0, administrator 0, integrity 2000, few privileges, may debug: 0
+child: filters 5, disk 5 (dirty 9), a service's settings 5
 grandchild: elevated 0, administrator 0, integrity 2000, few privileges, may debug: 0
+grandchild: filters 5, disk 5 (dirty 9), a service's settings 5
 grandchild writes a file: 1
 child writes a file: 1
 without privileges: 1

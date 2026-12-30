@@ -134,6 +134,7 @@
     <string name="bar_desktop">前往桌面</string>
     <string name="no_window">請先開啟程式。</string>
     <string name="no_shortcuts">這個主畫面不支援捷徑。</string>
+    <string name="pointer_size">指標大小：%1$d%%</string>
     <string name="mouse_dock">滑鼠按鍵</string>
     <string name="mouse_dock_off">輕觸：左鍵。雙指：右鍵。長按：拖曳。</string>
     <string name="mouse_left">左鍵</string>
@@ -291,4 +292,18 @@
     <string name="about_site">官方網站</string>
     <string name="about_source">GitHub 上的原始碼</string>
     <string name="about_license">授權條款：GNU GPL 3.0</string>
+    <string name="bar_external">外接螢幕</string>
+    <string name="bar_external_phone">手機螢幕</string>
+    <string name="display_external_auto">自動輸出到外接顯示器</string>
+    <string name="display_external_auto_about">連接外接顯示器時，自動將 Windows 輸出到外接螢幕，並將手機切換為觸控板。</string>
+    <string name="display_external_fill">填滿外接螢幕（拉伸）</string>
+    <string name="display_external_fill_about">拉伸桌面以填滿外接顯示器，不留黑邊。適合 16:10 顯示器只收到 16:9 訊號時使用。</string>
+    <string name="external_none">未連接外接顯示器。</string>
+    <string name="external_pick">選擇外接顯示器</string>
+    <string name="external_failed">無法在外接螢幕上顯示 Windows。</string>
+    <string name="external_notif_text">外接顯示器：%1$s</string>
+    <string name="external_return_phone">切回手機螢幕</string>
+    <string name="external_return_short">手機</string>
+    <string name="external_touchpad_title">觸控板模式</string>
+    <string name="external_touchpad_hint">單指：移動 · 輕觸：點擊 · 雙指：捲動 / 右鍵 · 長按：拖曳</string>
 </resources>

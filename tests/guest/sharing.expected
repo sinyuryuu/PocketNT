@@ -16,6 +16,7 @@ a duplicate is left: 32
 lock all of it: 1
 read next to the lock: 0
 delete while it is open: 32, there
+downgrade lock: 1 0 1 0 1, upgrade denied: 1
 delete while it is mapped: 5, there
 replace while it is mapped: 5
 replace: 0

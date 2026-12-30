@@ -134,6 +134,7 @@
     <string name="bar_desktop">Ir para a área de trabalho</string>
     <string name="no_window">Abra um programa primeiro.</string>
     <string name="no_shortcuts">Esta tela inicial não aceita atalhos.</string>
+    <string name="pointer_size">Tamanho do ponteiro: %1$d%%</string>
     <string name="mouse_dock">Botões do mouse</string>
     <string name="mouse_dock_off">Toque: botão esquerdo. Dois dedos: botão direito. Manter pressionado: arrastar.</string>
     <string name="mouse_left">Esq.</string>
@@ -291,4 +292,18 @@
     <string name="about_site">Site</string>
     <string name="about_source">Código-fonte no GitHub</string>
     <string name="about_license">Licença: GNU GPL 3.0</string>
+    <string name="bar_external">Tela externa</string>
+    <string name="bar_external_phone">Tela do telefone</string>
+    <string name="display_external_auto">Exibir automaticamente na tela externa</string>
+    <string name="display_external_auto_about">Ao conectar um monitor externo, o Windows aparece nele automaticamente e o telefone vira um touchpad.</string>
+    <string name="display_external_fill">Preencher a tela externa (esticar)</string>
+    <string name="display_external_fill_about">Estica a área de trabalho para preencher a tela externa sem barras pretas. Útil quando um monitor 16:10 recebe um sinal 16:9.</string>
+    <string name="external_none">Nenhuma tela externa conectada.</string>
+    <string name="external_pick">Escolher tela externa</string>
+    <string name="external_failed">Não foi possível exibir o Windows na tela externa.</string>
+    <string name="external_notif_text">Tela externa: %1$s</string>
+    <string name="external_return_phone">Voltar ao telefone</string>
+    <string name="external_return_short">Telefone</string>
+    <string name="external_touchpad_title">Modo touchpad</string>
+    <string name="external_touchpad_hint">1 dedo: mover · Toque: clique · 2 dedos: rolar / clique direito · Segurar: arrastar</string>
 </resources>

@@ -10,6 +10,7 @@
 #include "../object.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "blend.hpp"
 #include "draw.hpp"
 #include "window.hpp"
 
@@ -93,27 +94,42 @@ u32 to_channel(u32 v, u32 mask) {
 
 // One row of a DIB to pixels, and back.
 void read_row(const u8* r, i32 w, u32 bpp, const std::vector<u32>& pal, const u32* masks, u32* out) {
+    if (w <= 0) return;
     auto color = [&](u32 i) { return i < pal.size() ? pal[i] : 0; };
     bool plain = masks[0] == 0xFF0000 && masks[1] == 0xFF00 && masks[2] == 0xFF;
-    for (i32 x = 0; x < w; ++x) {
-        switch (bpp) {
-        case 1: out[x] = color(r[x >> 3] >> (7 - (x & 7)) & 1); break;
-        case 4: out[x] = color(x & 1 ? r[x >> 1] & 15 : r[x >> 1] >> 4); break;
-        case 8: out[x] = color(r[x]); break;
-        case 16: {
+    switch (bpp) {
+    case 1:
+        for (i32 x = 0; x < w; ++x) out[x] = color(r[x >> 3] >> (7 - (x & 7)) & 1);
+        break;
+    case 4:
+        for (i32 x = 0; x < w; ++x) out[x] = color(x & 1 ? r[x >> 1] & 15 : r[x >> 1] >> 4);
+        break;
+    case 8:
+        for (i32 x = 0; x < w; ++x) out[x] = color(r[x]);
+        break;
+    case 16:
+        for (i32 x = 0; x < w; ++x) {
             u32 v = r[2 * x] | r[2 * x + 1] << 8;
             out[x] = channel(v, masks[0]) << 16 | channel(v, masks[1]) << 8 | channel(v, masks[2]);
-            break;
         }
-        case 24: out[x] = r[3 * x] | r[3 * x + 1] << 8 | r[3 * x + 2] << 16; break;
-        case 32: {
-            u32 v;
-            std::memcpy(&v, r + 4 * x, 4);
-            out[x] = plain ? v : channel(v, masks[0]) << 16 | channel(v, masks[1]) << 8 | channel(v, masks[2]);
-            break;
+        break;
+    case 24:
+        for (i32 x = 0; x < w; ++x) out[x] = r[3 * x] | r[3 * x + 1] << 8 | r[3 * x + 2] << 16;
+        break;
+    case 32:
+        if (plain) {
+            std::memcpy(out, r, size_t(w) * 4);
+        } else {
+            for (i32 x = 0; x < w; ++x) {
+                u32 v;
+                std::memcpy(&v, r + 4 * x, 4);
+                out[x] = channel(v, masks[0]) << 16 | channel(v, masks[1]) << 8 | channel(v, masks[2]);
+            }
         }
-        default: out[x] = 0;
-        }
+        break;
+    default:
+        std::memset(out, 0, size_t(w) * 4);
+        break;
     }
 }
 
@@ -133,6 +149,38 @@ u32 nearest(const std::vector<u32>& pal, u32 px) {
 }
 
 void write_row(u8* r, i32 w, u32 bpp, const std::vector<u32>& pal, const u32* masks, const u32* in) {
+    if (w <= 0) return;
+    bool plain = masks[0] == 0xFF0000 && masks[1] == 0xFF00 && masks[2] == 0xFF;
+    if (bpp == 32) {
+        if (plain) {
+            std::memcpy(r, in, size_t(w) * 4);
+        } else {
+            for (i32 x = 0; x < w; ++x) {
+                u32 v = in[x];
+                v = to_channel(v >> 16 & 255, masks[0]) | to_channel(v >> 8 & 255, masks[1]) | to_channel(v & 255, masks[2]);
+                std::memcpy(r + 4 * x, &v, 4);
+            }
+        }
+        return;
+    }
+    if (bpp == 24) {
+        for (i32 x = 0; x < w; ++x) {
+            u32 v = in[x];
+            r[3 * x] = static_cast<u8>(v);
+            r[3 * x + 1] = static_cast<u8>(v >> 8);
+            r[3 * x + 2] = static_cast<u8>(v >> 16);
+        }
+        return;
+    }
+    if (bpp == 16) {
+        for (i32 x = 0; x < w; ++x) {
+            u32 v = in[x];
+            u32 p = to_channel(v >> 16 & 255, masks[0]) | to_channel(v >> 8 & 255, masks[1]) | to_channel(v & 255, masks[2]);
+            r[2 * x] = static_cast<u8>(p);
+            r[2 * x + 1] = static_cast<u8>(p >> 8);
+        }
+        return;
+    }
     u32 last = 0, index = pal.empty() ? 0 : nearest(pal, 0);
     auto find = [&](u32 px) {
         px &= 0xFFFFFF;
@@ -142,33 +190,20 @@ void write_row(u8* r, i32 w, u32 bpp, const std::vector<u32>& pal, const u32* ma
         }
         return index;
     };
-    bool plain = masks[0] == 0xFF0000 && masks[1] == 0xFF00 && masks[2] == 0xFF;
-    for (i32 x = 0; x < w; ++x) {
-        u32 v = in[x];
-        switch (bpp) {
-        case 1: {
+    switch (bpp) {
+    case 1:
+        for (i32 x = 0; x < w; ++x) {
             u8 bit = static_cast<u8>(0x80 >> (x & 7));
-            r[x >> 3] = static_cast<u8>(find(v) ? r[x >> 3] | bit : r[x >> 3] & ~bit);
-            break;
+            r[x >> 3] = static_cast<u8>(find(in[x]) ? r[x >> 3] | bit : r[x >> 3] & ~bit);
         }
-        case 4: r[x >> 1] = static_cast<u8>(x & 1 ? (r[x >> 1] & 0xF0) | (find(v) & 15) : (r[x >> 1] & 15) | find(v) << 4); break;
-        case 8: r[x] = static_cast<u8>(find(v)); break;
-        case 16: {
-            u32 p = to_channel(v >> 16 & 255, masks[0]) | to_channel(v >> 8 & 255, masks[1]) | to_channel(v & 255, masks[2]);
-            r[2 * x] = static_cast<u8>(p);
-            r[2 * x + 1] = static_cast<u8>(p >> 8);
-            break;
-        }
-        case 24:
-            r[3 * x] = static_cast<u8>(v);
-            r[3 * x + 1] = static_cast<u8>(v >> 8);
-            r[3 * x + 2] = static_cast<u8>(v >> 16);
-            break;
-        case 32:
-            if (!plain) v = to_channel(v >> 16 & 255, masks[0]) | to_channel(v >> 8 & 255, masks[1]) | to_channel(v & 255, masks[2]);
-            std::memcpy(r + 4 * x, &v, 4);
-            break;
-        }
+        break;
+    case 4:
+        for (i32 x = 0; x < w; ++x)
+            r[x >> 1] = static_cast<u8>(x & 1 ? (r[x >> 1] & 0xF0) | (find(in[x]) & 15) : (r[x >> 1] & 15) | find(in[x]) << 4);
+        break;
+    case 8:
+        for (i32 x = 0; x < w; ++x) r[x] = static_cast<u8>(find(in[x]));
+        break;
     }
 }
 
@@ -649,6 +684,14 @@ NTSYS(NtGdiExtCreatePen) {
 
 // ---- other blits --------------------------------------------------------------------------
 
+static void alpha_row_op(u32* d, const u32* s, i32 n, u64 ctx) {
+    alpha_blend_row(d, s, n, static_cast<u8>(ctx & 255), (ctx >> 8) != 0);
+}
+
+static void transparent_row_op(u32* d, const u32* s, i32 n, u64 ctx) {
+    transparent_blit_row(d, s, n, static_cast<u32>(ctx));
+}
+
 // NtGdiAlphaBlend(hdc, x, y, cx, cy, hdcSrc, xs, ys, cxs, cys, BLENDFUNCTION, xform)
 NTSYS(NtGdiAlphaBlend) {
     auto d = dc_get(c.arg(0)), s = dc_get(c.arg(5));
@@ -656,15 +699,16 @@ NTSYS(NtGdiAlphaBlend) {
     u32 bf = c.arg32(10), sca = bf >> 16 & 255;
     bool per_pixel = bf >> 24 & 1;
     PixelOp op = [=](u32 p, u32 q) {
-        u32 a = per_pixel ? (p >> 24) * sca / 255 : sca, out = 0;
+        u32 a = per_pixel ? div255_trunc((p >> 24) * sca) : sca, inv = 255 - a, out = 0;
         for (int sh = 0; sh < 32; sh += 8) {
-            u32 v = (p >> sh & 255) * sca / 255 + ((q >> sh & 255) * (255 - a) + 127) / 255;
+            u32 v = div255_trunc((p >> sh & 255) * sca) + div255_round((q >> sh & 255) * inv);
             out |= std::min(v, 255u) << sh;
         }
         return out;
     };
+    const u64 row_ctx = u64(sca) | (u64(per_pixel ? 1 : 0) << 8);
     blit(*d, i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4)), s.get(), i32(c.arg32(6)), i32(c.arg32(7)),
-         i32(c.arg32(8)), i32(c.arg32(9)), 0xCC0020, &op);
+         i32(c.arg32(8)), i32(c.arg32(9)), 0xCC0020, &op, alpha_row_op, row_ctx);
     return 1;
 }
 
@@ -675,7 +719,7 @@ NTSYS(NtGdiTransparentBlt) {
     u32 key = to_pixel(c.arg32(10) & 0xFFFFFF);
     PixelOp op = [=](u32 p, u32 q) { return (p & 0xFFFFFF) == key ? q : p; };
     blit(*d, i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4)), s.get(), i32(c.arg32(6)), i32(c.arg32(7)),
-         i32(c.arg32(8)), i32(c.arg32(9)), 0xCC0020, &op);
+         i32(c.arg32(8)), i32(c.arg32(9)), 0xCC0020, &op, transparent_row_op, key);
     return 1;
 }
 

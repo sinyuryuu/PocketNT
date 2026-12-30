@@ -145,6 +145,7 @@
     <string name="no_shortcuts">这个主屏幕不支持添加快捷方式。</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">指针大小：%1$d%%</string>
     <string name="mouse_dock">鼠标按键</string>
     <string name="mouse_dock_off">点一下：左键。两指点一下：右键。长按：拖动。</string>
     <string name="mouse_left">左键</string>
@@ -309,4 +310,20 @@
     <string name="about_site">官方网站</string>
     <string name="about_source">GitHub 上的源代码</string>
     <string name="about_license">许可证：GNU GPL 3.0</string>
+
+    <!-- 外接显示器 -->
+    <string name="bar_external">外接屏幕</string>
+    <string name="bar_external_phone">手机屏幕</string>
+    <string name="display_external_auto">自动输出到外接显示器</string>
+    <string name="display_external_auto_about">连接外接显示器时自动将 Windows 输出到外屏，并将手机切换为触控板。</string>
+    <string name="display_external_fill">铺满外接屏幕（拉伸）</string>
+    <string name="display_external_fill_about">拉伸画面以铺满整个外接屏幕并消除黑边，适合 16:10 显示器仅收到 16:9 信号时使用。</string>
+    <string name="external_none">未连接外接显示器。</string>
+    <string name="external_pick">选择外接显示器</string>
+    <string name="external_failed">无法在外接屏幕上显示 Windows。</string>
+    <string name="external_notif_text">外接显示器：%1$s</string>
+    <string name="external_return_phone">切回手机屏幕</string>
+    <string name="external_return_short">手机</string>
+    <string name="external_touchpad_title">触控板模式</string>
+    <string name="external_touchpad_hint">单指移动 · 点击左键 · 双指滚动或右键 · 长按拖拽</string>
 </resources>

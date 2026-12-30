@@ -145,6 +145,17 @@ for line in "${apps[@]}"; do
     fi
     # A fault in a program of its own, or one of the kernel anywhere.
     crash=$(adb shell "grep -aE 'exception\]|\[crash\]' $PNT_DIR/app.log | grep -aE '^\[|\[crash\]' | head -3" 2>/dev/null)
+    # Edge keeps its window when its crash reporter dies. Check that child too,
+    # without treating handled breakpoints or unrelated services as a failure.
+    if [ "$name" = edge ] && [ -z "$crash" ]; then
+        crash=$(adb shell "grep -aE 'as child .* --type=crashpad-handler|unhandled exception' $PNT_DIR/app.log" |
+            awk '/ --type=crashpad-handler/ && match($0, /as child [0-9]+:/) {
+                     pid = substr($0, RSTART + 9, RLENGTH - 10)
+                     handler["<" pid ">"] = 1
+                 }
+                 /unhandled exception/ { fault[$1] = $0 }
+                 END { for (p in handler) if (p in fault) print fault[p] }')
+    fi
     # Only the kernel started above is stopped, by its log's name.
     adb shell "pkill -9 -f '[l]og $PNT_DIR/app.log'" >/dev/null 2>&1
     wait $waiter 2>/dev/null

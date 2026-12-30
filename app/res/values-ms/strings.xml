@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Skrin utama ini tidak menerima pintasan.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Saiz penuding: %1$d%%</string>
     <string name="mouse_dock">Butang tetikus</string>
     <string name="mouse_dock_off">Ketik: butang kiri. Dua jari: butang kanan. Tekan lama: seret.</string>
     <string name="mouse_left">Kiri</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Laman web</string>
     <string name="about_source">Kod sumber di GitHub</string>
     <string name="about_license">Lesen: GNU GPL 3.0</string>
+    <string name="bar_external">Skrin luaran</string>
+    <string name="bar_external_phone">Skrin telefon</string>
+    <string name="display_external_auto">Paparkan secara automatik pada paparan luaran</string>
+    <string name="display_external_auto_about">Apabila monitor luaran disambungkan, Windows dipaparkan di situ secara automatik dan telefon menjadi pad sentuh.</string>
+    <string name="display_external_fill">Penuhkan skrin luaran (regangkan)</string>
+    <string name="display_external_fill_about">Meregangkan desktop untuk memenuhi paparan luaran tanpa jalur hitam. Berguna apabila monitor 16:10 menerima isyarat 16:9.</string>
+    <string name="external_none">Tiada paparan luaran disambungkan.</string>
+    <string name="external_pick">Pilih paparan luaran</string>
+    <string name="external_failed">Windows tidak dapat dipaparkan pada skrin luaran.</string>
+    <string name="external_notif_text">Paparan luaran: %1$s</string>
+    <string name="external_return_phone">Kembali ke telefon</string>
+    <string name="external_return_short">Telefon</string>
+    <string name="external_touchpad_title">Mod pad sentuh</string>
+    <string name="external_touchpad_hint">1 jari: gerak · Ketik: klik · 2 jari: tatal / klik kanan · Tahan: seret</string>
 </resources>

@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Questa schermata Home non accetta scorciatoie.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Dimensioni puntatore: %1$d%%</string>
     <string name="mouse_dock">Pulsanti del mouse</string>
     <string name="mouse_dock_off">Tocco: pulsante sinistro. Due dita: pulsante destro. Pressione lunga: trascina.</string>
     <string name="mouse_left">Sinistro</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Sito web</string>
     <string name="about_source">Codice sorgente su GitHub</string>
     <string name="about_license">Licenza: GNU GPL 3.0</string>
+    <string name="bar_external">Schermo esterno</string>
+    <string name="bar_external_phone">Schermo del telefono</string>
+    <string name="display_external_auto">Mostra automaticamente sullo schermo esterno</string>
+    <string name="display_external_auto_about">Quando si collega un monitor esterno, Windows vi appare automaticamente e il telefono diventa un touchpad.</string>
+    <string name="display_external_fill">Riempi lo schermo esterno (estendi)</string>
+    <string name="display_external_fill_about">Estende il desktop a tutto lo schermo esterno senza bande nere. Utile quando un monitor 16:10 riceve un segnale 16:9.</string>
+    <string name="external_none">Nessuno schermo esterno collegato.</string>
+    <string name="external_pick">Scegli lo schermo esterno</string>
+    <string name="external_failed">Impossibile mostrare Windows sullo schermo esterno.</string>
+    <string name="external_notif_text">Schermo esterno: %1$s</string>
+    <string name="external_return_phone">Torna al telefono</string>
+    <string name="external_return_short">Telefono</string>
+    <string name="external_touchpad_title">Modalità touchpad</string>
+    <string name="external_touchpad_hint">1 dito: sposta · Tocco: clic · 2 dita: scorri / clic destro · Tieni premuto: trascina</string>
 </resources>

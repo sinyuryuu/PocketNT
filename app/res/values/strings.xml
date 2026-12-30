@@ -157,6 +157,7 @@
     <string name="no_shortcuts">This home screen takes no shortcuts.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Pointer size: %1$d%%</string>
     <string name="mouse_dock">Mouse buttons</string>
     <string name="mouse_dock_off">Tap: left button. Two fingers: right button. Press long: drag.</string>
     <string name="mouse_left">Left</string>
@@ -297,6 +298,22 @@
     <string name="display_res_label">Render resolution: %1$d × %2$d</string>
     <string name="display_res_native">Native</string>
     <string name="display_res_custom">Custom</string>
+
+    <!-- External display -->
+    <string name="bar_external">External screen</string>
+    <string name="bar_external_phone">Phone screen</string>
+    <string name="display_external_auto">Auto-output to external display</string>
+    <string name="display_external_auto_about">Automatically send Windows to an external monitor when connected and switch the phone into a touchpad.</string>
+    <string name="display_external_fill">Fill external screen (stretch)</string>
+    <string name="display_external_fill_about">Stretch the desktop to fill the external display without black bars. Useful when a 16:10 monitor receives a 16:9 signal.</string>
+    <string name="external_none">No external display connected.</string>
+    <string name="external_pick">Choose external display</string>
+    <string name="external_failed">Could not display Windows on the external screen.</string>
+    <string name="external_notif_text">External display: %1$s</string>
+    <string name="external_return_phone">Return to phone</string>
+    <string name="external_return_short">Phone</string>
+    <string name="external_touchpad_title">Touchpad mode</string>
+    <string name="external_touchpad_hint">1 finger: move · Tap: click · 2 fingers: scroll / right click · Hold: drag</string>
     <string name="kept_title">When Android ends Windows</string>
     <string name="kept_what">What to do</string>
     <string name="kept_phone">Unlock the developer options</string>

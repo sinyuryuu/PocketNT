@@ -94,19 +94,9 @@ static int run(const wchar_t *path) {
 
 // user PATH: a program without an administrator's rights, as Windows starts everything until it is asked for more.
 static int as_user(const wchar_t *path) {
-    HANDLE mine = nullptr, less = nullptr;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mine) ||
-        !CreateRestrictedToken(mine, LUA_TOKEN, 0, nullptr, 0, nullptr, 0, nullptr, &less))
-        return 1;
-    std::wstring line = L"\"" + std::wstring(path) + L"\"", folder(path);
+    std::wstring folder(path);
     folder.resize(std::min(folder.rfind(L'\\') + 1, folder.size()));
-    STARTUPINFOW si{};
-    si.cb = sizeof si;
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessAsUserW(less, path, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, folder.empty() ? nullptr : folder.c_str(), &si, &pi)) return 1;
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return 0;
+    return programs::run_limited(path, L"", folder.c_str()) ? 0 : 1;
 }
 
 // start PATH: a program of the list in Android. The desktop starts it, as it does those chosen in Start: some need more than

@@ -1,0 +1,13 @@
+at first: 1, 0..100, page 0, at 0; 0..100, at 0
+without bars: 0, 0..0, page 0, at 0; 0..0, at 0
+set: 30
+down: 1, 0..100, page 10, at 30; 0..100, at 30
+across: 1, 0..100, page 0, at 0; 0..100, at 0
+moved from 30 to 45
+no further than 91
+a list: 1, 0..39, page 9, at 20; 0..39, at 20
+a line on: 1, 0..39, page 9, at 21; 0..39, at 21
+property PntOne: 1
+property PntTwo: 2
+properties listed: 1
+[exit 0]

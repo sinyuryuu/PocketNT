@@ -25,7 +25,9 @@ FontFile::~FontFile() {
 }
 
 std::shared_ptr<FontFile> FontFile::open(const std::string& host_path, u32 face_index) {
-    int fd = ::open(host_path.c_str(), O_RDONLY | O_CLOEXEC);
+    // One in memory by its descriptor: Android lets no app open such a file once more.
+    int fd = host_path.starts_with(kFontInMemory) ? fcntl(std::atoi(host_path.c_str() + kFontInMemory.size()), F_DUPFD_CLOEXEC, 0)
+                                                  : ::open(host_path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return nullptr;
     struct stat stt{};
     fstat(fd, &stt);
@@ -36,6 +38,7 @@ std::shared_ptr<FontFile> FontFile::open(const std::string& host_path, u32 face_
     f->base_ = static_cast<const u8*>(p);
     f->size_ = stt.st_size;
     f->path = host_path;
+    f->written = nt_time(stt.st_mtim);
     f->index = face_index;
     u32 dir = 0;
     if (f->u32_(0) == 0x74746366) {  // 'ttcf'
@@ -136,7 +139,8 @@ void FontFile::read_names(u32 name) {
 }
 
 bool FontFile::table(u32 tag, u32& offset, u32& length) const {
-    if (!tag) {
+    // The whole file: with 0, or with 'ttcf' if it is a collection (GetFontData's documentation), which DirectWrite asks for first.
+    if (!tag || (tag == 0x74746366 && u32_(0) == tag)) {
         offset = 0;
         length = static_cast<u32>(size_);
         return true;

@@ -154,6 +154,7 @@
     <string name="no_shortcuts">এই হোম স্ক্রিনে শর্টকাট যোগ করা যায় না।</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">পয়েন্টারের আকার: %1$d%%</string>
     <string name="mouse_dock">মাউসের বোতাম</string>
     <string name="mouse_dock_off">ট্যাপ: বাঁ বোতাম। দুই আঙুল: ডান বোতাম। চেপে ধরে রাখা: টেনে আনা।</string>
     <string name="mouse_left">বাঁ</string>
@@ -323,4 +324,18 @@
     <string name="about_site">ওয়েবসাইট</string>
     <string name="about_source">GitHub-এ সোর্স কোড</string>
     <string name="about_license">লাইসেন্স: GNU GPL 3.0</string>
+    <string name="bar_external">বাহ্যিক স্ক্রিন</string>
+    <string name="bar_external_phone">ফোনের স্ক্রিন</string>
+    <string name="display_external_auto">বাহ্যিক ডিসপ্লেতে স্বয়ংক্রিয়ভাবে দেখান</string>
+    <string name="display_external_auto_about">বাহ্যিক মনিটর সংযুক্ত হলে Windows স্বয়ংক্রিয়ভাবে সেখানে দেখানো হয় এবং ফোনটি টাচপ্যাড হয়ে যায়।</string>
+    <string name="display_external_fill">বাহ্যিক স্ক্রিন পূর্ণ করুন (প্রসারিত)</string>
+    <string name="display_external_fill_about">কালো প্রান্ত ছাড়া বাহ্যিক ডিসপ্লে পূর্ণ করতে ডেস্কটপ প্রসারিত করে। 16:10 মনিটর 16:9 সংকেত পেলে কাজে লাগে।</string>
+    <string name="external_none">কোনো বাহ্যিক ডিসপ্লে সংযুক্ত নেই।</string>
+    <string name="external_pick">বাহ্যিক ডিসপ্লে বেছে নিন</string>
+    <string name="external_failed">বাহ্যিক স্ক্রিনে Windows দেখানো যায়নি।</string>
+    <string name="external_notif_text">বাহ্যিক ডিসপ্লে: %1$s</string>
+    <string name="external_return_phone">ফোনে ফিরে যান</string>
+    <string name="external_return_short">ফোন</string>
+    <string name="external_touchpad_title">টাচপ্যাড মোড</string>
+    <string name="external_touchpad_hint">১ আঙুল: সরানো · ট্যাপ: ক্লিক · ২ আঙুল: স্ক্রল / ডান ক্লিক · ধরে রাখুন: টেনে আনা</string>
 </resources>

@@ -2,7 +2,10 @@
 #pragma once
 #include <vulkan/vulkan.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <iterator>
+#include <vector>
 
 namespace gpu {
 
@@ -69,6 +72,17 @@ inline Format format_of(uint32_t dxgi) {
 #undef F
 #undef D
     return {};
+}
+
+// What views of an image may have for a format: those with the same typeless one, which is the first of them in DXGI's order.
+inline std::vector<VkFormat> formats_of_views(uint32_t dxgi) {
+    constexpr uint32_t kFirst[] = {1, 5, 9, 15, 19, 23, 26, 27, 33, 39, 44, 48, 53, 60, 65};
+    std::vector<VkFormat> all{format_of(dxgi).color};
+    const uint32_t* end = std::upper_bound(std::begin(kFirst), std::end(kFirst), dxgi);
+    if (end == std::end(kFirst)) return all;
+    for (uint32_t k = end[-1]; k < *end; ++k)
+        if (const VkFormat f = format_of(k).color; f && std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
+    return all;
 }
 
 }  // namespace gpu

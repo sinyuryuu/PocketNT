@@ -1,0 +1,4 @@
+disabled: dosvc=4 waas=4 wsearch=4
+clamped on write: dosvc=4 spooler=3
+third-party start: 2
+[exit 0]

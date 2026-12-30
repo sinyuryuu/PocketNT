@@ -20,6 +20,96 @@ static unsigned pixel(ID3D11DeviceContext* c, ID3D11Resource* from, ID3D11Resour
     return v & 0xFFFFFF;  // blue, green, red
 }
 
+// Pictures as decoders make them: the brightness of all pixels, then the two colours of every four.
+static void planes(ID3D11Device* d, ID3D11DeviceContext* c, DXGI_FORMAT format, const char* name) {
+    static const char kPicture[] =
+        "Texture2D<float> y; Texture2D<float2> uv;"
+        "float4 ps(float4 p : SV_Position) : SV_Target { return float4(y.Load(int3(p.xy, 0)), uv.Load(int3(p.xy / 2, 0)), 1); }";
+    const bool deep = format != DXGI_FORMAT_NV12;
+    const UINT w = 32, h = 16, bytes = deep ? 2 : 1, row = w * bytes + 24;
+    static unsigned char picture[4096];
+    auto put = [&](UINT pitch, unsigned char* to, UINT x, UINT y, unsigned v) {
+        if (deep) *(unsigned short*)(to + y * pitch + x * 2) = (unsigned short)(v << 8);
+        else to[y * pitch + x] = (unsigned char)v;
+    };
+    auto fill = [&](UINT pitch, unsigned char* to, unsigned add) {
+        for (UINT y = 0; y < h; ++y)
+            for (UINT x = 0; x < w; ++x) put(pitch, to, x, y, 0x20 + x + y + add);
+        for (UINT y = 0; y < h / 2; ++y)
+            for (UINT x = 0; x < w; ++x) put(pitch, to, x, h + y, (x & 1 ? 0xC0 : 0x60) + y + add);
+    };
+    ID3DBlob *vb = 0, *pb = 0;
+    D3DCompile(kShaders, sizeof kShaders - 1, 0, 0, 0, "vs", "vs_4_0", 0, 0, &vb, 0);
+    D3DCompile(kPicture, sizeof kPicture - 1, 0, 0, 0, "ps", "ps_4_0", 0, 0, &pb, 0);
+    ID3D11VertexShader* vs;
+    ID3D11PixelShader* ps;
+    d->CreateVertexShader(vb->GetBufferPointer(), vb->GetBufferSize(), 0, &vs);
+    d->CreatePixelShader(pb->GetBufferPointer(), pb->GetBufferSize(), 0, &ps);
+    D3D11_TEXTURE2D_DESC t = {w, h, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET};
+    ID3D11Texture2D *to, *read, *kinds[4] = {}, *back = 0;
+    d->CreateTexture2D(&t, 0, &to);
+    t.Usage = D3D11_USAGE_STAGING, t.BindFlags = 0, t.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    d->CreateTexture2D(&t, 0, &read);
+    t.Format = format;
+    HRESULT made = d->CreateTexture2D(&t, 0, &back);
+    t.Usage = D3D11_USAGE_DEFAULT, t.BindFlags = D3D11_BIND_SHADER_RESOURCE, t.CPUAccessFlags = 0;
+    fill(row, picture, 0);
+    D3D11_SUBRESOURCE_DATA first = {picture, row};
+    made |= d->CreateTexture2D(&t, &first, &kinds[0]);
+    made |= d->CreateTexture2D(&t, 0, &kinds[1]);
+    made |= d->CreateTexture2D(&t, 0, &kinds[2]);
+    t.Usage = D3D11_USAGE_DYNAMIC, t.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    made |= d->CreateTexture2D(&t, 0, &kinds[3]);
+    printf("%s: made %08lx\n", name, made);
+    if (made) return;
+    fill(row, picture, 1);
+    c->UpdateSubresource(kinds[1], 0, 0, picture, row, 0);
+    D3D11_MAPPED_SUBRESOURCE m;
+    c->Map(kinds[3], 0, D3D11_MAP_WRITE_DISCARD, 0, &m);
+    fill(m.RowPitch, (unsigned char*)m.pData, 3);
+    c->Unmap(kinds[3], 0);
+    c->CopyResource(kinds[2], kinds[0]);
+    ID3D11RenderTargetView* view;
+    d->CreateRenderTargetView(to, 0, &view);
+    D3D11_VIEWPORT vp = {0, 0, (float)w, (float)h, 0, 1};
+    c->OMSetRenderTargets(1, &view, 0);
+    c->RSSetViewports(1, &vp);
+    c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    c->VSSetShader(vs, 0, 0);
+    c->PSSetShader(ps, 0, 0);
+    static const char* const kNames[] = {"from the start", "written later", "a copy", "written by the processor"};
+    for (int i = 0; i < 4; ++i) {
+        ID3D11ShaderResourceView* in[2] = {};
+        for (int k = 0; k < 2; ++k) {
+            D3D11_SHADER_RESOURCE_VIEW_DESC v = {k ? deep ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM : deep ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM, D3D11_SRV_DIMENSION_TEXTURE2D};
+            v.Texture2D.MipLevels = 1;
+            if (HRESULT r = d->CreateShaderResourceView(kinds[i], &v, &in[k])) printf("no view: %08lx\n", r);
+        }
+        c->PSSetShaderResources(0, 2, in);
+        c->Draw(3, 0);
+        printf("  %s: %06x %06x", kNames[i], pixel(c, to, read, 0, 0), pixel(c, to, read, 30, 15));
+        c->CopyResource(back, kinds[i]);
+        if (!c->Map(back, 0, D3D11_MAP_READ, 0, &m)) {
+            auto* p = (unsigned char*)m.pData;
+            printf(", in memory %02x %02x %02x\n", p[m.RowPitch * 15 + 30 * bytes + bytes - 1], p[m.RowPitch * (h + 7) + bytes - 1], p[m.RowPitch * (h + 7) + 2 * bytes - 1]);
+            c->Unmap(back, 0);
+        }
+    }
+    // A part of a picture, from memory the processor has written.
+    D3D11_BOX box = {8, 4, 0, 16, 8, 1};
+    fill(row, picture, 0x10);
+    c->UpdateSubresource(kinds[1], 0, &box, picture, row, 0);
+    ID3D11ShaderResourceView* in[2] = {};
+    for (int k = 0; k < 2; ++k) {
+        D3D11_SHADER_RESOURCE_VIEW_DESC v = {k ? deep ? DXGI_FORMAT_R16G16_UNORM : DXGI_FORMAT_R8G8_UNORM : deep ? DXGI_FORMAT_R16_UNORM : DXGI_FORMAT_R8_UNORM, D3D11_SRV_DIMENSION_TEXTURE2D};
+        v.Texture2D.MipLevels = 1;
+        d->CreateShaderResourceView(kinds[1], &v, &in[k]);
+    }
+    c->PSSetShaderResources(0, 2, in);
+    c->Draw(3, 0);
+    printf("  a part: brightness %02x, beside it %02x\n", pixel(c, to, read, 8, 4) >> 16, pixel(c, to, read, 7, 4) >> 16);
+}
+
 int main() {
     ID3D11Device* d;
     ID3D11DeviceContext* c;
@@ -92,5 +182,6 @@ int main() {
     c->PSSetConstantBuffers(0, 1, &cb);
     c->Draw(3, 0);
     printf("and from the start again: %06x\n", pixel(c, to, read, 8, 8));
+    planes(d, c, DXGI_FORMAT_NV12, "NV12");
     return 0;
 }

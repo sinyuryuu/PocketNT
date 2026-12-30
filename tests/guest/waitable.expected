@@ -1,4 +1,5 @@
 latency 1, 1 object: 20 frames
 latency 2, 2 objects: 20 frames
 latency 1, 2 objects: 20 frames
+latency 3, 0 objects: 20 frames
 [exit 0]

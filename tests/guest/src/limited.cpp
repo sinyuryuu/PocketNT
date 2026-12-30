@@ -1,5 +1,6 @@
 // A program started without an administrator's rights: what it is told about itself, and that its children are the same.
 #include <windows.h>
+#include <winioctl.h>
 #include <winsafer.h>
 
 #include <cstdio>
@@ -33,6 +34,19 @@ static void who(const char* name, HANDLE t) {
     CloseHandle(copy);
 }
 
+// What scripts ask to find out whether an administrator runs them.
+static void asks(const char* name) {
+    HANDLE filters = CreateFileW(L"\\\\.\\FltMgr", GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    const DWORD f = filters == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    HANDLE disk = CreateFileW(L"\\\\.\\C:", FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    ULONG dirty = 9;
+    DWORD n = 0;
+    const DWORD d = DeviceIoControl(disk, FSCTL_IS_VOLUME_DIRTY, nullptr, 0, &dirty, sizeof dirty, &n, nullptr) ? 0 : GetLastError();
+    HKEY k = nullptr;
+    const LSTATUS r = RegOpenKeyExW(HKEY_USERS, L"S-1-5-19", 0, KEY_READ, &k);
+    printf("%s: filters %lu, disk %lu (dirty %lu), a service's settings %ld\n", name, f, d, dirty, r);
+}
+
 static void start(HANDLE t, const wchar_t* what) {
     wchar_t self[MAX_PATH], line[400];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -55,12 +69,14 @@ int main(int argc, char** argv) {
     OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &t);
     if (argc > 1) {
         who(argv[1], t);
+        asks(argv[1]);
         if (argv[1][0] == 'c') start(nullptr, L"grandchild");
         HANDLE f = CreateFileW(L"C:\\t\\limited.tmp", GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
         printf("%s writes a file: %d\n", argv[1], f != INVALID_HANDLE_VALUE);
         return 0;
     }
     who("this program", t);
+    asks("this program");
     HANDLE lua = nullptr, bare = nullptr, safer = nullptr;
     BOOL ok = CreateRestrictedToken(t, LUA_TOKEN, 0, nullptr, 0, nullptr, 0, nullptr, &lua);
     printf("restricted: %d\n", ok);

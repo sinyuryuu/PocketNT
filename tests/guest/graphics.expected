@@ -8,13 +8,42 @@ Direct3D, flip model: client area 320x240
   pixel 90,60 is 0000ff
   pixel 90,180 is ff0000
   pixel 310,10 is 00ff00
+Direct3D, frames that change in parts: client area 320x240
+  feature level b000
+  pixel 90,60 is 00ffff
+  pixel 90,180 is ff0000
+  pixel 310,10 is ff00ff
 Direct2D: client area 320x240
   pixel 160,150 is ff0000
   pixel 85,105 is ffffff
   the text has a plausible amount of ink
   on a bitmap of GDI's: text
+  Cambria Math of GDI's: a collection, face 1, the same
+  Arial of GDI's: a file, face 0, the same
+  added from memory: 1
+  Ariax of GDI's: a file, face 0, the same
 DirectComposition: client area 320x240
   five frames shown
+  a large effect
+Windows.UI.Composition: client area 320x240
+  the commit is complete
+  as it is: ffffff 0000ff 00ff00 00ff00 00ff00 ff0000 ffffff, above ffffff
+  filling: 0000ff 0000ff 00ff00 00ff00 00ff00 ff0000 ff0000, above 00ff00
+  inside: 0000ff 0000ff 00ff00 00ff00 00ff00 ff0000 ff0000, above ffffff
+  around: 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above 00ff00
+  nine parts: 0000ff 00ff00 00ff00 00ff00 00ff00 00ff00 ff0000, above 00ff00
+  a border: ff0000 ffffff ffffff ffffff ffffff ffffff ff0000, above ff0000
+  clipped: ffffff ffffff 000000 000000 000000 000000 ffffff, above ffffff
+  a quarter: ffffff ff00ff
+  another middle: 0000ff 0000ff 00ff00 ffff00 00ff00 ff0000 ff0000, above 00ff00
+  at the start: 8080ff 8080ff 8080ff 8080ff 8080ff ffffff ffffff, above 8080ff
+  told of the trackers: 490,490 times 1 as asked; 0,490 times 1, now at 0,490
+  further on: ffffff 80ff80 80ff80 80ff80 80ff80 80ff80 ffffff, above ffffff
+  told of the trackers: 990,990 times 2 as asked; 0,990 times 2, now at 0,990
+  twice as large: ffffff 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above ffffff
+  a limit by a formula: ffffff 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above ffffff
+  half: 808080, inverted: 00ff00, turned: 00ffff ff00ff
+  a hidden window: ffffff, shown: 0000ff
 exit code 0
 Direct3D, blt model: client area 320x240
   feature level b000
@@ -26,12 +55,41 @@ Direct3D, flip model: client area 320x240
   pixel 90,60 is 0000ff
   pixel 90,180 is ff0000
   pixel 310,10 is 00ff00
+Direct3D, frames that change in parts: client area 320x240
+  feature level b000
+  pixel 90,60 is 00ffff
+  pixel 90,180 is ff0000
+  pixel 310,10 is ff00ff
 Direct2D: client area 320x240
   pixel 160,150 is ff0000
   pixel 85,105 is ffffff
   the text has a plausible amount of ink
   on a bitmap of GDI's: text
+  Cambria Math of GDI's: a collection, face 1, the same
+  Arial of GDI's: a file, face 0, the same
+  added from memory: 1
+  Ariax of GDI's: a file, face 0, the same
 DirectComposition: client area 320x240
   five frames shown
+  a large effect
+Windows.UI.Composition: client area 320x240
+  the commit is complete
+  as it is: ffffff 0000ff 00ff00 00ff00 00ff00 ff0000 ffffff, above ffffff
+  filling: 0000ff 0000ff 00ff00 00ff00 00ff00 ff0000 ff0000, above 00ff00
+  inside: 0000ff 0000ff 00ff00 00ff00 00ff00 ff0000 ff0000, above ffffff
+  around: 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above 00ff00
+  nine parts: 0000ff 00ff00 00ff00 00ff00 00ff00 00ff00 ff0000, above 00ff00
+  a border: ff0000 ffffff ffffff ffffff ffffff ffffff ff0000, above ff0000
+  clipped: ffffff ffffff 000000 000000 000000 000000 ffffff, above ffffff
+  a quarter: ffffff ff00ff
+  another middle: 0000ff 0000ff 00ff00 ffff00 00ff00 ff0000 ff0000, above 00ff00
+  at the start: 8080ff 8080ff 8080ff 8080ff 8080ff ffffff ffffff, above 8080ff
+  told of the trackers: 490,490 times 1 as asked; 0,490 times 1, now at 0,490
+  further on: ffffff 80ff80 80ff80 80ff80 80ff80 80ff80 ffffff, above ffffff
+  told of the trackers: 990,990 times 2 as asked; 0,990 times 2, now at 0,990
+  twice as large: ffffff 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above ffffff
+  a limit by a formula: ffffff 00ff00 00ff00 00ff00 00ff00 00ff00 00ff00, above ffffff
+  half: 808080, inverted: 00ff00, turned: 00ffff ff00ff
+  a hidden window: ffffff, shown: 0000ff
 exit code 0
 [exit 0]

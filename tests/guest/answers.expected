@@ -17,6 +17,7 @@ hidden: 0, set with a length c0000004, without 0, then 1
 region: 0, 100000 reserved, 3000 committed
 extra bytes: 11111111, 33333333, 22222222
 past the end: 1413
+64-bit longs: wnd 0/1413, cls 0/1413, ptr 123456789abcdef0
 graphics mode: 1, then 2
 counters: 0
 % Processor Time: a value
@@ -25,6 +26,7 @@ counters: 0
 Actual Frequency: a value
 name by id: 0 answers.exe
 processes keep the time they began: yes
+processes say what kind they are: yes
 trace before: 4201, start: 0 with a number, query: 0 128 KB, stop: 0, after: 4201
 groups: 0 error 122, then 1: 1, the first 0
 caches: the same both ways, odd 0

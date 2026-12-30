@@ -32,6 +32,12 @@ zig c++ -target $cpu-windows-gnu -std=c++20 -O2 -s -fno-exceptions -fno-rtti -sh
     -o build/guest/pntsxs$to.dll driver/sxs/cache.cpp driver/sxs/pntsxs.rc driver/sxs/pntsxs.def -lole32 -lshlwapi -luser32
 rm -f build/guest/pntsxs$to.lib build/guest/pntsxs$to.pdb
 echo "[driver] build/guest/pntsxs$to.dll"
+# pntui.dll, which tells programs where they have scrolled to, as Windows' window manager would.
+zig c++ -target $cpu-windows-gnu -std=c++20 -O2 -s -fno-exceptions -fno-rtti -fms-extensions -shared \
+    -Wall -Wno-unused-parameter -Wno-missing-field-initializers \
+    -o build/guest/pntui$to.dll driver/ui/tracker.cpp driver/ui/pntui.def
+rm -f build/guest/pntui$to.lib build/guest/pntui$to.pdb
+echo "[driver] build/guest/pntui$to.dll"
 }
 build aarch64 "" & a=$!
 build x86_64 64 & b=$!

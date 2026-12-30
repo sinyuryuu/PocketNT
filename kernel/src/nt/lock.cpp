@@ -4,6 +4,9 @@
 #include <fcntl.h>
 #include <time.h>
 
+#include <utility>
+#include <vector>
+
 #include "../file.hpp"
 #include "../image.hpp"
 #include "../ke.hpp"
@@ -59,6 +62,37 @@ int set_lock(int fd, struct flock l) {
         r = fcntl(fd, F_OFD_SETLK, &l);
     }
     return r;
+}
+
+using Span = std::pair<u64, u64>;  // inclusive host byte range [start, end]
+
+bool host_span(u64 at, u64 len, Span& out) {
+    struct flock l = {};
+    if (!len || !host_range(at, len, l)) return false;
+    out = {static_cast<u64>(l.l_start), static_cast<u64>(l.l_start + l.l_len - 1)};
+    return true;
+}
+
+std::vector<Span> subtract_span(std::vector<Span> spans, Span cut) {
+    std::vector<Span> out;
+    for (auto [s, e] : spans) {
+        if (cut.second < s || cut.first > e) {
+            out.push_back({s, e});
+        } else {
+            if (cut.first > s) out.push_back({s, cut.first - 1});
+            if (cut.second < e) out.push_back({cut.second + 1, e});
+        }
+    }
+    return out;
+}
+
+int set_span_lock(int fd, Span sp, short type) {
+    struct flock l = {};
+    l.l_type = type;
+    l.l_whence = SEEK_SET;
+    l.l_start = static_cast<off_t>(sp.first);
+    l.l_len = static_cast<off_t>(sp.second - sp.first + 1);
+    return set_lock(fd, l);
 }
 
 }  // namespace
@@ -137,15 +171,48 @@ NTSYS(NtLockFile) {
     for (u32 wait_ms = 1;; wait_ms = std::min(wait_ms * 2, 20u)) {
         {
             std::lock_guard lk(f->mu);
-            bool clash = false;  // the host lets one handle lock over its own locks, Windows does not
-            for (auto& r : f->locks)
-                if (len && r.len && (exclusive || r.exclusive) && at <= r.at + (r.len - 1) && r.at <= at + (len - 1))
-                    clash = true;
-            if (!clash && (!len || set_lock(f->fd, l) == 0)) {
-                f->locks.push_back({at, len, exclusive});
-                break;
+            bool clash = false;  // the host lets one handle lock over its own locks; Windows only allows a shared lock over the same handle's exclusive lock
+            if (exclusive && len) {
+                for (auto& r : f->locks)
+                    if (r.len && at <= r.at + (r.len - 1) && r.at <= at + (len - 1))
+                        clash = true;
             }
-            if (!clash && errno != EAGAIN && errno != EACCES) return errno_status(errno);
+            if (!clash) {
+                bool ok = true;
+                int err = 0;
+                if (len) {
+                    if (exclusive) {
+                        if (set_lock(f->fd, l) != 0) {
+                            ok = false;
+                            err = errno;
+                        }
+                    } else {
+                        // Only acquire host read locks on bytes not already locked by this handle, so an existing exclusive lock is not downgraded.
+                        Span sp;
+                        std::vector<Span> need;
+                        if (host_span(at, len, sp)) need.push_back(sp);
+                        for (auto& r : f->locks) {
+                            Span rs;
+                            if (host_span(r.at, r.len, rs)) need = subtract_span(std::move(need), rs);
+                        }
+                        std::vector<Span> acquired;
+                        for (auto part : need) {
+                            if (set_span_lock(f->fd, part, F_RDLCK) != 0) {
+                                ok = false;
+                                err = errno;
+                                for (auto done : acquired) set_span_lock(f->fd, done, F_UNLCK);
+                                break;
+                            }
+                            acquired.push_back(part);
+                        }
+                    }
+                }
+                if (ok) {
+                    f->locks.push_back({at, len, exclusive});
+                    break;
+                }
+                if (err != EAGAIN && err != EACCES) return errno_status(err);
+            }
         }
         if (at_once) return kNotGranted;
         timespec ts{0, long(wait_ms) * 1000000};
@@ -163,19 +230,30 @@ NTSYS(NtUnlockFile) {
     if (!c.arg(2) || !c.arg(3)) return st::INVALID_PARAMETER;
     u64 at = *gp<u64>(c.arg(2)), len = *gp<u64>(c.arg(3));
     std::lock_guard lk(f->mu);
-    auto it = std::find_if(f->locks.begin(), f->locks.end(), [&](auto& r) { return r.at == at && r.len == len; });
+    // When both an exclusive and a shared lock match, Windows unlocks the exclusive one first (atomic downgrade).
+    auto it = std::find_if(f->locks.begin(), f->locks.end(), [&](auto& r) { return r.at == at && r.len == len && r.exclusive; });
+    if (it == f->locks.end())
+        it = std::find_if(f->locks.begin(), f->locks.end(), [&](auto& r) { return r.at == at && r.len == len; });
     if (it == f->locks.end()) return kNotLocked;
+    const bool was_exclusive = it->exclusive;
     f->locks.erase(it);
-    struct flock l = {};
-    if (len && host_range(at, len, l)) {
-        l.l_type = F_UNLCK;
-        set_lock(f->fd, l);
-        // Shared locks of this handle that overlap the range still hold.
+    Span sp;
+    if (host_span(at, len, sp)) {
+        std::vector<Span> none = {sp};
         for (auto& r : f->locks) {
-            if (!r.len || at > r.at + (r.len - 1) || r.at > at + (len - 1)) continue;
-            host_range(r.at, r.len, l);
-            l.l_type = r.exclusive ? F_WRLCK : F_RDLCK;
-            set_lock(f->fd, l);
+            Span rs;
+            if (host_span(r.at, r.len, rs)) none = subtract_span(std::move(none), rs);
+        }
+        for (auto part : none) set_span_lock(f->fd, part, F_UNLCK);
+        if (was_exclusive) {
+            // Downgrade bytes that are still held only by shared locks on this handle from F_WRLCK to F_RDLCK.
+            std::vector<Span> downgrade = {sp};
+            for (auto part : none) downgrade = subtract_span(std::move(downgrade), part);
+            for (auto& r : f->locks) {
+                Span rs;
+                if (r.exclusive && host_span(r.at, r.len, rs)) downgrade = subtract_span(std::move(downgrade), rs);
+            }
+            for (auto part : downgrade) set_span_lock(f->fd, part, F_RDLCK);
         }
     }
     put_iosb(c.arg(1), st::SUCCESS, 0);

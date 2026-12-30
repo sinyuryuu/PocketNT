@@ -158,22 +158,13 @@ SplitLock::~SplitLock() {
     g_split.clear(std::memory_order_release);
 }
 
-bool run_unaligned_atomic(ucontext_t* uc) {
+namespace {
+
+// Puts after(what is there) at an address that need not be aligned, and gives what was there.
+template <class F>
+u64 change_unaligned(u64 at, u32 bytes, F after) {
     using Both = unsigned __int128;  // the 16 bytes the value lies in: they change at once, so nobody sees half of it
-    auto& m = uc->uc_mcontext;
-    const u32 w = *reinterpret_cast<const u32*>(m.pc), op = w >> 12 & 0xF;
-    const bool compare = is_cas(w) && (w >> 23 & 1);  // not CASP
-    if (!compare && (!is_one(w) || (op > 3 && op != 8))) return false;
-    const u32 s = w >> 16 & 31, n = w >> 5 & 31, t = w & 31, bytes = 1u << (w >> 30);
-    const u64 at = n == 31 ? u64(m.sp) : u64(m.regs[n]);
-    if (!AddressSpace::get().writable(at, bytes)) return false;
     const u64 low = ~0ull >> (64 - 8 * bytes);
-    auto get = [&](u32 r) { return r == 31 ? 0 : u64(m.regs[r]) & low; };
-    const u64 v = get(s), other = get(t);
-    auto after = [&](u64 was) {
-        if (compare) return was == v ? other : was;
-        return op == 0 ? (was + v) & low : op == 1 ? was & ~v : op == 2 ? was ^ v : op == 3 ? was | v : v;
-    };
     u64 was = 0;
     if ((at & 15) + bytes > 16) {
         SplitLock lock;
@@ -193,6 +184,31 @@ bool run_unaligned_atomic(ucontext_t* uc) {
             cas_pair(p, is, now);
         } while (is[0] != expected[0] || is[1] != expected[1]);
     }
+    return was;
+}
+
+}  // namespace
+
+bool store_if_same(u64 at, u32 bytes, u64 expected, u64 value) {
+    return change_unaligned(at, bytes, [&](u64 was) { return was == expected ? value : was; }) == expected;
+}
+
+bool run_unaligned_atomic(ucontext_t* uc) {
+    auto& m = uc->uc_mcontext;
+    const u32 w = *reinterpret_cast<const u32*>(m.pc), op = w >> 12 & 0xF;
+    const bool compare = is_cas(w) && (w >> 23 & 1);  // not CASP
+    if (!compare && (!is_one(w) || (op > 3 && op != 8))) return false;
+    const u32 s = w >> 16 & 31, n = w >> 5 & 31, t = w & 31, bytes = 1u << (w >> 30);
+    const u64 at = n == 31 ? u64(m.sp) : u64(m.regs[n]);
+    if (!AddressSpace::get().writable(at, bytes)) return false;
+    const u64 low = ~0ull >> (64 - 8 * bytes);
+    auto get = [&](u32 r) { return r == 31 ? 0 : u64(m.regs[r]) & low; };
+    const u64 v = get(s), other = get(t);
+    auto after = [&](u64 was) {
+        if (compare) return was == v ? other : was;
+        return op == 0 ? (was + v) & low : op == 1 ? was & ~v : op == 2 ? was ^ v : op == 3 ? was | v : v;
+    };
+    const u64 was = change_unaligned(at, bytes, after);
     if (const u32 r = compare ? s : t; r != 31) m.regs[r] = was;
     m.pc += 4;
     return true;

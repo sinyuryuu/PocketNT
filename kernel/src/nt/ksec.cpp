@@ -197,7 +197,7 @@ static NTSTATUS provider_registration(u64 in, u32 in_len, u64 out, u32 out_len, 
         std::u16string image(reinterpret_cast<const char16_t*>(file->data.data()), file->data.size() / 2);
         reg_load(*key);
         std::vector<RegNode*> interfaces;
-        for (auto& k : key->kids)
+        for (auto& k : reg_kids(*key))
             if (u32 id = static_cast<u32>(std::strtoul(narrow(k->name).c_str(), nullptr, 16)); id && (!wanted || id == wanted))
                 interfaces.push_back(k.get());
         if (interfaces.empty()) continue;

@@ -1,4 +1,5 @@
 // Drawing: raster operations, lines, text, bitmaps, and the NtGdi services behind them.
+#include "blend.hpp"
 #include "draw.hpp"
 
 #include <cmath>
@@ -16,15 +17,7 @@ namespace pn::win32k {
 namespace {
 
 // A ternary raster operation on 24-bit pixel values.
-inline u32 rop3(u32 code, u32 p, u32 s, u32 d) {
-    u32 r = 0;
-    for (u32 k = 0; k < 8; ++k) {
-        if (!(code >> k & 1)) continue;
-        u32 m = ((k & 4) ? p : ~p) & ((k & 2) ? s : ~s) & ((k & 1) ? d : ~d);
-        r |= m;
-    }
-    return r;  // the fourth byte too: it may be alpha, which programs that use it get back
-}
+inline u32 rop3(u32 code, u32 p, u32 s, u32 d) { return rop3_fast(code, p, s, d); }
 
 u32 brush_pixel(Dc& d, u64 hbrush, bool& null) {
     null = false;
@@ -83,7 +76,7 @@ void fill(Dc& d, const Rect& r0, u32 pixel, u32 rop) {
         for (i32 y = r.top; y < r.bottom; ++y) {
             u32* row = b.row(y);
             if (code == 0xF0) std::fill(row + r.left, row + r.right, pixel);
-            else for (i32 x = r.left; x < r.right; ++x) row[x] = rop3(code, pixel, 0, row[x]);
+            else fill_rop_row(row + r.left, r.width(), pixel, code);
         }
     }
     touched(d, done);
@@ -203,7 +196,6 @@ i32 draw_text(Dc& d, FontInstance& f, i32 x, i32 baseline, const char16_t* s, si
     i32 pen = x;
     bool mono = bm.bpp == 1;  // no smoothing: a point is on or off
     if (mono) pixel = (pixel >> 16 & 0xFF) + (pixel >> 8 & 0xFF) + (pixel & 0xFF) > 382 ? 0xFFFFFF : 0;
-    u32 sr = pixel >> 16 & 0xFF, sg = pixel >> 8 & 0xFF, sb = pixel & 0xFF;
     for (size_t i = 0; i < n; ++i) {
         u32 cp = s[i];
         size_t at = i;
@@ -212,26 +204,19 @@ i32 draw_text(Dc& d, FontInstance& f, i32 x, i32 baseline, const char16_t* s, si
         i32 gx = pen + g.left, gy = baseline - g.top;
         Rect box = intersect(Rect{gx, gy, gx + g.width, gy + g.height}, all);
         done = unite(done, box);
-        if (!box.empty()) for (const Rect& b : d.clips) for (i32 yy = 0; yy < g.height; ++yy) {
-            i32 py = gy + yy;
-            if (py < b.top || py >= b.bottom) continue;
-            u32* row = bm.row(py);
-            const u8* a = g.alpha.data() + size_t(yy) * g.width;
-            for (i32 xx = 0; xx < g.width; ++xx) {
-                i32 px = gx + xx;
-                if (px < b.left || px >= b.right || !a[xx]) continue;
-                u32 al = a[xx];
-                if (mono && al < 100) continue;
-                if (al >= 250 || mono) {
-                    row[px] = pixel;
+        if (!box.empty()) for (const Rect& b : d.clips) {
+            const i32 yy0 = std::max(0, b.top - gy), yy1 = std::min(g.height, b.bottom - gy);
+            const i32 xx0 = std::max(0, b.left - gx), xx1 = std::min(g.width, b.right - gx);
+            for (i32 yy = yy0; yy < yy1; ++yy) {
+                u32* row = bm.row(gy + yy) + gx;
+                const u8* a = g.alpha.data() + size_t(yy) * g.width;
+                if (!mono) {
+                    text_alpha_row(row + xx0, a + xx0, xx1 - xx0, pixel);
                     continue;
                 }
-                u32 dst = row[px];
-                u32 dr = dst >> 16 & 0xFF, dg = dst >> 8 & 0xFF, db = dst & 0xFF;
-                dr = (sr * al + dr * (255 - al)) / 255;
-                dg = (sg * al + dg * (255 - al)) / 255;
-                db = (sb * al + db * (255 - al)) / 255;
-                row[px] = (dr << 16) | (dg << 8) | db;
+                for (i32 xx = xx0; xx < xx1; ++xx) {
+                    if (a[xx] >= 100) row[xx] = pixel;
+                }
             }
         }
         pen += dx ? dx[at] : g.advance;
@@ -346,6 +331,9 @@ static std::shared_ptr<Bitmap> shrink(Bitmap& from, const Rect& part, i32 cx, i3
         if (s.first == s.last) return s.head + s.tail - 256;
         return i == s.first ? s.head : i == s.last ? s.tail : 256;
     };
+    std::vector<u64> wide(cx, 0);
+    for (i32 x = 0; x < cx; ++x)
+        for (i32 i = columns[x].first; i <= columns[x].last; ++i) wide[x] += weight(columns[x], i);
     auto out = std::make_shared<Bitmap>();
     out->width = cx;
     out->height = cy;
@@ -370,9 +358,7 @@ static std::shared_ptr<Bitmap> shrink(Bitmap& from, const Rect& part, i32 cx, i3
                 }
         }
         for (i32 x = 0; x < cx; ++x) {
-            u64 wide = 0;
-            for (i32 i = columns[x].first; i <= columns[x].last; ++i) wide += weight(columns[x], i);
-            const u64 all = wide * tall;
+            const u64 all = wide[x] * tall;
             const u64* s = &sum[size_t(x) * 4];
             out->pixels[size_t(y) * cx + x] = static_cast<u32>((s[0] + all / 2) / all | (s[1] + all / 2) / all << 8 |
                                                              (s[2] + all / 2) / all << 16 | (s[3] + all / 2) / all << 24);
@@ -382,7 +368,7 @@ static std::shared_ptr<Bitmap> shrink(Bitmap& from, const Rect& part, i32 cx, i3
 }
 
 void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cxs, i32 cys, u32 rop,
-          const PixelOp* op) {
+          const PixelOp* op, RowOp row_op, u64 row_ctx) {
     if (!dst.surface || !cx || !cy) return;
     u32 code = rop >> 16 & 0xFF;
     bool null = false;
@@ -421,10 +407,13 @@ void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cx
     i32 sx0 = part.left, sy0 = part.top;
     if (sb && sb->row(0) == db.row(0)) {
         copy.assign(size_t(cxs) * cys, 0);
-        for (i32 j = 0; j < cys; ++j)
-            for (i32 i = 0; i < cxs; ++i)
-                if (sx0 + i >= 0 && sx0 + i < sb->width && sy0 + j >= 0 && sy0 + j < sb->height)
-                    copy[size_t(j) * cxs + i] = sb->row(sy0 + j)[sx0 + i];
+        const i32 lo = std::max(0, -sx0), hi = std::min(cxs, sb->width - sx0);
+        if (lo < hi) {
+            const size_t bytes = size_t(hi - lo) * 4;
+            for (i32 j = 0; j < cys; ++j)
+                if (sy0 + j >= 0 && sy0 + j < sb->height)
+                    std::memcpy(copy.data() + size_t(j) * cxs + lo, sb->row(sy0 + j) + sx0 + lo, bytes);
+        }
     }
     Rect done;
     for (const Rect& k : dst.clips) {
@@ -440,10 +429,17 @@ void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cx
                 if (sy0 + j < 0 || sy0 + j >= sb->height) continue;
                 from = copy.empty() ? sb->row(sy0 + j) + sx0 : copy.data() + size_t(j) * cxs;
             }
-            if (sb && code == 0xCC && !mono && !to_mono && !op && cxs == cx && !mx && sx0 + (r.left - to.left) >= 0 &&
+            if (sb && !mono && !to_mono && cxs == cx && !mx && sx0 + (r.left - to.left) >= 0 &&
                 sx0 + (r.right - to.left) <= sb->width) {
-                std::memcpy(row + r.left, from + (r.left - to.left), size_t(r.width()) * 4);
-                continue;
+                const u32* srow = from + (r.left - to.left);
+                if (!op) {
+                    blit_rop_row(row + r.left, srow, r.width(), pat, code);
+                    continue;
+                }
+                if (row_op && code == 0xCC) {
+                    row_op(row + r.left, srow, r.width(), row_ctx);
+                    continue;
+                }
             }
             for (i32 px = r.left; px < r.right; ++px) {
                 u32 s = 0;
@@ -500,8 +496,7 @@ void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rg
                 if (!rgba && opaque)
                     for (i32 i = 0; i < n; ++i) out[i] = in[i] | opaque;
                 else if (!rgba) std::memcpy(out, in, size_t(n) * 4);
-                else
-                    for (i32 i = 0; i < n; ++i) out[i] = (in[i] & 0xFF00FF00) | (in[i] >> 16 & 0xFF) | (in[i] & 0xFF) << 16 | opaque;
+                else swap_rb_row(out, in, n, opaque);
                 continue;
             }
             const i32* col = column.data() + (r.left - at.left);
@@ -696,29 +691,35 @@ static std::vector<Point> flatten_bezier(const std::vector<Point>& c) {
     return v;
 }
 
-// Alternate fill, a scan line at a time, sampling at pixel centres.
-Rects polygon_rects(const std::vector<Point>& v) {
+// A scan line at a time, sampling at pixel centres.
+Rects polygon_rects(const Point* p, const u32* counts, u32 n, bool winding) {
     Rects out;
-    if (v.size() < 3) return out;
-    i32 top = v[0].y, bottom = v[0].y;
-    for (auto& q : v) {
-        top = std::min(top, q.y);
-        bottom = std::max(bottom, q.y);
-    }
+    i32 top = INT32_MAX, bottom = INT32_MIN;
+    for (u32 k = 0, at = 0; k < n; ++k)
+        for (const u32 end = at + counts[k]; at < end; ++at) top = std::min(top, p[at].y), bottom = std::max(bottom, p[at].y);
+    if (top >= bottom) return out;
     bottom = std::min(bottom, top + 32768);
     size_t before = 0;  // first rectangle of the line above
     for (i32 y = top; y < bottom; ++y) {
-        std::vector<double> xs;
+        std::vector<std::pair<double, int>> edges;  // where one crosses the line, and whether it goes down or up
         double yc = y + 0.5;
-        for (size_t i = 0; i < v.size(); ++i) {
-            Point a = v[i], b = v[(i + 1) % v.size()];
-            if ((a.y <= yc) == (b.y <= yc)) continue;
-            xs.push_back(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y));
-        }
-        std::sort(xs.begin(), xs.end());
+        const Point* v = p;
+        for (u32 k = 0; k < n; v += counts[k++])
+            for (u32 i = 0; i < counts[k]; ++i) {
+                Point a = v[i], b = v[(i + 1) % counts[k]];
+                if ((a.y <= yc) == (b.y <= yc)) continue;
+                edges.push_back({a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y), a.y < b.y ? 1 : -1});
+            }
+        std::sort(edges.begin(), edges.end());
         Rects line;
-        for (size_t i = 0; i + 1 < xs.size(); i += 2) {
-            Rect r{static_cast<i32>(std::ceil(xs[i] - 0.5)), y, static_cast<i32>(std::ceil(xs[i + 1] - 0.5)), y + 1};
+        double from = 0;
+        int in = 0;
+        for (auto& [x, way] : edges) {
+            const int was = in;
+            in = winding ? in + way : !in;
+            if (!was) from = x;
+            if (in) continue;
+            Rect r{static_cast<i32>(std::ceil(from - 0.5)), y, static_cast<i32>(std::ceil(x - 0.5)), y + 1};
             if (!r.empty()) line.push_back(r);
         }
         bool same = !line.empty() && out.size() - before == line.size();
@@ -732,6 +733,11 @@ Rects polygon_rects(const std::vector<Point>& v) {
         }
     }
     return out;
+}
+
+Rects polygon_rects(const std::vector<Point>& v) {
+    const u32 n = static_cast<u32>(v.size());
+    return polygon_rects(v.data(), &n, 1, false);
 }
 
 static void fill_polygon(Dc& d, const std::vector<Point>& v, u64 hbrush) {
@@ -881,8 +887,9 @@ NTSYS(NtGdiLineTo) {
     return 1;
 }
 
-// NtGdiPolyPolyDraw(hdc, POINT*, counts*, ncounts, type): 1 polygon, 2 polyline, 3 polybezier, 4 lineto
+// NtGdiPolyPolyDraw(hdc, POINT*, counts*, ncounts, type): 1 polygon, 2 polyline, 3 polybezier, 4 lineto, 6 a region (hdc: how it is filled)
 NTSYS(NtGdiPolyPolyDraw) {
+    if (c.arg32(4) == 6) return new_region(polygon_rects(gp<Point>(c.arg(1)), gp<u32>(c.arg(2)), c.arg32(3), c.arg32(0) == 2 /*WINDING*/));
     auto d = dc_of(c.arg(0));
     if (!d) return 0;
     u64 pts = c.arg(1), counts = c.arg(2);

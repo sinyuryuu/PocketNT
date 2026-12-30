@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Dieser Startbildschirm unterstützt keine Verknüpfungen.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Zeigergröße: %1$d %%</string>
     <string name="mouse_dock">Maustasten</string>
     <string name="mouse_dock_off">Tippen: linke Taste. Zwei Finger: rechte Taste. Lange drücken: ziehen.</string>
     <string name="mouse_left">Links</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Website</string>
     <string name="about_source">Quellcode auf GitHub</string>
     <string name="about_license">Lizenz: GNU GPL 3.0</string>
+    <string name="bar_external">Externer Bildschirm</string>
+    <string name="bar_external_phone">Smartphone-Bildschirm</string>
+    <string name="display_external_auto">Automatisch auf externem Bildschirm ausgeben</string>
+    <string name="display_external_auto_about">Sobald ein externer Monitor angeschlossen ist, erscheint Windows automatisch dort und das Smartphone wird zum Touchpad.</string>
+    <string name="display_external_fill">Externen Bildschirm ausfüllen (strecken)</string>
+    <string name="display_external_fill_about">Streckt den Desktop ohne schwarze Balken über den ganzen externen Bildschirm. Nützlich, wenn ein 16:10-Monitor ein 16:9-Signal erhält.</string>
+    <string name="external_none">Kein externer Bildschirm angeschlossen.</string>
+    <string name="external_pick">Externen Bildschirm auswählen</string>
+    <string name="external_failed">Windows konnte auf dem externen Bildschirm nicht angezeigt werden.</string>
+    <string name="external_notif_text">Externer Bildschirm: %1$s</string>
+    <string name="external_return_phone">Zurück zum Smartphone</string>
+    <string name="external_return_short">Smartphone</string>
+    <string name="external_touchpad_title">Touchpad-Modus</string>
+    <string name="external_touchpad_hint">1 Finger: bewegen · Tippen: klicken · 2 Finger: scrollen / Rechtsklick · Halten: ziehen</string>
 </resources>

@@ -154,6 +154,7 @@
     <string name="no_shortcuts">इस होम स्क्रीन पर शॉर्टकट नहीं जोड़े जा सकते.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">पॉइंटर का आकार: %1$d%%</string>
     <string name="mouse_dock">माउस बटन</string>
     <string name="mouse_dock_off">टैप: बायां बटन. दो उंगलियां: दायां बटन. दबाकर रखें: खींचें.</string>
     <string name="mouse_left">बायां</string>
@@ -323,4 +324,18 @@
     <string name="about_site">वेबसाइट</string>
     <string name="about_source">GitHub पर सोर्स कोड</string>
     <string name="about_license">लाइसेंस: GNU GPL 3.0</string>
+    <string name="bar_external">बाहरी स्क्रीन</string>
+    <string name="bar_external_phone">फ़ोन की स्क्रीन</string>
+    <string name="display_external_auto">बाहरी डिस्प्ले पर अपने आप दिखाएँ</string>
+    <string name="display_external_auto_about">बाहरी मॉनिटर जुड़ने पर Windows अपने आप उस पर दिखता है और फ़ोन टचपैड बन जाता है।</string>
+    <string name="display_external_fill">बाहरी स्क्रीन भरें (फैलाएँ)</string>
+    <string name="display_external_fill_about">डेस्कटॉप को फैलाकर बाहरी डिस्प्ले को बिना काली पट्टियों के भरता है। तब उपयोगी जब 16:10 मॉनिटर को 16:9 सिग्नल मिले।</string>
+    <string name="external_none">कोई बाहरी डिस्प्ले नहीं जुड़ा है।</string>
+    <string name="external_pick">बाहरी डिस्प्ले चुनें</string>
+    <string name="external_failed">बाहरी स्क्रीन पर Windows नहीं दिखाया जा सका।</string>
+    <string name="external_notif_text">बाहरी डिस्प्ले: %1$s</string>
+    <string name="external_return_phone">फ़ोन पर लौटें</string>
+    <string name="external_return_short">फ़ोन</string>
+    <string name="external_touchpad_title">टचपैड मोड</string>
+    <string name="external_touchpad_hint">1 उँगली: हिलाएँ · टैप: क्लिक · 2 उँगलियाँ: स्क्रॉल / राइट क्लिक · दबाए रखें: खींचें</string>
 </resources>

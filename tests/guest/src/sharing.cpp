@@ -82,6 +82,28 @@ int main(int argc, char **) {
     removal("while it is open");
     CloseHandle(h);
 
+    // Same handle: exclusive then shared lock, downgraded atomically on first unlock.
+    {
+        HANDLE a = open(R | W, SR | SW), b = open(R | W, SR | SW);
+        OVERLAPPED ov{};
+        BOOL ex1 = LockFileEx(a, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov);
+        BOOL sh1 = LockFileEx(a, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov);
+        BOOL b_sh_before = LockFileEx(b, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov);
+        UnlockFileEx(a, 0, 1, 0, &ov);
+        BOOL b_sh_after = LockFileEx(b, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov);
+        if (b_sh_after) UnlockFileEx(b, 0, 1, 0, &ov);
+        BOOL b_ex_after = LockFileEx(b, LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov);
+        UnlockFileEx(a, 0, 1, 0, &ov);
+        BOOL b_ex_final = LockFileEx(b, LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov);
+        if (b_ex_final) UnlockFileEx(b, 0, 1, 0, &ov);
+        BOOL sh_up = LockFileEx(a, LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov);
+        BOOL ex_up = LockFileEx(a, LOCKFILE_FAIL_IMMEDIATELY | LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov);
+        if (sh_up) UnlockFileEx(a, 0, 1, 0, &ov);
+        printf("downgrade lock: %d %d %d %d %d, upgrade denied: %d\n", ex1 && sh1, b_sh_before, b_sh_after, b_ex_after, b_ex_final, sh_up && !ex_up);
+        CloseHandle(b);
+        CloseHandle(a);
+    }
+
     h = open(R, SR | SW | SD);
     HANDLE map = CreateFileMappingW(h, nullptr, PAGE_READONLY, 0, 0, nullptr);
     CloseHandle(h);

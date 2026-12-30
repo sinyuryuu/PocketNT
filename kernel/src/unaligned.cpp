@@ -4,11 +4,13 @@
 #include <unistd.h>
 
 #include <atomic>
+#include <cstring>
 #include <mutex>
 #include <unordered_map>
 
 #include "image.hpp"
 #include "log.hpp"
+#include "oldcpu.hpp"
 #include "vm.hpp"
 
 // The encodings are those of the Arm Architecture Reference Manual (DDI 0487), "Loads and stores".
@@ -29,6 +31,19 @@ struct Pool {
 Pool g_pools[kPools];
 std::mutex g_lock;
 std::unordered_map<u64, u64> g_detours;  // by the address of the instruction; under g_lock
+std::unordered_map<u64, u32> g_stores;   // the exclusive stores in whose place a breakpoint may stand; under g_lock
+
+constexpr u32 kStoreStop = 0xD4200000 | 0xF7A1 << 5;  // brk
+constexpr u32 kLoopReach = 32;                        // instructions from an exclusive load to its store
+bool is_exclusive_load(u32 w) { return (w & 0x3FFF7C00) == 0x085F7C00; }    // LDXR, LDAXR
+bool is_exclusive_store(u32 w) { return (w & 0x3FE07C00) == 0x08007C00; }  // STXR, STLXR
+
+// What an exclusive load of this thread found, for the store that follows it.
+struct Loaded {
+    u64 at, value;
+    u32 bytes;
+};
+thread_local Loaded t_loaded;
 
 // The ones with an offset: STLUR, LDAPUR, and the loads that extend the sign, of which not every size has both.
 bool has_offset(u32 w) { return (w & 0x3F200C00) == 0x19000000 && (w >> 22 & 3) + (w >> 30) < 5; }
@@ -88,6 +103,72 @@ u64 room_near(u64 pc) {
 }
 
 }  // namespace
+
+bool run_unaligned_exclusive(ucontext_t* uc) {
+    auto& m = uc->uc_mcontext;
+    const u64 pc = m.pc;
+    const u32 w = word_at(pc);
+    if (!is_exclusive_load(w)) return false;
+    const u32 n = w >> 5 & 31, t = w & 31, bytes = 1u << (w >> 30);
+    const u64 at = n == 31 ? u64(m.sp) : u64(m.regs[n]);
+    auto& as = AddressSpace::get();
+    if (!(at & (bytes - 1)) || !as.readable(at, bytes) || as.section_at(pc)) return false;
+    u64 store = 0;
+    u32 found = 0;
+    for (u64 p = pc + 4; p < pc + 4 * kLoopReach && as.readable(p, 4); p += 4) {
+        const u32 s = word_at(p);
+        std::lock_guard lk(g_lock);
+        if (s == kStoreStop) {  // another thread's
+            auto it = g_stores.find(p);
+            if (it == g_stores.end()) continue;
+            found = it->second;
+        } else {
+            found = s;
+        }
+        if (is_exclusive_store(found) && (found >> 5 & 31) == n && found >> 30 == w >> 30) {
+            g_stores[p] = found;
+            put_word(p, kStoreStop);
+            store = p;
+            break;
+        }
+    }
+    if (!store) return false;
+    u64 v = 0;
+    std::memcpy(&v, gp<void>(at), bytes);
+    std::atomic_thread_fence(std::memory_order_acquire);
+    t_loaded = {at, v, bytes};
+    if (t != 31) m.regs[t] = v;
+    m.pc += 4;
+    return true;
+}
+
+// A thread comes here from the breakpoint, or from the store itself: another thread may have put that back since, and there
+// are processors that stop it for its address. By then a third thread may have the breakpoint there again, which the
+// translator must not see. The instruction is put back at once, whoever got here: a thread with an aligned address, whose
+// load was the processor's own, is only told that its store was not done, and finds the store in its place when it tries again.
+bool run_stopped_store(ucontext_t* uc) {
+    auto& m = uc->uc_mcontext;
+    const u64 pc = m.pc;
+    u32 w;
+    {
+        std::lock_guard lk(g_lock);
+        auto it = g_stores.find(pc);
+        if (it == g_stores.end()) return false;
+        w = it->second;
+        const u32 now = word_at(pc);
+        if (now != w && now != kStoreStop) return false;  // other code has come here since
+        if (now != w) put_word(pc, w);
+    }
+    const u32 s = w >> 16 & 31, n = w >> 5 & 31, t = w & 31, bytes = 1u << (w >> 30);
+    const u64 at = n == 31 ? u64(m.sp) : u64(m.regs[n]);
+    bool stored = false;
+    if (t_loaded.at == at && t_loaded.bytes == bytes && AddressSpace::get().writable(at, bytes))
+        stored = store_if_same(at, bytes, t_loaded.value, t == 31 ? 0 : u64(m.regs[t]) & (~0ull >> (64 - 8 * bytes)));
+    t_loaded = {};
+    if (s != 31) m.regs[s] = !stored;
+    m.pc += 4;
+    return true;
+}
 
 void room_for_detours(u64 base, u64 size) {
     if (size != kCache || !(g_ec || g_wow)) return;

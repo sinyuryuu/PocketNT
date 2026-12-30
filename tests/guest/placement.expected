@@ -10,6 +10,11 @@ maximized and back
   show 1, normal 80,30 500x260, now 80,30 500x260
 put back where it was: yes
 the least size: 240x180
+a dialog: moved into sight, 300x200
+a dialog: moved into sight, 300x200
+a dialog: as placed, 300x200
+minimized with a taskbar: -32000,-32000
+back in sight: yes
 the same 9 times, different 0 times, sizes heard: yes
 exit code 0
 [exit 0]

@@ -209,6 +209,46 @@ void start(const Program &p) {
     ui::open(p.path.c_str());
 }
 
+bool run_limited(const wchar_t *path, const wchar_t *args, const wchar_t *dir) {
+    HANDLE mine = nullptr, less = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ALL_ACCESS, &mine)) return false;
+    bool ok = false;
+    if (CreateRestrictedToken(mine, LUA_TOKEN, 0, nullptr, 0, nullptr, 0, nullptr, &less)) {
+        std::wstring line = L"\"" + std::wstring(path) + L"\"" + (*args ? L" " : L"") + args;
+        STARTUPINFOW si{};
+        si.cb = sizeof si;
+        PROCESS_INFORMATION pi{};
+        ok = CreateProcessAsUserW(less, path, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, *dir ? dir : nullptr, &si, &pi);
+        if (ok) CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+        CloseHandle(less);
+    }
+    CloseHandle(mine);
+    return ok;
+}
+
+static const std::wstring &file_of(const Program &p) { return p.target.empty() ? p.path : p.target; }
+
+bool can_limit(const Program &p) { return p.place.empty() && same(PathFindExtensionW(file_of(p).c_str()), L".exe"); }
+
+void start_limited(const Program &p) {
+    wchar_t args[2048] = L"", dir[MAX_PATH] = L"", raw[MAX_PATH] = L"";
+    IShellLinkW *link = nullptr;
+    if (same(PathFindExtensionW(p.path.c_str()), L".lnk") &&
+        SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, reinterpret_cast<void **>(&link)))) {
+        IPersistFile *file = nullptr;
+        if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void **>(&file)))) {
+            if (SUCCEEDED(file->Load(p.path.c_str(), STGM_READ))) {
+                link->GetArguments(args, ARRAYSIZE(args));
+                if (SUCCEEDED(link->GetWorkingDirectory(raw, MAX_PATH))) ExpandEnvironmentStringsW(raw, dir, MAX_PATH);
+            }
+            file->Release();
+        }
+        link->Release();
+    }
+    if (!PathIsDirectoryW(dir)) SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, 0, dir);
+    run_limited(file_of(p).c_str(), args, dir);
+}
+
 static std::string utf8(const std::wstring &s) {
     std::string out(WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0, nullptr, nullptr), '\0');
     WideCharToMultiByte(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), static_cast<int>(out.size()), nullptr, nullptr);

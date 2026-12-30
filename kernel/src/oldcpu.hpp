@@ -22,6 +22,8 @@ bool run_atomic(ucontext_t* uc);
 bool atomic_only_reads(u32 instruction);
 // The same for an address that is not aligned, which processors before ARMv8.4 refuse and x64 programs count on.
 bool run_unaligned_atomic(ucontext_t* uc);
+// Puts value at an address that need not be aligned, in one piece, if expected is there; says whether it did.
+bool store_if_same(u64 at, u32 bytes, u64 expected, u64 value);
 // Held for what reaches beyond 16 bytes, which no instruction changes at once. Those that hold it exclude each other; other
 // instructions see the two halves change one after the other.
 struct SplitLock {

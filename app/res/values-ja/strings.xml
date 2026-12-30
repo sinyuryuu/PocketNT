@@ -134,6 +134,7 @@
     <string name="bar_desktop">デスクトップへ</string>
     <string name="no_window">先にプログラムを開いてください。</string>
     <string name="no_shortcuts">このホーム画面にはショートカットを追加できません。</string>
+    <string name="pointer_size">ポインターのサイズ: %1$d%%</string>
     <string name="mouse_dock">マウスボタン</string>
     <string name="mouse_dock_off">タップ: 左ボタン。2 本指: 右ボタン。長押し: ドラッグ。</string>
     <string name="mouse_left">左</string>
@@ -291,4 +292,18 @@
     <string name="about_site">ウェブサイト</string>
     <string name="about_source">GitHub のソースコード</string>
     <string name="about_license">ライセンス: GNU GPL 3.0</string>
+    <string name="bar_external">外部画面</string>
+    <string name="bar_external_phone">スマートフォンの画面</string>
+    <string name="display_external_auto">外部ディスプレイに自動で出力</string>
+    <string name="display_external_auto_about">外部モニターを接続すると Windows を自動的にそちらへ表示し、スマートフォンをタッチパッドにします。</string>
+    <string name="display_external_fill">外部画面いっぱいに表示（引き伸ばし）</string>
+    <string name="display_external_fill_about">デスクトップを引き伸ばし、黒帯なしで外部ディスプレイ全体に表示します。16:10 のモニターに 16:9 の信号が届く場合に便利です。</string>
+    <string name="external_none">外部ディスプレイが接続されていません。</string>
+    <string name="external_pick">外部ディスプレイを選択</string>
+    <string name="external_failed">外部画面に Windows を表示できませんでした。</string>
+    <string name="external_notif_text">外部ディスプレイ: %1$s</string>
+    <string name="external_return_phone">スマートフォンに戻す</string>
+    <string name="external_return_short">スマートフォン</string>
+    <string name="external_touchpad_title">タッチパッドモード</string>
+    <string name="external_touchpad_hint">1 本指: 移動 · タップ: クリック · 2 本指: スクロール / 右クリック · 長押し: ドラッグ</string>
 </resources>

@@ -1,9 +1,10 @@
-// Direct3D 11 through WARP, Direct2D with DirectWrite, and DirectComposition: draws in a window
+// Direct3D 11 through WARP, Direct2D with DirectWrite, DirectComposition and Windows.UI.Composition: draws in a window
 // and looks at the pixels that arrive.
 #include <windows.h>
 #include <initguid.h>
+#include <asyncinfo.h>
 #include <d2d1.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <dcomp.h>
 #include <dwrite.h>
@@ -40,7 +41,8 @@ static const char kShaders[] =
     "float4 ps(float4 p : SV_Position) : SV_Target { return p.y < 120 ? float4(1, 0, 0, 1) : float4(0, 0, 1, 1); }";
 
 static int direct3d(DXGI_SWAP_EFFECT effect) {
-    HWND h = make(effect == DXGI_SWAP_EFFECT_DISCARD ? "Direct3D, blt model" : "Direct3D, flip model");
+    const bool parts = effect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    HWND h = make(effect == DXGI_SWAP_EFFECT_DISCARD ? "Direct3D, blt model" : parts ? "Direct3D, frames that change in parts" : "Direct3D, flip model");
     DXGI_SWAP_CHAIN_DESC sd = {{320, 240, {60, 1}, DXGI_FORMAT_R8G8B8A8_UNORM}, {1, 0}, DXGI_USAGE_RENDER_TARGET_OUTPUT, 2, h, TRUE, effect, 0};
     ID3D11Device* d;
     ID3D11DeviceContext* c;
@@ -69,10 +71,35 @@ static int direct3d(DXGI_SWAP_EFFECT effect) {
     c->PSSetShader(ps, 0, 0);
     c->Draw(3, 0);
     CK(sc->Present(0, 0));
+    if (parts) {
+        IDXGISwapChain1* sc1;
+        ID3D11DeviceContext1* c1;
+        CK(sc->QueryInterface(IID_PPV_ARGS(&sc1)));
+        CK(c->QueryInterface(IID_PPV_ARGS(&c1)));
+        const RECT part[] = {{80, 50, 100, 70}, {300, 0, 320, 20}};
+        const float colour[][4] = {{1, 1, 0, 1}, {1, 0, 1, 1}};
+        for (int i = 0; i < 2; ++i) {
+            RECT changed = part[i];
+            DXGI_PRESENT_PARAMETERS pp = {1, &changed};
+            c1->ClearView(view, colour[i], &changed, 1);
+            CK(sc1->Present1(0, 0, &pp));
+        }
+    }
     look(h, 90, 60);
     look(h, 90, 180);
     look(h, 310, 10);
     DestroyWindow(h);
+    return 0;
+}
+
+static int selected(IDWriteGdiInterop* gdi, HDC dc, const WCHAR* name) {
+    SelectObject(dc, CreateFontW(-24, 0, 0, 0, 400, 0, 0, 0, DEFAULT_CHARSET, 0, 0, 0, 0, name));
+    IDWriteFontFace* face;
+    CK(gdi->CreateFontFaceFromHdc(dc, &face));
+    BYTE count[2] = {};
+    GetFontData(dc, 0x7078616D /*maxp*/, 4, count, 2);
+    printf("  %ls of GDI's: %s, face %u, %s\n", name, face->GetType() == DWRITE_FONT_FACE_TYPE_TRUETYPE_COLLECTION ? "a collection" : "a file",
+           face->GetIndex(), face->GetGlyphCount() == count[0] * 256 + count[1] ? "the same" : "another one");
     return 0;
 }
 
@@ -131,6 +158,16 @@ static int direct2d() {
     for (int y = 0; y < 40; ++y)
         for (int x = 0; x < 200; ++x) ink += (GetPixel(bitmap->GetMemoryDC(), x, y) & 0xFF) > 128;
     printf("  on a bitmap of GDI's: %s\n", ink > 30 && ink < 400 ? "text" : "no text");
+    // The font that GDI has selected, as Word asks for each: of a file, of a collection, and of memory, where Arial gets another name.
+    HDC dc2 = bitmap->GetMemoryDC();
+    if (selected(gdi, dc2, L"Cambria Math") || selected(gdi, dc2, L"Arial")) return 1;
+    static char file[4 << 20];
+    DWORD size = GetFontData(dc2, 0, 0, file, sizeof file), added = 0;
+    for (DWORD i = 0; i + 10 < size && size != GDI_ERROR; ++i)
+        if (!memcmp(file + i, "\0A\0r\0i\0a\0l", 10)) file[i + 9] = 'x';
+    AddFontMemResourceEx(file, size, 0, &added);
+    printf("  added from memory: %lu\n", added);
+    if (selected(gdi, dc2, L"Ariax")) return 1;
     DestroyWindow(h);
     return 0;
 }
@@ -169,6 +206,295 @@ static int composition() {
     CK(dc->WaitForCommitCompletion());
     for (int i = 0; i < 5; ++i) CK(sc->Present(0, 0));
     printf("  five frames shown\n");
+
+    // More in one call than dcomp.dll hands over at once.
+    auto create = (HRESULT(WINAPI*)(IUnknown*, const IID&, void**))GetProcAddress(GetModuleHandleA("dcomp.dll"), "DCompositionCreateDevice3");
+    IDCompositionDesktopDevice* newer;
+    IDCompositionDevice3* effects;
+    IDCompositionTableTransferEffect* e;
+    static float table[100000];
+    CK(create(xd, __uuidof(IDCompositionDesktopDevice), (void**)&newer));
+    CK(newer->QueryInterface(__uuidof(IDCompositionDevice3), (void**)&effects));
+    CK(effects->CreateTableTransferEffect(&e));
+    CK(e->SetRedTable(table, 100000));
+    CK(newer->Commit());
+    printf("  a large effect\n");
+    DestroyWindow(h);
+    return 0;
+}
+
+// Windows.UI.Composition, by hand: mingw has no header for it. A method is called by its place in the interface.
+struct Color2 { BYTE a, r, g, b; };
+using V2 = D2D_VECTOR_2F;
+using V3 = D2D_VECTOR_3F;
+template <typename... A> static HRESULT call(void* object, int n, A... a) {
+    return object ? (*static_cast<HRESULT(STDMETHODCALLTYPE***)(void*, A...)>(object))[n](object, a...) : E_POINTER;
+}
+static void* as(void* object, const GUID& id) {
+    void* to = 0;
+    if (object) static_cast<IUnknown*>(object)->QueryInterface(id, &to);
+    return to;
+}
+static HRESULT(WINAPI* g_name)(const WCHAR*, UINT32, void*, void**);
+struct Name {  // an HSTRING
+    void *header[5], *text = 0;
+    Name(const WCHAR* s) { g_name(s, lstrlenW(s), header, &text); }
+    operator void*() const { return text; }
+};
+static const GUID kCompositor = {0xB403CA50, 0x7F8C, 0x4E83, {0x98, 0x5F, 0xCC, 0x45, 0x06, 0x00, 0x36, 0xD8}};
+static const GUID kCompositor2 = {0x735081DC, 0x5E24, 0x45DA, {0xA3, 0x8F, 0xE3, 0x2C, 0xC3, 0x49, 0xA9, 0xA0}};
+static const GUID kCompositor5 = {0x48EA31AD, 0x7FCD, 0x4076, {0xA7, 0x9C, 0x90, 0xCC, 0x4B, 0x85, 0x2C, 0x9B}};
+static const GUID kDesktopInterop = {0x29E691FA, 0x4567, 0x4DCA, {0xB3, 0x19, 0xD0, 0xF2, 0x07, 0xEB, 0x68, 0x07}};
+static const GUID kInterop = {0x25297D5C, 0x3AD4, 0x4C9C, {0xB5, 0xCF, 0xE3, 0x6A, 0x38, 0x51, 0x23, 0x30}};
+static const GUID kGraphics2 = {0x0FB8BDF6, 0xC0F0, 0x4BCC, {0x9F, 0xB8, 0x08, 0x49, 0x82, 0x49, 0x0D, 0x7D}};
+static const GUID kTarget = {0xA1BEA8BA, 0xD726, 0x4663, {0x81, 0x29, 0x6B, 0x5E, 0x79, 0x27, 0xFF, 0xA6}};
+static const GUID kContainer = {0x02F6BC74, 0xED20, 0x4773, {0xAF, 0xE6, 0xD4, 0x9B, 0x4A, 0x93, 0xDB, 0x32}};
+static const GUID kVisual = {0x117E202D, 0xA859, 0x4C89, {0x87, 0x3B, 0xC2, 0xAA, 0x56, 0x67, 0x88, 0xE3}};
+static const GUID kVisual2 = {0x3052B611, 0x56C3, 0x4C3E, {0x8B, 0xF3, 0xF6, 0xE1, 0xAD, 0x47, 0x3F, 0x06}};
+static const GUID kBrush = {0xAB0D7608, 0x30C0, 0x40E9, {0xB5, 0x68, 0xB6, 0x0A, 0x6B, 0xD1, 0xFB, 0x46}};
+static const GUID kClip = {0x1CCD2A52, 0xCFC7, 0x4ACE, {0x99, 0x83, 0x14, 0x6B, 0xB8, 0xEB, 0x6A, 0x3C}};
+static const GUID kSurface = {0x1527540D, 0x42C7, 0x47A6, {0xA4, 0x08, 0x66, 0x8F, 0x79, 0xA9, 0x0D, 0xFB}};
+static const GUID kSurfaceInterop = {0xFD04E6E3, 0xFE0C, 0x4C3C, {0xAB, 0x19, 0xA0, 0x76, 0x01, 0xA5, 0x76, 0xEE}};
+static const GUID kObject = {0xBCB4AD45, 0x7609, 0x4550, {0x93, 0x4F, 0x16, 0x00, 0x2A, 0x68, 0xFD, 0xED}};
+static const GUID kAnimation = {0x464C4C2C, 0x1CAA, 0x4061, {0x9B, 0x40, 0xE1, 0x3F, 0xDE, 0x15, 0x03, 0xCA}};
+static const GUID kTracker = {0x2A8E8CB1, 0x1000, 0x4416, {0x83, 0x63, 0xCC, 0x27, 0xFB, 0x87, 0x73, 0x08}};
+static const GUID kTrackers = {0xBBA5D7B7, 0x6590, 0x4498, {0x8D, 0x6C, 0xEB, 0x62, 0xB5, 0x14, 0xC9, 0x2A}};
+static const GUID kTrackers2 = {0x35E53720, 0x46B7, 0x5CB0, {0xB5, 0x05, 0xF3, 0xD6, 0x88, 0x4A, 0x61, 0x63}};
+static const GUID kOwner = {0xDB2E8AF3, 0x4DEB, 0x4E53, {0xB2, 0x9C, 0xB0, 0x6C, 0x9F, 0x96, 0xD6, 0x51}};
+
+struct Owner : IUnknown {  // of a tracker: it is told where that is
+    char heard[60] = "nothing";
+    HRESULT STDMETHODCALLTYPE QueryInterface(const GUID& id, void** out) override {
+        const bool mine = id == __uuidof(IUnknown) || id == __uuidof(IAgileObject) || id == kOwner;
+        return *out = mine ? this : 0, mine ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return 2; }
+    ULONG STDMETHODCALLTYPE Release() override { return 1; }
+    virtual void of_any_object_1() {}
+    virtual void of_any_object_2() {}
+    virtual void of_any_object_3() {}
+    virtual void CustomAnimationStateEntered() {}
+    virtual void IdleStateEntered() {}
+    virtual void InertiaStateEntered() {}
+    virtual void InteractingStateEntered() {}
+    virtual void RequestIgnored() {}
+    virtual HRESULT STDMETHODCALLTYPE ValuesChanged(void*, void* args) {
+        V3 p = {};
+        float scale = 0;
+        int request = 0;
+        call(args, 6, &p), call(args, 7, &request), call(args, 8, &scale);
+        sprintf(heard, "%g,%g times %g%s", p.x, p.y, scale, request ? " as asked" : "");
+        return S_OK;
+    }
+};
+
+static int compositor() {
+    HWND h = make("Windows.UI.Composition");
+    struct Options { DWORD size, thread, apartment; };
+    HMODULE base = LoadLibraryA("combase.dll");
+    g_name = (decltype(g_name))GetProcAddress(base, "WindowsCreateStringReference");
+    auto activate = (HRESULT(WINAPI*)(void*, void**))GetProcAddress(base, "RoActivateInstance");
+    auto factory = (HRESULT(WINAPI*)(void*, const GUID&, void**))GetProcAddress(base, "RoGetActivationFactory");
+    auto initialize = (HRESULT(WINAPI*)(int))GetProcAddress(base, "RoInitialize");
+    auto queue = (HRESULT(WINAPI*)(Options, void**))GetProcAddress(LoadLibraryA("CoreMessaging.dll"), "CreateDispatcherQueueController");
+    void *controller, *c, *all;
+    CK(initialize(0));
+    CK(queue({sizeof(Options), 2 /*this thread*/, 0}, &controller));
+    CK(activate(Name(L"Windows.UI.Composition.Compositor"), &c));
+    void* const c1 = as(c, kCompositor);
+    auto window = [&](HWND to, void** children) {
+        void *target, *root;
+        CK(call(as(c, kDesktopInterop), 3, to, TRUE, &target));  // CreateDesktopWindowTarget
+        CK(call(c1, 9, &root));                                  // CreateContainerVisual
+        CK(call(as(root, kVisual2), 11, V2{1, 1}));              // RelativeSizeAdjustment
+        CK(call(as(target, kTarget), 7, as(root, kVisual)));     // Root
+        CK(call(as(root, kContainer), 6, children));             // Children
+        return 0;
+    };
+    if (window(h, &all)) return 1;
+
+    // A picture of 40x20: red, green in the middle half, blue.
+    ID3D11Device* d;
+    ID3D11DeviceContext* dc;
+    CK(D3D11CreateDevice(0, g_driver, 0, D3D11_CREATE_DEVICE_BGRA_SUPPORT, 0, 0, D3D11_SDK_VERSION, &d, 0, &dc));
+    void *graphics, *drawn;
+    CK(call(as(c, kInterop), 5, (IUnknown*)d, &graphics));                            // CreateGraphicsDevice
+    CK(call(graphics, 6, V2{40, 20}, 87 /*B8G8R8A8*/, 1 /*premultiplied*/, &drawn));  // CreateDrawingSurface
+    static DWORD bits[300 * 900];
+    auto draw = [&](void* surface, RECT r) {  // what is in `bits`
+        void* const on = as(surface, kSurfaceInterop);
+        ID3D11Texture2D* tx;
+        POINT at;
+        CK(call(on, 3, (const RECT*)&r, &__uuidof(ID3D11Texture2D), (void**)&tx, &at));  // BeginDraw
+        const UINT w = r.right - r.left, y = r.bottom - r.top;
+        const D3D11_BOX box = {UINT(at.x), UINT(at.y), 0, UINT(at.x) + w, UINT(at.y) + y, 1};
+        dc->UpdateSubresource(tx, 0, &box, bits, w * 4, 0);
+        tx->Release();
+        CK(call(on, 4));  // EndDraw
+        return 0;
+    };
+    for (int i = 0; i < 20 * 40; ++i) bits[i] = i % 40 < 10 ? 0xFFFF0000 : i % 40 < 30 ? 0xFF00FF00 : 0xFF0000FF;
+    if (draw(drawn, {0, 0, 40, 20})) return 1;
+
+    // Sprites above each other, each with a brush.
+    auto sprite = [&](void* brush, void* in) {
+        void* v = 0;
+        call(c1, 22, &v);                    // CreateSpriteVisual
+        call(v, 7, as(brush, kBrush));       // Brush
+        call(in, 9, as(v, kVisual));         // InsertAtTop
+        return as(v, kVisual);
+    };
+    auto place = [&](void* v, float x, float y, float size = 60) {
+        call(v, 21, V3{x, y, 0});      // Offset
+        call(v, 36, V2{size, size});   // Size
+        return v;
+    };
+    auto colour = [&](Color2 q) {
+        void* b = 0;
+        call(c1, 8, q, &b);  // CreateColorBrush
+        return b;
+    };
+    auto picture = [&](void* of, int stretch) {
+        void* b = 0;
+        call(c1, 24, as(of, kSurface), &b);  // CreateSurfaceBrush
+        call(b, 11, stretch);                // Stretch
+        return b;
+    };
+    CK(call(as(sprite(colour({255, 255, 255, 255}), all), kVisual2), 11, V2{1, 1}));  // white behind all
+    void* const quarter = as(sprite(colour({255, 255, 0, 255}), all), kVisual2);      // the lower right one
+    CK(call(quarter, 9, V3{.5f, .5f, 0}));                                            // RelativeOffsetAdjustment
+    CK(call(quarter, 11, V2{.5f, .5f}));
+    for (int stretch = 0; stretch < 4; ++stretch) place(sprite(picture(drawn, stretch), all), 10 + 70.f * stretch, 10);
+    auto nine = [&](void* source, BYTE hollow) {
+        void* b = 0;
+        call(as(c, kCompositor2), 14, &b);           // CreateNineGridBrush
+        call(b, 21, as(source, kBrush));             // Source
+        call(b, 27, 10.f, 5.f, 10.f, 5.f);           // SetInsets
+        call(b, 11, hollow);                         // IsCenterHollow
+        return b;
+    };
+    place(sprite(nine(picture(drawn, 1), 0), all), 10, 80);
+    place(sprite(nine(colour({255, 0, 0, 255}), 1), all), 150, 80);
+    void* const clipped = place(sprite(colour({255, 0, 0, 0}), all), 80, 80);
+    void *inset, *exact;
+    CK(call(c1, 16, 20.f, 10.f, 5.f, 10.f, &inset));  // CreateInsetClip
+    CK(call(clipped, 15, as(inset, kClip)));          // Clip
+
+    auto commit = [&] {  // CoreMessaging hears of it, and then this thread
+        void* done = 0;
+        int status = 0;
+        call(as(c, kCompositor5), 25, &done);  // RequestCommitAsync
+        for (int i = 0; i < 100 && !status; ++i) {
+            for (MSG m; PeekMessageA(&m, 0, 0, 0, PM_REMOVE);) DispatchMessageA(&m);
+            call(as(done, __uuidof(IAsyncInfo)), 7, &status);  // Status
+            if (!status) Sleep(10);
+        }
+        return status == 1 ? "complete" : "not heard of";
+    };
+    printf("  the commit is %s\n", commit());
+    HDC screen = GetDC(0);  // it is over the window, not in it
+    POINT o = {};
+    ClientToScreen(h, &o);
+    auto pixel = [&](int x, int y) { return GetPixel(screen, o.x + x, o.y + y); };
+    auto row = [&](const char* what, int x, int y) {
+        printf("  %s:", what);
+        for (int dx = 3; dx < 60; dx += 9) printf(" %06lx", pixel(x + dx, y + 30));
+        printf(", above %06lx\n", pixel(x + 30, y + 3));
+    };
+    row("as it is", 10, 10);
+    row("filling", 80, 10);
+    row("inside", 150, 10);
+    row("around", 220, 10);
+    row("nine parts", 10, 80);
+    row("a border", 150, 80);
+    row("clipped", 80, 80);
+    printf("  a quarter: %06lx %06lx\n", pixel(158, 180), pixel(162, 180));
+
+    // A view of 60x60 onto a large surface that has something in three places, in more than one texture. A tracker moves and scales it,
+    // up and down by another one that is bound to it.
+    void *big, *trackers, *two[2], *view, *layer, *in, *on;
+    static Owner owners[2];
+    CK(call(as(graphics, kGraphics2), 7, SIZE{1000, 1000}, 87, 1, &big));  // CreateVirtualDrawingSurface
+    CK(factory(Name(L"Windows.UI.Composition.Interactions.InteractionTracker"), kTrackers, &trackers));
+    for (void*& p : two) {
+        CK(call(trackers, 7, c1, &owners[&p - two], &p));  // CreateWithOwner
+        p = as(p, kTracker);
+        CK(call(p, 9, V3{2000, 2000, 0}));  // MaxPosition
+        CK(call(p, 11, 4.f));               // MaxScale
+    }
+    auto [t, u] = two;
+    CK(call(as(trackers, kTrackers2), 6, t, u, 2 | 4));  // SetBindingMode: Y and the scale
+    CK(call(c1, 9, &view));
+    CK(call(c1, 9, &layer));
+    CK(call(as(view, kContainer), 6, &in));
+    CK(call(as(layer, kContainer), 6, &on));
+    CK(call(all, 9, place(as(view, kVisual), 10, 150)));
+    CK(call(c1, 15, &exact));
+    CK(call(as(view, kVisual), 15, as(exact, kClip)));
+    CK(call(in, 9, as(layer, kVisual)));
+    place(sprite(picture(big, 1), on), 0, 0, 1000);
+    auto follow = [&, t = t, u = u](const WCHAR* property, const WCHAR* text) {
+        void* e = 0;
+        call(c1, 14, (void*)Name(text), &e);                                           // CreateExpressionAnimation
+        call(as(e, kAnimation), 12, (void*)Name(L"t"), as(t, kObject));                // SetReferenceParameter
+        call(as(e, kAnimation), 12, (void*)Name(L"u"), as(u, kObject));
+        return call(as(layer, kObject), 9, (void*)Name(property), as(e, kAnimation));  // StartAnimation
+    };
+    CK(follow(L"Offset.X", L"t.IsPositionRoundingSuggested ? Round(-t.Position.X) : 7"));
+    CK(follow(L"Offset.Y", L"-u.Position.Y"));
+    CK(follow(L"Scale", L"Vector3(t.Scale, t.Scale, 1)"));
+    CK(follow(L"Opacity", L"Clamp(u.Scale * 0.5, 0, 1)"));
+    const struct { DWORD colour; RECT at; } parts[] = {
+        {0xFFFF0000, {0, 0, 40, 40}}, {0xFF0000FF, {0, 100, 900, 400}}, {0xFF0000FF, {0, 600, 900, 900}}, {0xFF00FF00, {500, 500, 540, 540}}};
+    for (auto& k : parts) {
+        for (auto& b : bits) b = k.colour;
+        if (draw(big, k.at)) return 1;
+    }
+    for (auto& b : bits) b = 0xFF00FFFF;  // and the first picture gets another middle
+    if (draw(drawn, {15, 5, 25, 15})) return 1;
+    commit();
+    row("another middle", 80, 10);
+    int id;
+    auto told = [&] {
+        commit();
+        V3 p = {};
+        call(two[1], 19, &p);  // Position
+        printf("  told of the trackers: %s; %s, now at %g,%g\n", owners[0].heard, owners[1].heard, p.x, p.y);
+    };
+    row("at the start", 10, 150);
+    CK(call(t, 32, V3{490, 490, 0}, &id));  // TryUpdatePosition
+    told();
+    row("further on", 10, 150);
+    CK(call(t, 36, 2.f, V3{10, 10, 0}, &id));  // TryUpdateScale
+    told();
+    row("twice as large", 10, 150);
+    CK(call(u, 9, V3{2000, 300, 0}));  // a limit, and then one by a formula
+    void* e;
+    CK(call(c1, 14, (void*)Name(L"Vector3(2000, 1000, 0)"), &e));
+    CK(call(as(u, kObject), 9, (void*)Name(L"MaxPosition"), as(e, kAnimation)));
+    CK(call(t, 32, V3{990, 990, 0}, &id));
+    commit();
+    row("a limit by a formula", 10, 150);
+
+    // What is behind, half covered and inverted; and something around its middle: four times as wide, then upright. And a window that is
+    // shown after its picture was made.
+    HWND child = CreateWindowA("graphics", "", WS_CHILD, 80, 150, 60, 60, h, 0, 0, 0);
+    void* inside;
+    if (window(child, &inside)) return 1;
+    place(sprite(colour({255, 255, 0, 0}), inside), 0, 0);
+    CK(call(place(sprite(colour({255, 0, 0, 0}), all), 220, 80, 30), 23, .5f));             // Opacity
+    CK(call(place(sprite(colour({255, 255, 255, 255}), all), 250, 150), 17, 2 /*DestinationInvert*/));  // CompositeMode
+    void* const turned = place(sprite(colour({255, 255, 255, 0}), all), 180, 180);
+    CK(call(turned, 36, V2{10, 20}));   // Size
+    CK(call(turned, 7, V2{.5f, .5f}));  // AnchorPoint
+    CK(call(turned, 34, V3{4, 1, 1}));  // Scale
+    CK(call(turned, 30, 90.f));         // RotationAngleInDegrees
+    commit();
+    printf("  half: %06lx, inverted: %06lx, turned: %06lx %06lx\n", pixel(230, 90), pixel(280, 180), pixel(180, 163), pixel(163, 180));
+    printf("  a hidden window: %06lx", pixel(110, 180));
+    ShowWindow(child, SW_SHOWNA);
+    printf(", shown: %06lx\n", pixel(110, 180));
+    ReleaseDC(0, screen);
     DestroyWindow(h);
     return 0;
 }
@@ -180,5 +506,5 @@ int main(int argc, char**) {
     wc.lpfnWndProc = DefWindowProcA;
     wc.lpszClassName = "graphics";
     RegisterClassA(&wc);
-    return direct3d(DXGI_SWAP_EFFECT_DISCARD) || direct3d(DXGI_SWAP_EFFECT_FLIP_DISCARD) || direct2d() || composition();
+    return direct3d(DXGI_SWAP_EFFECT_DISCARD) || direct3d(DXGI_SWAP_EFFECT_FLIP_DISCARD) || direct3d(DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL) || direct2d() || composition() || compositor();
 }

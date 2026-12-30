@@ -1,4 +1,5 @@
 #include "image.hpp"
+#include "syscall.hpp"
 
 #include "fs.hpp"
 
@@ -741,10 +742,49 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     return st::SUCCESS;
 }
 
+// Where the filter does not see every system call, those in Windows' DLLs become an instruction that always faults.
+static void replace_calls(const Section& sec, u64 base) {
+    const std::string& path = sec.host_path;
+    const size_t slash = path.rfind('/');
+    const char* name = path.c_str() + (slash == std::string::npos ? 0 : slash + 1);
+    auto begins = [&](const char* with) { return strncasecmp(name, with, std::strlen(with)) == 0; };
+    // ntdll.dll and win32u.dll, and the translators, which have calls of their own.
+    if (!begins("ntdll.dll") && !begins("win32u.dll") && !begins("xtajit") && !begins("wow64")) return;
+    int changed = 0;
+    for (auto& s : sec.img.sections) {
+        if (!(s.chars & 0x20000000)) continue;  // IMAGE_SCN_MEM_EXECUTE
+        const u64 from = base + s.va, to = from + (std::min(s.vsize, s.raw_size) & ~3u);
+        for (u64 page = align_down(from, kPage); page < to; page += kPage) {
+            std::vector<u32> code;  // a copy of the page once there is one to change: Android runs no changed page of a file
+            for (u64 at = std::max(page, from); at + 4 <= to && at < page + kPage; at += 4) {
+                const u32* p = gp<u32>(at);
+                if ((p[0] & 0xFFE0001F) != kSvc || (p[0] >> 5 & 0xFFFF) >= 0x2000) continue;  // the numbers of services end there
+                if (code.empty()) code.assign(gp<u32>(page), gp<u32>(page + kPage));
+                code[(at - page) / 4] ^= kSvc ^ kHvc;
+                ++changed;
+            }
+            if (code.empty()) continue;
+            void* there = gp<void>(page);
+            if (mmap(there, kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) == MAP_FAILED)
+                fatal("cannot change %s: %s", path.c_str(), strerror(errno));
+            std::memcpy(there, code.data(), kPage);
+            if (mprotect(there, kPage, PROT_READ | PROT_EXEC) != 0) fatal("cannot change %s: %s", path.c_str(), strerror(errno));
+            __builtin___clear_cache(gp<char>(page), gp<char>(page + kPage));
+        }
+    }
+    PN_INFO("[image] %d system calls of %s replaced", changed, path.c_str());
+}
+
+static NTSTATUS map_and_prepare(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
+    const NTSTATUS s = map_image_impl(sec, base, zero_bits);
+    if (g_untrapped && nt_success(s)) replace_calls(*sec, base);
+    return s;
+}
+
 NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits) {
-    if (g_verbose < 1 || !log_details()) return map_image_impl(sec, base, zero_bits);
+    if (g_verbose < 1 || !log_details()) return map_and_prepare(sec, base, zero_bits);
     const auto began = std::chrono::steady_clock::now();
-    const NTSTATUS status = map_image_impl(sec, base, zero_bits);
+    const NTSTATUS status = map_and_prepare(sec, base, zero_bits);
     const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - began).count();
     logf("[image] map %s: %lld us (0x%x)", sec->host_path.c_str(), static_cast<long long>(us), status);
     return status;

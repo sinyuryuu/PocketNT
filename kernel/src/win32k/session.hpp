@@ -30,8 +30,8 @@ constexpr int kSessionFd = 180, kLivenessFd = 181, kFrameFd = 182, kSoundFd = 18
 // After AddressSpace::init: records the mapping, so Windows code sees it as memory.
 void session_register();
 
-// Asks a window of CoreMessaging's to run what is waiting on its thread's completion port.
-void post_dispatch(u64 window);
+// A window of CoreMessaging's gets message 0x60 with 0 once nothing else is left in its thread's queue: it does what could wait.
+void tell_when_idle(u64 window);
 
 // ---- shared memory ------------------------------------------------------------------------
 
@@ -150,6 +150,7 @@ u64 session_id();   // random, the same in all its processes
 bool want_services();
 void want_event_log();  // after want_services
 void want_workstation();
+bool want_scheduler();  // whether it runs by now
 // Waits until the desktop's visual style is loaded, which the host has UXInit.dll do when a program
 // first looks for it. Without a theme in the image it does nothing.
 void want_theme();

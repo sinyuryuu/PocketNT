@@ -1,0 +1,4 @@
+driver objects: tcpip=1 ndis=1 npfs=1
+load driver: builtin=0 missing=c0000034
+depend on service: 0 0 0 type=7 kept=RpcSs 
+[exit 0]

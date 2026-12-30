@@ -2,6 +2,7 @@
 #include <cstring>
 
 #include "../boot.hpp"
+#include "../image.hpp"
 #include "../log.hpp"
 #include "../nls.hpp"
 #include "../syscall.hpp"
@@ -310,6 +311,10 @@ static u64 set_class_long(Call& c, u64 v, bool wide) {
     if (!w) return 0;
     WndClass& k = *w->cls;
     i32 index = static_cast<i32>(c.arg32(1));
+    if (!wide && !g_wow && (index == -8 || index == -10 || index == -12 || index == -14 || index == -16 || index == -24 || index == -34)) {
+        set_last_error(c, 1413);  // ERROR_INVALID_INDEX
+        return 0;
+    }
     bool ansi = c.arg32(3) != 0;
     u64 old = 0;
     switch (index) {

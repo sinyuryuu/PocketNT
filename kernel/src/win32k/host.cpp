@@ -219,8 +219,8 @@ void show_glass(Window* w, const Rect& r0) {
 }
 
 // A window without a bitmap of its own (WS_EX_NOREDIRECTIONBITMAP) shows what is behind it where its
-// children have drawn nothing: the desktop's icons are such a layer.
-bool see_through(Window* w) { return (w->exstyle() & 0x200000) && !w->overlays; }
+// children have drawn nothing: the desktop's icons are such a layer. A frame with a caption is DWM's, and never like that.
+bool see_through(Window* w) { return (w->exstyle() & 0x200000) && !w->overlays && (w->style() & WS_CAPTION) != WS_CAPTION; }
 
 // The same where a tree of visuals is all there is to see: docks, tips and the like have round corners and glass. One with a
 // caption would have a backdrop by DWM (Mica) under its visuals, and has its surface instead.
@@ -396,6 +396,26 @@ void compose_frame(Window* w, const Rect& b, const Rect& clip) {
     }
 }
 
+u64 g_waits = 0;  // when a window below is shown however it looks, 0 without one
+
+// A window that is all the program's own appears with the program's first picture, as DWM does it: a white one flashed up before
+// ShareX's and PotPlayer's. One that takes longer than a second is shown without.
+bool awaits_picture(Window* w) {
+    constexpr u64 kDrawn = 1, kLongest = 1000;
+    if (w->blank_until == kDrawn || w->layered || w->overlays || w->own_picture || (w->style() & WS_CAPTION) == WS_CAPTION) return false;
+    const u64 now = now_ms();
+    // One without a surface of its own (WS_EX_NOREDIRECTIONBITMAP) has nothing to show before that, however long it takes.
+    if (!w->blank_until) w->blank_until = w->exstyle() & 0x00200000 ? ~0ull : now + kLongest;
+    bool blank = now < w->blank_until;
+    for (i32 y = 0; blank && y < w->surf_h; y += 8) {
+        const u32* row = w->surf + size_t(y) * w->surf_w;
+        blank = std::all_of(row, row + w->surf_w, [](u32 c) { return c == kUndrawn; });
+    }
+    if (!blank) w->blank_until = kDrawn;
+    else if (w->blank_until != ~0ull) g_waits = g_waits ? std::min(g_waits, w->blank_until) : w->blank_until;
+    return blank;
+}
+
 void compose(const Rect& dirty) {
     Rects left{dirty};
     struct Later { Window* w; Rects r; Rect frame; };
@@ -404,6 +424,7 @@ void compose(const Rect& dirty) {
         for (Window* w = desktop()->first_child(); w && !left.empty(); w = w->next()) {
             if (!w->visible() || !w->surf || w->destroying || view_of(w) != g_to.view) continue;
             if (w->layered && !(w->layered & 8)) continue;  // not told how to look yet
+            if (awaits_picture(w)) continue;
             if (Rect b = visible_frame(w); !b.empty()) {
                 Rects area = intersect_with(left, shadow_bounds(b));
                 if (area.empty()) continue;
@@ -783,7 +804,7 @@ i64 now_us() {
     const char* path = write_file ? std::getenv("POCKETNT_SCREEN") : nullptr;
     auto* h = reinterpret_cast<FrameHeader*>(g_frame);
     u64 written = 0, last_reap = 0, last_drawn = 0;
-    pid_t loader = -1, lsass = -1, logon = -1;
+    pid_t loader = -1, lsass = -1, logon = -1, scheduler = -1;
     bool unwritten = false;
     Outside outside;
     ShellKeeper keeper;
@@ -809,6 +830,7 @@ i64 now_us() {
         {
             UserGuard g;
             arrange(all);
+            if (g_waits && now_ms() >= g_waits) g_waits = 0, damage(Rect{0, 0, screen_w(), screen_h()});
             if (now_ms() >= display().not_before) std::swap(dirty, display().dirty);
             dirty = intersect(dirty, Rect{0, 0, g_w, g_h});
             // Views first, then the screen: it is not composed while nobody looks.
@@ -941,6 +963,14 @@ i64 now_us() {
             display().workstation = 2;
             run_program("r\t--no-console\t--system\tsc.exe\tstart\tLanmanWorkstation", true);
         }
+        if (display().scheduler == 1 && display().services == 3 && signalled(u"\\BaseNamedObjects\\SC_AutoStartComplete")) {
+            display().scheduler = 2;
+            scheduler = run_program("r\t--no-console\t--system\tnet.exe\tstart\tSchedule", true);  // ends when the service runs
+        }
+        if (scheduler > 0 && kill(scheduler, 0) != 0) {
+            scheduler = -1;
+            display().scheduler = 3;
+        }
         if (logon > 0 && kill(logon, 0) != 0) {
             logon = -1;
             display().accounts = kAccountsReady;
@@ -955,7 +985,7 @@ i64 now_us() {
         }
         // At most about 120 frames a second. What composing took is part of the time, but programs always get a moment to draw.
         if (!dirty.empty()) ::usleep(static_cast<useconds_t>(std::clamp<i64>(8000 - (now_us() - began), 1000, 8000)));
-        ev->wait(seen, display().theme == 2 || display().services == 2 || logon > 0 ? 10 : unwritten && path ? 50 : asleep ? 1000 : 250);
+        ev->wait(seen, display().theme == 2 || display().services == 2 || logon > 0 || scheduler > 0 ? 10 : unwritten && path ? 50 : asleep ? 1000 : 250);
     }
 }
 
@@ -1169,6 +1199,12 @@ bool want_services() {
 void want_workstation() {
     u32 none = 0;
     if (display().workstation.compare_exchange_strong(none, 1)) display().ev.notify_all();
+}
+
+bool want_scheduler() {
+    u32 none = 0;
+    if (display().scheduler.compare_exchange_strong(none, 1)) display().ev.notify_all();
+    return display().scheduler == 3;
 }
 
 void want_event_log() {

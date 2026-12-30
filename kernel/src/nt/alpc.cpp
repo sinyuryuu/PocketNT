@@ -14,6 +14,7 @@
 #include "accounts.hpp"
 #include "alpc.hpp"
 
+#include <set>
 #include <unistd.h>
 
 #include <algorithm>
@@ -887,8 +888,16 @@ bool wait_for_service(const std::u16string& name) {
     if (!win32k::want_services()) return false;
     if (accounts) wait_for_logon();
     if (port == u"EVENTLOG") win32k::want_event_log();  // not one of those that start by themselves
-    // The services are other processes, which wake nobody here when they create a name.
-    for (int i = 0, late = 0; i < 1000; ++i) {
+    // The services are other processes, which wake nobody here when they create a name. Who was not there after 15 seconds has most likely
+    // ended, and RPC asks four times: only the first one waits that long, or the desktop would come a minute later (#461).
+    static std::mutex missed_mu;
+    static std::set<std::u16string> missed;
+    int turns = 1000;
+    {
+        std::lock_guard lk(missed_mu);
+        if (missed.count(port)) turns = 30;
+    }
+    for (int i = 0, late = 0; i < turns; ++i) {
         {
             std::lock_guard lk(wait_mutex());
             Guard g;
@@ -903,6 +912,10 @@ bool wait_for_service(const std::u16string& name) {
             }
         }
         ::usleep(15000);
+    }
+    {
+        std::lock_guard lk(missed_mu);
+        missed.insert(port);
     }
     PN_INFO("[port] Windows' services did not come up for %s", narrow(name).c_str());
     return false;
@@ -1024,6 +1037,14 @@ void alpc_reads_events() { g_reads_events = true; }
 void alpc_event_log() {
     alpc_reads_events();
     wait_for_service(u"\\RPC Control\\eventlog");
+}
+
+// On Windows it always runs. Here it starts with the first program that has its client's DLL, which finds it through RPC's endpoint mapper
+// and would only hear that there is none.
+void alpc_task_scheduler() {
+    if (upcase(process().image_path).ends_with(u"\\SVCHOST.EXE")) return;  // it may be the one that is to start
+    if (!win32k::want_services()) return;
+    for (int i = 0; i < 1000 && !win32k::want_scheduler(); ++i) ::usleep(15000);
 }
 
 bool PortObject::signaled(Thread*) const {
@@ -1243,8 +1264,9 @@ NTSYS(NtAlpcSendWaitReceivePort) {
         } else {
             p->queue.pop_front();
             // A server's threads work on messages at the same time. By this number the one that learns that the client is
-            // gone knows how many others it has to wait for, before it frees what it has of the client.
-            if (m->to_server) in.sequence = ++m->client->taken;
+            // gone knows how many others it has to wait for, before it frees what it has of the client. The request to connect
+            // is none of them: with it counted, the wait never ends.
+            if (m->to_server && m->type != LPC_CONNECTION_REQUEST) in.sequence = ++m->client->taken;
         }
         trace("receives from", p, m->id, m->type, m->data.size());
         take(m, in);
@@ -1431,7 +1453,7 @@ static NTSTATUS impersonate(Call& c) {
     auto t = make_token(token);
     t->impersonation = true;
     t->level = 2;
-    c.th->token = t;
+    impersonate_as(*c.th, t);
     return st::SUCCESS;
 }
 

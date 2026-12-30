@@ -31,8 +31,7 @@ std::shared_ptr<RegNode> open(const char16_t* path) {
 
 void each_node(RegNode& n, const std::function<void(RegNode&)>& f) {
     reg_load(n);
-    auto kids = n.kids;  // f may move them
-    for (auto& k : kids) each_node(*k, f);
+    for (auto& k : reg_kids(n)) each_node(*k, f);  // f may move them
     f(n);
 }
 

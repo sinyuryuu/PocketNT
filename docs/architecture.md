@@ -146,13 +146,14 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
   it would translate code beside data anew each time it runs;
 - x64 programs may read and write at any address in an order that ARM64 only guarantees at aligned ones: such an access
   faults, and the kernel does it;
-- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so is `pntsxs64.dll`.
+- the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so are `pntsxs64.dll` and `pntui64.dll`.
 
 **32-bit programs.** They run with Microsoft's `wow64.dll`, `wow64win.dll` and `xtajit.dll`, over the 32-bit DLLs in `SysWOW64`. A process
-has both: the 32-bit side below 4 GB, the 64-bit one above. `wow64.dll` turns most system calls into those of 64 bits; what it passes on as it is, the
+has both: the 32-bit side below 4 GB, the 64-bit one above, but for `xtajit.dll` at the end of the 4 GB.
+`wow64.dll` turns most system calls into those of 64 bits; what it passes on as it is, the
 kernel reads and writes in the 32-bit layout (`g_wow`): the parameters of window messages and hooks, requests to devices
 such as sockets, attributes and headers of messages between ports. The drivers for graphics and sound are also built
-for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as is `pntsxs32.dll`.
+for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as are `pntsxs32.dll` and `pntui32.dll`.
 
 **Job objects.** Processes can be put into jobs, with their limits and notifications. The limit on the
 number of processes and ending with the job are enforced; memory and time limits are only kept (`nt/job.cpp`).
@@ -321,6 +322,11 @@ into an overlay of its window (`dcomp.cpp`). This happens on a thread of its own
   only what has changed goes to the screen. A visual can also belong to another process than the
 window, as in Chromium, whose GPU process draws for the browser's windows.
 
+`Windows.UI.Composition`, with which Office draws its pages, makes the same visuals and more: brushes with colours and pictures,
+clips, and expressions that move one thing by another. What a program scrolls is an `InteractionTracker`, and the window manager
+tells it where that is. `pntui.dll` (`driver/ui`) does so instead: programs get it for this one class, and it passes all else on to Windows' own.
+Shadows, effects and animations by key frames are not drawn.
+
 Known limits:
 
 - There is no Direct3D 12 on the GPU, and none of 9: both draw on the processor.
@@ -336,7 +342,7 @@ Known limits:
 as `lib/arm64-v8a/libpocketnt.so`, since an app may only execute files from its native
 library directory; `libpntgpu.so` next to it is `pntgpu`. The app imports a root into its
 private files, or makes one on the phone (below). `libpntsound.so` is `pntsound`. The APK also carries
-`pntshell.exe`, `pntd3d.dll`, `pntaudio.dll` and `pntsxs.dll` and replaces those in the root when they differ.
+`pntshell.exe`, `pntd3d.dll`, `pntaudio.dll`, `pntsxs.dll` and `pntui.dll` and replaces those in the root when they differ.
 
 `Session` starts the kernel (`--session`) and lives as long as the app, kept alive by a foreground service.
 `MainActivity` shows the desktop, `ProgramActivity` one program's window. Each connects to the host's socket on its

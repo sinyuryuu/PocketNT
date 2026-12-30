@@ -80,6 +80,10 @@ public:
     // The kernel is about to write there itself. The pages that were clean and no longer are.
     std::vector<u64> open_clean(u64 addr, u64 len);
 
+    // For a thread that was stopped at an access (PROT_READ, PROT_WRITE or PROT_EXEC): another one may have allowed it since. Then
+    // it is only to be done again.
+    bool allowed_since(u64 addr, int access);
+
     // Clears PAGE_GUARD from the page containing addr. Returns false when it had none.
     bool clear_guard(u64 addr);
 

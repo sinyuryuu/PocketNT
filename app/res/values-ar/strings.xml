@@ -256,6 +256,7 @@
     <string name="capture_off">عادت الفأرة مشتركة مع Android.</string>
     <string name="mouse_left">يسار</string>
     <string name="mouse_right">يمين</string>
+    <string name="pointer_size">حجم المؤشر: %1$d%%</string>
     <string name="mouse_dock">أزرار الفأرة</string>
     <string name="mouse_dock_off">لمسة: الزر الأيسر. إصبعان: الأيمن. ضغط مطوّل: سحب.</string>
     <string name="x86_unpack">استخراج البرنامج</string>
@@ -317,4 +318,18 @@
     <string name="about_site">الموقع الإلكتروني</string>
     <string name="about_source">الشيفرة المصدرية على GitHub</string>
     <string name="about_license">الترخيص: GNU GPL 3.0</string>
+    <string name="bar_external">الشاشة الخارجية</string>
+    <string name="bar_external_phone">شاشة الهاتف</string>
+    <string name="display_external_auto">العرض تلقائيًا على الشاشة الخارجية</string>
+    <string name="display_external_auto_about">عند توصيل شاشة خارجية يُعرض Windows عليها تلقائيًا، ويصبح الهاتف لوحة لمس.</string>
+    <string name="display_external_fill">ملء الشاشة الخارجية (تمديد)</string>
+    <string name="display_external_fill_about">يمدّد سطح المكتب ليملأ الشاشة الخارجية بلا أشرطة سوداء. مفيد عندما تتلقى شاشة 16:10 إشارة 16:9.</string>
+    <string name="external_none">لا توجد شاشة خارجية متصلة.</string>
+    <string name="external_pick">اختر الشاشة الخارجية</string>
+    <string name="external_failed">تعذّر عرض Windows على الشاشة الخارجية.</string>
+    <string name="external_notif_text">الشاشة الخارجية: %1$s</string>
+    <string name="external_return_phone">العودة إلى الهاتف</string>
+    <string name="external_return_short">الهاتف</string>
+    <string name="external_touchpad_title">وضع لوحة اللمس</string>
+    <string name="external_touchpad_hint">إصبع واحد: تحريك · نقرة: نقر · إصبعان: تمرير / نقر بالزر الأيمن · ضغط مطوّل: سحب</string>
 </resources>

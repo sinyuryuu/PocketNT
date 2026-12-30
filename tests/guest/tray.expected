@@ -1,0 +1,12 @@
+modify before it is there: 0
+add: 1
+add again: 0
+version: 1
+modify: 1
+notify: 1
+the program hears that it is shown: yes
+icon rect: 0, in the taskbar yes
+taskbar: 1, edge 3, its place right
+delete: 1
+delete again: 0
+[exit 0]

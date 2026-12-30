@@ -170,6 +170,7 @@ u32 find_memory(u32 bits, VkMemoryPropertyFlags want, VkMemoryPropertyFlags avoi
 // The drivers of Mali up to r43 or so lose track of what they have compressed in images that are drawn to and read in one layout,
 // VK_IMAGE_LAYOUT_GENERAL: parts of Edge's pages were patterns, in units of the compression (r38 on a Mali-G57, #148).
 bool g_uncompressed = false, g_compression_control = false;
+bool g_list_formats = false;  // images say which formats their views may have
 // Samsung Xclipse (Exynos RDNA) exposes no host-visible memory for buffers carrying
 // VkExternalMemoryBufferCreateInfo, so try Plain first and persist VkPipelineCache.
 bool g_xclipse = false;
@@ -228,7 +229,7 @@ void init_device() {
                 use.push_back(name);
                 return true;
             }
-        log("[gpu] no %s", name);
+        if (g_probe || g_verbose) log("[gpu] no %s", name);  // not into the output of every program
         return false;
     };
     if (want("VK_KHR_external_memory_fd")) g_dma_buf = want("VK_EXT_external_memory_dma_buf");
@@ -276,7 +277,7 @@ void init_device() {
         VkPhysicalDeviceProperties2 pp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &xp};
         vkGetPhysicalDeviceProperties2(g_physical, &pp);
         g_stream_queries = xp.transformFeedbackQueries;
-        draws_streamed = xp.transformFeedbackDraw;
+        draws_streamed = xp.transformFeedbackDraw && !lacks("streamed");
     }
     g_compression_control = compression.imageCompressionControl;
     if (g_uncompressed && (g_probe || g_verbose)) log("[gpu] images are not compressed%s", g_compression_control ? ", as the driver is told" : "");
@@ -286,6 +287,14 @@ void init_device() {
     if (!v13.dynamicRendering) g_old = true;
     if (!new_api && !reset.hostQueryReset) die("queries cannot be reset");
     if ((new_api ? !v13.shaderDemoteToHelperInvocation : !demote.shaderDemoteToHelperInvocation) || lacks("demote")) dxbc::kill_pixels();
+    // Qualcomm's own driver 512.615, and no other: many phones have a 512, and only this one was tried. The first number has 10 bits, more
+    // than VK_API_VERSION_MAJOR takes.
+    if (g_props.vendorID == 0x5143 && g_props.driverVersion >> 12 == (512u << 10 | 615)) {
+        // A pixel shader that reads a texture, passes another input on and calculates nothing gets that input wrong for some pixels
+        // (Direct2D's bitmaps with PRIMITIVE_BLEND_COPY: holes in PowerPoint's small slides). The scene `passed on` shows it.
+        dxbc::work_on_inputs();
+        g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;  // for create_image
+    }
     const bool tell = g_probe || g_verbose;  // not into the output of every program
     if (tell && (g_old || !g_null)) log("[gpu] %s, null descriptors %u", g_old ? "as for Vulkan 1.1" : "dynamic rendering", g_null);
     f.features.robustBufferAccess = VK_FALSE;  // the arenas are the process's own memory
@@ -711,6 +720,7 @@ struct Image {
     ImageCmd is{};
     Format format;
     bool deep = false;  // a depth format
+    VkImage other{};    // the same memory in the other of UNORM and SRGB (create_image)
     VkFormat vk() const { return deep ? format.depth : format.color; }
     VkImageAspectFlags aspects() const {
         if (!deep) return VK_IMAGE_ASPECT_COLOR_BIT;
@@ -1592,7 +1602,7 @@ void flush_clears() {
     if (g_clears.empty()) return;
     end_rendering();
     while (!g_clears.empty()) {
-        auto v = g_clears.back().view;
+        auto v = g_clears.front().view;  // in their order: two can be of views of the same image
         if (v->is.kind == ViewKind::Depth) render_to(nullptr, 0, v, {});
         else render_to(&v, 1, nullptr, {});
         end_rendering();
@@ -1654,6 +1664,7 @@ VkImageView make_view(const ViewCmd& c, Image& im, u32 dimension, VkFormat* form
         log("[gpu] a view of format %u", c.format);
         return {};
     }
+    if (im.other && i.format != im.vk()) i.image = im.other;
     if (format) *format = i.format;
     auto aspect = im.aspects();
     if (im.deep && c.kind != ViewKind::Depth) aspect = f.view == 3 ? VK_IMAGE_ASPECT_STENCIL_BIT : VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -2291,7 +2302,10 @@ void split_queries() {
         if (s) vkCmdEndQuery(g_cmd, s->in, s->at), s = nullptr;
 }
 
+u32 g_flushed = 0;  // the serial of the last submission
+
 void flush(u32 serial) {
+    g_flushed = serial;
     flush_clears();
     end_rendering();
     split_queries();
@@ -2314,6 +2328,14 @@ void flush(u32 serial) {
     start_submission();
     touch_all();
     g_restart = true;
+}
+
+// For what the processor must see before it can go on. The program is told of nothing new.
+void flush_and_wait() {
+    Submission* s = g_now;
+    flush(g_flushed);
+    std::unique_lock lk(g_mu);
+    g_cv.wait(lk, [&] { return std::find(g_running.begin(), g_running.end(), s) == g_running.end(); });
 }
 
 // ---- transfers ----
@@ -2379,10 +2401,21 @@ void create_image(const ImageCmd& c) {
         return;
     }
     VkImageCreateInfo i{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    i.flags = im->deep ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
+    // Adreno's driver 512.615 spoils an image that a pass goes on drawing on, all but its first tile, if views may have other formats: often
+    // if the height is no multiple of 4, now and then with others (Word's page). It is right if it hears which formats, but not for BGRA:
+    // there each of the two formats has an image of its own, on the same memory. The scene `again` shows it. Images that shaders write to
+    // stay as they are: they may be written to as R32 too, and with that in the list the driver spoils them again.
+    const bool spoiled = g_list_formats && !im->deep && (c.bind & 0xA0) == 0x20;
+    const bool pair = spoiled && (im->vk() == VK_FORMAT_B8G8R8A8_UNORM || im->vk() == VK_FORMAT_B8G8R8A8_SRGB);
+    // A pair has no VK_IMAGE_CREATE_ALIAS_BIT, which Vulkan wants here: with it the driver spoils them again.
+    i.flags = im->deep || pair ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
     if (im->format.block > 1 && !im->format.decode) i.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
     if (c.misc & 4) i.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;  // D3D11_RESOURCE_MISC_TEXTURECUBE
     if (c.dimension == 3 && (c.bind & 0x20)) i.flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
+    std::vector<VkFormat> formats;
+    if (spoiled && !pair) formats = formats_of_views(c.format);
+    const VkImageFormatListCreateInfo list{VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, nullptr, u32(formats.size()), formats.data()};
+    if (!formats.empty()) i.pNext = &list;
     i.imageType = c.dimension == 1 ? VK_IMAGE_TYPE_1D : c.dimension == 3 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
     i.format = im->vk();
     i.extent = {c.width, std::max(1u, c.height), std::max(1u, c.depth)};
@@ -2394,7 +2427,7 @@ void create_image(const ImageCmd& c) {
     if (c.bind & 0x20) i.usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (im->deep && (c.bind & 0x40)) i.usage |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
     if (c.bind & 0x80) i.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-    VkImageCompressionControlEXT plain{VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, nullptr, VK_IMAGE_COMPRESSION_DISABLED_EXT};
+    VkImageCompressionControlEXT plain{VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, i.pNext, VK_IMAGE_COMPRESSION_DISABLED_EXT};
     if (g_uncompressed) {
         if (g_compression_control) i.pNext = &plain;
         // What shaders write to at any place is not compressed either, and every driver knows that.
@@ -2410,12 +2443,21 @@ void create_image(const ImageCmd& c) {
     }
     VkMemoryRequirements r;
     vkGetImageMemoryRequirements(g_dev, im->image, &r);
+    if (pair) {
+        i.format = i.format == VK_FORMAT_B8G8R8A8_SRGB ? VK_FORMAT_B8G8R8A8_UNORM : VK_FORMAT_B8G8R8A8_SRGB;
+        VK(vkCreateImage(g_dev, &i, nullptr, &im->other));
+        VkMemoryRequirements o;
+        vkGetImageMemoryRequirements(g_dev, im->other, &o);
+        r = {std::max(r.size, o.size), std::max(r.alignment, o.alignment), r.memoryTypeBits & o.memoryTypeBits};
+    }
     im->memory = take_memory(r, g_uncompressed && r.size >= 256 << 10);
-    VK(vkBindImageMemory(g_dev, im->image, g_blocks[im->memory.block].memory, im->memory.offset));
+    for (VkImage x : {im->image, im->other})
+        if (x) VK(vkBindImageMemory(g_dev, x, g_blocks[im->memory.block].memory, im->memory.offset));
     end_rendering();
     VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, 0, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                            VK_IMAGE_LAYOUT_GENERAL, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, im->image, {im->aspects(), 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS}};
-    vkCmdPipelineBarrier(g_cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
+    for (VkImage x : {im->image, im->other})
+        if (b.image = x; x) vkCmdPipelineBarrier(g_cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1, &b);
     // Windows hands out memory that is zero, and programs count on it. Here it can be what an image before left, or, with the
     // compression of Mali, what is no picture at all. Blocks cannot be cleared.
     if (im->format.block == 1 || im->format.decode) {
@@ -2449,18 +2491,20 @@ void generate_mips(const View& v) {
     }
 }
 
+void drop_image(const std::shared_ptr<Image>& im) {
+    later([im] {
+        vkDestroyImage(g_dev, im->image, nullptr);
+        vkDestroyImage(g_dev, im->other, nullptr);
+        give_memory(im->memory);
+    });
+}
+
 static std::shared_ptr<Image> g_resolve_image;
 
 static Image* resolve_target(const Image& im) {
     if (!g_resolve_image || g_resolve_image->is.format != im.is.format ||
         g_resolve_image->is.width != im.is.width || g_resolve_image->is.height != im.is.height) {
-        if (g_resolve_image) {
-            auto old = std::move(g_resolve_image);
-            later([old] {
-                vkDestroyImage(g_dev, old->image, nullptr);
-                give_memory(old->memory);
-            });
-        }
+        if (g_resolve_image) drop_image(g_resolve_image);
         ImageCmd r = im.is;
         r.samples = 1, r.mips = r.layers = 1, r.bind = 0x28, r.id = 0;
         create_image(r);
@@ -2614,10 +2658,7 @@ void run(const Command* c) {
         flush_clears();
         if (auto im = g_images[id]) {
             g_images[id] = nullptr;
-            later([im] {
-                vkDestroyImage(g_dev, im->image, nullptr);
-                give_memory(im->memory);
-            });
+            drop_image(im);
         }
         break;
     }
@@ -2922,6 +2963,8 @@ void run(const Command* c) {
         for (u32 i = 0; i < 8 && g_rec.rendering; ++i)
             if (x.targets.target[i] == k.all.view) here = true, a.colorAttachment = i;
         if (!here) {
+            // One that waits, through another view of the image, would come after this.
+            if (std::any_of(g_clears.begin(), g_clears.end(), [&](auto& o) { return o.view != v && o.view->image == v->image; })) flush_clears();
             end_rendering();
             render_to(&v, 1, nullptr, {});
         }
@@ -2961,10 +3004,14 @@ void run(const Command* c) {
     case Op::DrawAuto: {
         auto& k = as<CopyCountCmd>(c);  // the counter, the vertices' stride, and where they start
         end_rendering();
-        if (!p_draw_xfb) {
-            static bool said = false;
-            if (!said) log("[gpu] this driver cannot draw what was streamed out");
-            said = true;
+        if (!p_draw_xfb) {  // Mali: the processor reads how much was written, once it is
+            if (!k.counter.arena) break;
+            flush_and_wait();
+            sync_range(k.counter, 4, false);
+            u32 end;
+            memcpy(&end, g_arenas[k.counter.arena].map + k.counter.offset, 4);
+            const u32 count = end > k.to ? (end - k.to) / std::max(1u, k.offset) : 0;
+            if (count) draw([&] { vkCmdDraw(g_cmd, count, 1, 0, 0); }, 0, 1);
             break;
         }
         track(k.counter, 4);

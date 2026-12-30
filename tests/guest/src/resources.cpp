@@ -96,4 +96,18 @@ int main() {
         }
     }
     printf("for another processor: %d as expected, %d with code refused\n", good, refused);
+    // Of icons of the same size the one with as many colours as the screen, wherever it is in the list.
+    BYTE list[6 + 14 * 3] = {0, 0, 1, 0, 3, 0};
+    int right = 0;
+    for (int first = 0; first < 3; first++) {
+        for (int i = 0; i < 3; i++) {
+            BYTE* e = list + 6 + 14 * i;
+            const WORD bits[] = {4, 8, 32}, b = bits[(first + i) % 3];
+            e[0] = e[1] = 32, e[4] = 1;
+            memcpy(e + 6, &b, 2), memcpy(e + 12, &b, 2);
+        }
+        right += LookupIconIdFromDirectoryEx(list, TRUE, 32, 32, LR_DEFAULTCOLOR) == 32;
+    }
+    printf("icons: %d of 3 with all colours\n", right);
 }
+

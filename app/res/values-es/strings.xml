@@ -225,6 +225,7 @@
     <string name="bar_capture">Ratón y panel táctil solo para Windows</string>
     <string name="capture_on">Los gestos con tres y cuatro dedos en el panel táctil y los bordes de la pantalla ahora son para Windows. Toca la pantalla o el botón de menú de la barra de tareas para recuperar el puntero.</string>
     <string name="capture_off">El ratón vuelve a compartirse con Android.</string>
+    <string name="pointer_size">Tamaño del puntero: %1$d %%</string>
     <string name="mouse_dock">Botones del ratón</string>
     <string name="mouse_dock_off">Un toque: izquierdo. Dos dedos: derecho. Mantener: arrastrar.</string>
     <string name="mouse_left">Izquierdo</string>
@@ -319,4 +320,18 @@
     <string name="about_site">Sitio web</string>
     <string name="about_source">Código fuente en GitHub</string>
     <string name="about_license">Licencia: GNU GPL 3.0</string>
+    <string name="bar_external">Pantalla externa</string>
+    <string name="bar_external_phone">Pantalla del teléfono</string>
+    <string name="display_external_auto">Mostrar automáticamente en la pantalla externa</string>
+    <string name="display_external_auto_about">Al conectar un monitor externo, Windows se muestra en él automáticamente y el teléfono pasa a ser un panel táctil.</string>
+    <string name="display_external_fill">Llenar la pantalla externa (estirar)</string>
+    <string name="display_external_fill_about">Estira el escritorio para llenar la pantalla externa sin franjas negras. Útil cuando un monitor 16:10 recibe una señal 16:9.</string>
+    <string name="external_none">No hay ninguna pantalla externa conectada.</string>
+    <string name="external_pick">Elegir pantalla externa</string>
+    <string name="external_failed">No se pudo mostrar Windows en la pantalla externa.</string>
+    <string name="external_notif_text">Pantalla externa: %1$s</string>
+    <string name="external_return_phone">Volver al teléfono</string>
+    <string name="external_return_short">Teléfono</string>
+    <string name="external_touchpad_title">Modo panel táctil</string>
+    <string name="external_touchpad_hint">1 dedo: mover · Toque: clic · 2 dedos: desplazar / clic derecho · Mantener: arrastrar</string>
 </resources>

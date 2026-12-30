@@ -1,5 +1,98 @@
 # Changelog
 
+## 0.2.13
+
+- **Task Manager shows how busy the processor is**, in all and for each program. The column often said 0 %, depending on which programs ran ([#238](https://github.com/everettjf/PocketNT/issues/238)).
+- **Less memory** ([#517](https://github.com/everettjf/PocketNT/issues/517)): each process kept a list of everything in the registry, and read all changes since Windows was installed when it started. With much installed, a small process now takes 8 MB of its own instead of 35, and starts in half the time.
+- **Direct3D 11 on Mali**: what a program draws from vertices that the GPU wrote before (stream output) is no longer missing.
+- **TongdaXin (通达信)** draws its sign-in window ([#518](https://github.com/everettjf/PocketNT/issues/518)). Its parts are in the wrong places as long as Windows is enlarged: set *Scale* to 100 % in the display settings for it.
+- **Faster drawing** of windows, pictures and text, above all on the way to the screen. By BaranBey1331, [#522](https://github.com/everettjf/PocketNT/pull/522), [#524](https://github.com/everettjf/PocketNT/pull/524) and [#526](https://github.com/everettjf/PocketNT/pull/526).
+- **Programs that start another one asleep and wake it later**, as launchers do, no longer wait for ever. By Azer-Tea, [#528](https://github.com/everettjf/PocketNT/pull/528).
+- **Programs that ask whether a debugger is attached to the system** get an answer. By BaranBey1331, [#523](https://github.com/everettjf/PocketNT/pull/523).
+
+## 0.2.12
+
+- **Word, Excel and PowerPoint open documents**, to read and print them: Microsoft 365 Apps for enterprise, in Microsoft's viewer mode, which needs no license. Editing is not possible, since Windows' license service does not run in PocketNT.
+  [How to install it](https://github.com/everettjf/PocketNT/blob/main/docs/programs.md#microsoft-office). By asidko, [#480](https://github.com/everettjf/PocketNT/pull/480).
+- **More programs with new windows of Windows' own kind** draw and scroll: most of `Windows.UI.Composition` works, and programs with a `DispatcherQueue` no longer freeze. By asidko, in the same pull request.
+- **An external screen**: PocketNT can fill it while the phone becomes its touchpad, and the picture can be scaled to fill a screen of another shape. By KhanhNguyen9872, [#500](https://github.com/everettjf/PocketNT/pull/500). We have no such screen here to try it with.
+- **PowerShell finds commands that are typed with their extension**, such as `cmd.exe` or `script.ps1`. Masks such as `*.` find the same names as on Windows, too ([#514](https://github.com/everettjf/PocketNT/issues/514)).
+- **Tasks can be made, listed and deleted** with `schtasks` and by installers that make one, as those of Office 2016 do: the Task Scheduler starts when a program asks for it ([#302](https://github.com/everettjf/PocketNT/issues/302)). **Not yet: a task does not run** when its time comes.
+- **x64 and 32-bit programs that hung for good**: some of their locked instructions did not work at addresses that are not aligned. By voersumohaymon-rgb, [#516](https://github.com/everettjf/PocketNT/pull/516).
+- **Scripts that look for administrator rights in `whoami /groups`** find them ([#442](https://github.com/everettjf/PocketNT/issues/442)).
+- **Installers that show their progress in the taskbar** no longer end with "Runtime error 229" ([#511](https://github.com/everettjf/PocketNT/issues/511)).
+- **Weixin and Ren'Py start**: a lock that is taken twice, and the code page that a program names in its manifest. By BunnHack, [#497](https://github.com/everettjf/PocketNT/pull/497).
+- **The first click on a window that just opened** counts, and a program no longer ends when two of its threads change the same memory. By asidko, [#487](https://github.com/everettjf/PocketNT/pull/487).
+- **Direct3D**: clearing a part of a picture no longer wipes what was drawn after it, and two faults of Adreno's driver 512.615 are worked around. By asidko, [#486](https://github.com/everettjf/PocketNT/pull/486).
+- **ShareX's capture opens without a white flash**, as do other windows that bring their own picture.
+- **Google's updater and other programs that hand a pipe to a child** no longer try to connect for ever.
+- **Faster drawing** of half transparent pictures. By BaranBey1331, [#513](https://github.com/everettjf/PocketNT/pull/513).
+- **For tablets with HarmonyOS**: another repair on the way to the desktop ([#471](https://github.com/everettjf/PocketNT/issues/471)). By BaranBey1331, [#490](https://github.com/everettjf/PocketNT/pull/490). Programs also get more answers about the system, their priorities and their files, by the same author: [#492](https://github.com/everettjf/PocketNT/pull/492), [#493](https://github.com/everettjf/PocketNT/pull/493), [#494](https://github.com/everettjf/PocketNT/pull/494).
+- **Not fixed yet**: Task Manager still shows 0 % for the processor ([#238](https://github.com/everettjf/PocketNT/issues/238)). What it asks the system for is right; why it shows nothing of it is not found yet.
+
+## 0.2.11
+
+- **x64 and 32-bit programs that ended at random** with an access violation (0xC0000005): when several threads wrote at the same moment to memory that also holds translated code, as programs that make their own code while they run do, one of the writes was refused
+  ([#416](https://github.com/everettjf/PocketNT/issues/416)).
+- **The part for 32-bit programs can be added again** to a Windows that was installed without it. Since 0.2.6 this always failed with "the download did not arrive whole", in English, Chinese and Spanish ([#438](https://github.com/everettjf/PocketNT/issues/438)).
+- **A quicker start** on phones where Windows' update services kept starting and failing, and those services stay off for good. By ringnow, [#424](https://github.com/everettjf/PocketNT/pull/424).
+- **Edge could hang for good** after a new tab was opened, and other programs that hand things to a process that just ended. By sinyuryuu, [#444](https://github.com/everettjf/PocketNT/pull/444).
+- **Programs know that there is a network**: some were told that there is none, and did not even try. Network cards have a hardware address, too. By sinyuryuu, [#439](https://github.com/everettjf/PocketNT/pull/439) and [#419](https://github.com/everettjf/PocketNT/pull/419).
+- **Windows that draw their own title bar** jumped when they were dragged, and a tap on the bar held the mouse. By sinyuryuu, [#420](https://github.com/everettjf/PocketNT/pull/420).
+- **LINE sends and gets messages**: programs can ask when the user was last there, and whether a file is the one that a process runs. By sinyuryuu, [#415](https://github.com/everettjf/PocketNT/pull/415) and [#418](https://github.com/everettjf/PocketNT/pull/418).
+- **Programs that listen to all keys** (`WH_KEYBOARD_LL`) get those that go to their own windows, also from Android's keyboard; remote desktops and shortcuts need it. By ringnow, [#423](https://github.com/everettjf/PocketNT/pull/423).
+- **Less work while nothing happens**: a signal wakes only the threads that wait for it. By ringnow, [#425](https://github.com/everettjf/PocketNT/pull/425).
+- **Services of programs that depend on Windows' own drivers** can start, and a wrong way to set a window's pointers is refused as on Windows. By ringnow, [#422](https://github.com/everettjf/PocketNT/pull/422) and [#421](https://github.com/everettjf/PocketNT/pull/421).
+- **Start opens what it finds.** After a program was installed, Enter in the search could say that Windows cannot find it, although it was in the list.
+- **Videos in PotPlayer are no longer green**, nor in other players that hand pictures to the graphics card as decoders make them (NV12)
+  ([#429](https://github.com/everettjf/PocketNT/issues/429)). A picture that a program wants shown as it is, not stretched to its window, is shown like that.
+- **Device Manager and Computer Management open** instead of ending with the error 0xC015000F, and so do other programs that use a style of their own
+  for some of their windows. The list of devices is still empty ([#450](https://github.com/everettjf/PocketNT/issues/450)).
+- **Not fixed yet**: Task Manager still shows 0 % for the processor most of the time ([#238](https://github.com/everettjf/PocketNT/issues/238)). The counters that it asks for are right now, and other programs that read them get true values; what Task Manager misses is not known yet.
+- **WordCraft and other programs that draw frame by frame no longer freeze** after their first picture
+  ([#447](https://github.com/everettjf/PocketNT/issues/447)), and take what is typed with Android's keyboard.
+- **ShareX captures a region** of the screen, and windows without a picture of their own have a title bar that is not transparent
+  ([#367](https://github.com/everettjf/PocketNT/issues/367)).
+- **More programs open web pages**: those that ask Windows to "open" a link by that word got an error when no browser had been chosen. Geekbench 7
+  could not show its results for that reason ([#411](https://github.com/everettjf/PocketNT/issues/411)).
+- **Folders of Windows and of programs belong to the system**, as programs expect that check it before they install a service there: Argus' privileged
+  service works ([#435](https://github.com/everettjf/PocketNT/issues/435)).
+- **Lists and texts have their scroll bars**: windows drawn in Windows' present style showed an empty strip in their place, and programs that asked where a
+  scroll bar stands got no answer, so that MetaTrader 5 and others did not scroll as they should
+  ([#242](https://github.com/everettjf/PocketNT/issues/242)). They are dark in dark programs.
+- **Another taskbar can take the place of PocketNT's**, without the two flickering ([#408](https://github.com/everettjf/PocketNT/issues/408),
+  [#452](https://github.com/everettjf/PocketNT/issues/452)). Ours comes back when the program with the other one ends.
+- **Minimized windows leave no small title bars** at the bottom of the screen ([#396](https://github.com/everettjf/PocketNT/issues/396)), and dialogs open within the
+  screen, also when it is upright.
+- **Scripts see that they are run by an administrator**, whichever of the usual ways they ask (`fltmc`, `fsutil dirty query`, `reg query HKU\S-1-5-19`), and
+  that they are not when they were started without those rights ([#442](https://github.com/everettjf/PocketNT/issues/442)).
+- **Run without administrator rights in Start**: hold a program, or click it with the right button
+  ([#412](https://github.com/everettjf/PocketNT/issues/412)).
+- **Laragon works**, with Apache and PHP, and its pages open in Edge ([#452](https://github.com/everettjf/PocketNT/issues/452)). It stood still after its start, as other programs made with Lazarus could,
+  since it was told only once that there is something to do. **Apache for Windows** answered one request and no more, or waited for a browser that had
+  connected ahead.
+- **x64 and 32-bit programs that still ended at random** on phones with Linux 5.10, as those with a Snapdragon 8+ Gen 1 or a Dimensity 8000, and
+  32-bit programs such as Telegram on any phone. By asidko, [#467](https://github.com/everettjf/PocketNT/pull/467) and [#465](https://github.com/everettjf/PocketNT/pull/465).
+- **Icons next to the clock** are back: programs that go on there after they are closed, such as KeePassXC and Steam, were out of reach, and their
+  notifications were not shown ([#457](https://github.com/everettjf/PocketNT/issues/457)). By asidko, [#460](https://github.com/everettjf/PocketNT/pull/460), which also keeps the processor's counters right for programs that watch them for long.
+- **Telegram's installer and others made with a recent Inno Setup** open. By asidko, [#462](https://github.com/everettjf/PocketNT/pull/462).
+- **Files can be moved between C: and D:**, and **32-bit programs open `.msi` files**. By asidko, [#459](https://github.com/everettjf/PocketNT/pull/459) and [#470](https://github.com/everettjf/PocketNT/pull/470).
+- **Our taskbar takes its room back** when a program with its own one has ended ([#408](https://github.com/everettjf/PocketNT/issues/408)). By asidko, [#466](https://github.com/everettjf/PocketNT/pull/466).
+- **The pointer no longer flickers with *Mouse and trackpad for Windows only***: the app took the mouse and let it go again, without end, on some phones
+  ([#468](https://github.com/everettjf/PocketNT/issues/468)).
+- **The desktop does not wait a minute** for a service of Windows that has ended, as on a phone with an Exynos 850, where the service for accounts ends at every
+  start ([#461](https://github.com/everettjf/PocketNT/issues/461)). Why it does is not known yet.
+- **For tablets with HarmonyOS** on which Windows ended before the desktop: their Android side seems to answer Windows' system calls itself, and
+  PocketNT goes another way there now ([#471](https://github.com/everettjf/PocketNT/issues/471)). We have no such tablet, so please tell us how far it gets.
+- **Icons in all their colours**: of a program that brings the same icon with 16, 256 and all colours, the one with 16 was shown, with jagged edges, as with
+  Everything and Huorong ([#440](https://github.com/everettjf/PocketNT/issues/440)).
+- **The pointer can be smaller or larger**: with the mouse on, the menu's *More* has *Pointer size*, from 50 to 150 % ([#308](https://github.com/everettjf/PocketNT/issues/308)).
+- **A report is ready much sooner**: a long log is gone through about twenty times as fast ([#430](https://github.com/everettjf/PocketNT/issues/430)).
+- **Installers that load with Windows' own service for it** (BITS) get their answer at once instead of after two minutes, and go on by themselves. Adding a download
+  to the service does not work yet. Click-to-Run setups of Office use it: they load and unpack all of Office now, but cannot finish, since the service for
+  licenses does not stay up ([#280](https://github.com/everettjf/PocketNT/issues/280), [#414](https://github.com/everettjf/PocketNT/issues/414)).
+- **Better Thai.** By Thakonkert, [#426](https://github.com/everettjf/PocketNT/pull/426).
+
 ## 0.2.10
 
 - **About PocketNT**, at the end of the menu's *More* and in *Help and feedback*: which version this is, the website, the source code and the license.

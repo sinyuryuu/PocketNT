@@ -7,6 +7,7 @@
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "accounts.hpp"
+#include "token.hpp"
 
 namespace pn {
 
@@ -86,11 +87,9 @@ struct Stats {
 Stats stats_of(RegNode& n) {
     reg_load(n);
     Stats s;
-    for (auto& k : n.kids) {
-        ++s.subkeys;
-        s.max_name = std::max<u32>(s.max_name, static_cast<u32>(k->name.size() * 2));
-        s.max_class = std::max<u32>(s.max_class, static_cast<u32>(k->cls.size() * 2));
-    }
+    s.subkeys = static_cast<u32>(n.kids.size());
+    for (size_t i = 0; i < n.kids.size(); ++i) s.max_name = std::max<u32>(s.max_name, static_cast<u32>(reg_kid_name_size(n, i) * 2));
+    for (auto& k : n.made) s.max_class = std::max<u32>(s.max_class, static_cast<u32>(k->cls.size() * 2));
     for (auto& v : n.values) {
         ++s.values;
         s.max_value_name = std::max<u32>(s.max_value_name, static_cast<u32>(v.name.size() * 2));
@@ -244,6 +243,9 @@ NTSTATUS open_key(Call& c, u64 handle_out, u32 access, u64 oa, u32 options) {
     s = reg_open(path, open_link, n);
     PN_TRACE("    key %s -> %08x", narrow(path).c_str(), s);
     if (!nt_success(s)) return s;
+    // The accounts of services: others than administrators cannot look into them, by which scripts tell the two apart.
+    if (std::u16string up = upcase(path); up.starts_with(u"\\REGISTRY\\USER\\S-1-5-19") || up.starts_with(u"\\REGISTRY\\USER\\S-1-5-20"))
+        if (effective_token()->limited) return st::ACCESS_DENIED;
     *gp<u64>(handle_out) = open_handle(n, access, attributes_of(oa));
     (void)c;
     return st::SUCCESS;
@@ -310,11 +312,16 @@ NTSYS(NtEnumerateKey) {
     reg_load(*k->node);
     u32 index = c.arg32(1);
     if (index >= k->node->kids.size()) return st::NO_MORE_ENTRIES;
-    RegNode& kid = *k->node->kids[index];
-    reg_load(kid);
     std::vector<u8> blob;
     u32 fixed;
-    s = key_info(kid, c.arg32(2), blob, fixed);
+    RegNode peeked;
+    if (c.arg32(2) <= 1 && reg_peek_kid(*k->node, index, peeked)) {  // no more than its name, as most who go through all want
+        s = key_info(peeked, c.arg32(2), blob, fixed);
+    } else {
+        const std::shared_ptr<RegNode> kid = reg_kid(*k->node, index);
+        reg_load(*kid);
+        s = key_info(*kid, c.arg32(2), blob, fixed);
+    }
     if (!nt_success(s)) return s;
     return copy_out(blob, fixed, c.arg(3), c.arg32(4), c.arg(5));
 }

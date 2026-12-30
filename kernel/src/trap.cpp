@@ -164,7 +164,7 @@ static bool run_unaligned(ucontext_t* uc) {
         load = opc != 0, is_signed = opc > 1, wide = opc != 3;
         off = static_cast<i64>(static_cast<u64>(w >> 12 & 0x1FF) << 55) >> 55;
     } else {
-        return has_detour(m.pc) || run_unaligned_atomic(uc);
+        return has_detour(m.pc) || run_stopped_store(uc) || run_unaligned_exclusive(uc) || run_unaligned_atomic(uc);
     }
     const u64 at = (n == 31 ? m.sp : m.regs[n]) + static_cast<u64>(off), bytes = 1ull << size;
     auto& as = AddressSpace::get();
@@ -478,29 +478,45 @@ static bool pass_over(ucontext_t* uc, u64 addr) {
     return true;
 }
 
+static void on_sigsys(int, siginfo_t* si, void* ucv);
+
 static void on_fault(int sig, siginfo_t* si, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
+    if (g_untrapped && sig == SIGILL && !host_pc(uc->uc_mcontext.pc) && is_service_call(*gp<u32>(uc->uc_mcontext.pc))) {
+        uc->uc_mcontext.pc += 4;  // as after an svc
+        return on_sigsys(sig, si, ucv);
+    }
     u64 pc = uc->uc_mcontext.pc;
-    const StackGrowth grown = sig == SIGSEGV && si->si_code == SEGV_ACCERR ? grow_stack(reinterpret_cast<u64>(si->si_addr)) : StackGrowth::None;
+    const u64 at = reinterpret_cast<u64>(si->si_addr);
+    const bool write = fault_esr(uc) >> 6 & 1;
+    // Whether there is memory we know ourselves. si_code may be wrong: Android's Linux 5.10 says SEGV_MAPERR for every fault of a process
+    // with several threads.
+    const StackGrowth grown = sig == SIGSEGV ? grow_stack(at) : StackGrowth::None;
     if (grown == StackGrowth::Done || (grown == StackGrowth::Overflow && host_pc(pc))) return;
-    if (const u64 at = reinterpret_cast<u64>(si->si_addr); sig == SIGSEGV && si->si_code == SEGV_ACCERR && AddressSpace::get().clean(at) && fault_esr(uc) >> 6 & 1) {
+    if (sig == SIGSEGV && write && AddressSpace::get().clean(at)) {
         if (host_pc(pc)) return about_to_write(at, 1);
         if (t_self && t_self->writes_code) return AddressSpace::get().mark(at, 1, false);
         leave_piece(uc);
         leave_detour(uc, true);
         return raise_code_written(uc, at);
     }
+    // The guard goes first: of several threads that come to such a page at once one gets the exception, and for the others it is open then.
+    bool guarded = false;
+    if (sig == SIGSEGV && grown == StackGrowth::None) {
+        guarded = !t_stand && !host_pc(pc) && AddressSpace::get().clear_guard(at);
+        if (!guarded && AddressSpace::get().allowed_since(at, write ? PROT_WRITE : at == pc ? PROT_EXEC : PROT_READ)) return;
+    }
     if (Stand* s = t_stand; s && (sig == SIGSEGV || sig == SIGBUS)) {
-        s->sig = sig, s->code = si->si_code, s->addr = reinterpret_cast<u64>(si->si_addr);
+        s->sig = sig, s->code = si->si_code, s->addr = at;
         siglongjmp(s->back, 1);
     }
-    if (sig == SIGSEGV && host_pc(pc) && pass_over(uc, reinterpret_cast<u64>(si->si_addr))) return;
+    if (sig == SIGSEGV && host_pc(pc) && pass_over(uc, at)) return;
     if (host_pc(pc) || !g_ntdll.KiUserExceptionDispatcher) dump_and_die(strsignal(sig), si, uc);
     leave_piece(uc);
     leave_detour(uc, true);
     pc = uc->uc_mcontext.pc;
-    u64 addr = reinterpret_cast<u64>(si->si_addr);
+    u64 addr = at;
     int code = si->si_code;
     bool stood = false;
     if ((g_ec || g_wow) && sig == SIGBUS && code == BUS_ADRALN && run_unaligned(uc)) return tell_translator(uc);
@@ -515,6 +531,7 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
         } else {
             t_stand = nullptr;
             sig = s.sig, code = s.code, addr = s.addr, stood = true;
+            guarded = sig == SIGSEGV && AddressSpace::get().clear_guard(addr);
         }
     }
 
@@ -525,15 +542,14 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
         case SIGBUS: {
             if (grown == StackGrowth::Overflow) {
                 rec.ExceptionCode = st::STACK_OVERFLOW;
-            } else if (sig == SIGSEGV && AddressSpace::get().clear_guard(addr)) {
+            } else if (guarded) {
                 rec.ExceptionCode = st::GUARD_PAGE_VIOLATION;
             } else if (sig == SIGBUS && code == BUS_ADRALN) {
                 rec.ExceptionCode = st::DATATYPE_MISALIGNMENT;
             } else {
                 rec.ExceptionCode = st::ACCESS_VIOLATION;
             }
-            u64 esr = fault_esr(uc);
-            u64 kind = addr == pc ? 8 : ((esr >> 6) & 1);  // execute, write, read
+            u64 kind = addr == pc ? 8 : write;  // execute, write, read
             if (stood) kind = !atomic_only_reads(*gp<u32>(pc));
             rec.NumberParameters = 2;
             rec.ExceptionInformation[0] = kind;
@@ -567,6 +583,7 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
             rec.ExceptionCode = st::INTEGER_DIVIDE_BY_ZERO;
             break;
         case SIGTRAP: {
+            if ((g_ec || g_wow) && run_stopped_store(uc)) return tell_translator(uc);
             if (debug_breakpoint(uc)) return;
             u32 insn = *gp<u32>(pc);
             u32 imm = (insn & 0xFFE0001F) == 0xD4200000 ? (insn >> 5) & 0xFFFF : 0;
@@ -579,6 +596,8 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
             if (imm == 0xF004) {
                 rec.ExceptionCode = st::INTEGER_DIVIDE_BY_ZERO;
                 uc->uc_mcontext.pc += 4;
+                // Windows' own libraries divide by what they learn of the processor (#461).
+                PN_INFO("[exception] divided by zero on processor %d, whose counter has %llu Hz", sched_getcpu(), (unsigned long long)counter_frequency());
             } else if (imm == 0xF002) {
                 rec.ExceptionCode = 0xC0000420;  // STATUS_ASSERTION_FAILURE
             } else if ((g_ec || g_wow) && imm >= 0xF800 && imm <= 0xF803) {
@@ -593,7 +612,14 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
                 rec.ExceptionCode = st::BREAKPOINT;
                 rec.NumberParameters = 1;
             }
-            if (g_verbose >= 1) logf("[exception] brk #0x%x at pc=%llx", imm, (unsigned long long)pc);
+            if ((g_ec || g_wow) && (imm == 0xF00E || imm == 0xF00F) && g_verbose >= 1 && g_verbose < 2) {
+                // Programs that the translator runs have these by the thousand, which pushed all else out of the log.
+                static std::atomic<u32> told;
+                const u32 k = told.fetch_add(1, std::memory_order_relaxed);
+                if (k < 8) logf("[exception] brk #0x%x at pc=%llx%s", imm, (unsigned long long)pc, k == 7 ? ", more of the translator's are not logged" : "");
+            } else if (g_verbose >= 1) {
+                logf("[exception] brk #0x%x at pc=%llx", imm, (unsigned long long)pc);
+            }
             break;
         }
     }
@@ -696,7 +722,7 @@ static u64 guest_return_stub() {
         p[1] = 0x910003E0;  // mov x0, sp
         p[2] = 0xD2800101;  // mov x1, #8
         p[3] = 0xD2800002;  // mov x2, #0
-        p[4] = 0xD4000001 | syscall_number("NtCallbackReturn") << 5;  // svc. Not read from ntdll: programs put hooks there
+        p[4] = (g_untrapped ? kHvc : kSvc) | syscall_number("NtCallbackReturn") << 5;  // svc. Not read from ntdll: programs put hooks there
         p[5] = 0xD4200000;  // brk #0
         // An x64 function returns to p[7], with its result in rax. The translator only goes back to what follows a call.
         p[6] = 0xD63F0200;  // blr x16
@@ -992,13 +1018,24 @@ void terminate_thread(const std::shared_ptr<Thread>& th, u32 status) {
     ke::thread_ended(th->tid);
 }
 
+// Where the test in install_seccomp() makes a system call; 0 once it was seen.
+static volatile u64 g_probe;
+
 static void on_sigsys(int, siginfo_t* si, void* ucv) {
     ENTER_HOST();
     auto* uc = static_cast<ucontext_t*>(ucv);
+    if (g_probe && uc->uc_mcontext.pc == g_probe) {
+        g_probe = 0;
+        return;
+    }
     if (t_self) t_self->in_call.store(uc);
     u64 pc = uc->uc_mcontext.pc;
     u32 insn = *gp<u32>(pc - 4);
-    if ((insn & 0xFFE0001F) != 0xD4000001) dump_and_die("unexpected system call", si, uc);
+    if (!is_service_call(insn)) dump_and_die("unexpected system call", si, uc);
+    if (g_untrapped && (insn & 0xFFE0001F) == kSvc) {  // it came here by chance
+        static std::atomic<int> told;
+        if (told++ < 5) logf("[trap] a system call that was not replaced, at %llx", (unsigned long long)(pc - 4));
+    }
     Call c{uc, t_self};
     dispatch_syscall((insn >> 5) & 0xFFFF, c);
     if (stopped()) park();
@@ -1024,6 +1061,27 @@ static void on_stop(int, siginfo_t*, void* ucv) {
 }
 
 // ---- seccomp ------------------------------------------------------------------------------
+
+// Does the filter see calls with any number? The Android side of newer Huawei tablets answers those that it has none for with ENOSYS,
+// before the filter, and Windows' own calls have whatever is in x8 (#471).
+static bool untrapped() {
+    void* page = mmap(nullptr, kPage, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page == MAP_FAILED) return false;
+    const u32 code[] = {0xAA0003E8, kSvc, 0xD65F03C0};  // mov x8, x0; svc #0; ret
+    std::memcpy(page, code, sizeof code);
+    bool missed = false;
+    if (mprotect(page, kPage, PROT_READ | PROT_EXEC) == 0) {
+        __builtin___clear_cache(static_cast<char*>(page), static_cast<char*>(page) + sizeof code);
+        for (u64 number : {0x5000ull, 0x12345678ull, 0x20FB8DEA00ull}) {
+            g_probe = reinterpret_cast<u64>(page) + 8;
+            reinterpret_cast<u64 (*)(u64)>(page)(number);
+            missed |= g_probe != 0;
+        }
+        g_probe = 0;
+    }
+    munmap(page, kPage);
+    return missed;
+}
 
 static void install_seccomp() {
     FILE* f = std::fopen("/proc/self/maps", "re");
@@ -1070,6 +1128,9 @@ static void install_seccomp() {
     if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) != 0) fatal("PR_SET_NO_NEW_PRIVS failed");
     if (syscall(SYS_seccomp, SECCOMP_SET_MODE_FILTER, 0, &fp) != 0) fatal("seccomp filter rejected: %s", strerror(errno));
     PN_INFO("[trap] seccomp active: %zu host code ranges pass, every other svc traps", g_host_text.size());
+    g_untrapped = untrapped();
+    if (g_untrapped) PN_INFO("[trap] this Linux does not pass every svc to the filter: Windows' DLLs get another instruction");
+    if (std::getenv("POCKETNT_UNTRAPPED")) g_untrapped = true;  // for tests
 }
 
 // Without the handler the question where a thread is would end its process.

@@ -1,0 +1,4 @@
+LIBRARY pntui.dll
+EXPORTS
+    DllCanUnloadNow = PntCanUnloadNow
+    DllGetActivationFactory = PntGetActivationFactory

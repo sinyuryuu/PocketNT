@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Dit startscherm ondersteunt geen snelkoppelingen.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Grootte van aanwijzer: %1$d%%</string>
     <string name="mouse_dock">Muisknoppen</string>
     <string name="mouse_dock_off">Tikken: linkerknop. Twee vingers: rechterknop. Lang drukken: slepen.</string>
     <string name="mouse_left">Links</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Website</string>
     <string name="about_source">Broncode op GitHub</string>
     <string name="about_license">Licentie: GNU GPL 3.0</string>
+    <string name="bar_external">Extern scherm</string>
+    <string name="bar_external_phone">Telefoonscherm</string>
+    <string name="display_external_auto">Automatisch op extern scherm tonen</string>
+    <string name="display_external_auto_about">Zodra een externe monitor is aangesloten, verschijnt Windows daar automatisch en wordt de telefoon een touchpad.</string>
+    <string name="display_external_fill">Extern scherm vullen (uitrekken)</string>
+    <string name="display_external_fill_about">Rekt het bureaublad uit over het hele externe scherm, zonder zwarte balken. Handig als een 16:10-monitor een 16:9-signaal krijgt.</string>
+    <string name="external_none">Geen extern scherm aangesloten.</string>
+    <string name="external_pick">Extern scherm kiezen</string>
+    <string name="external_failed">Windows kon niet op het externe scherm worden getoond.</string>
+    <string name="external_notif_text">Extern scherm: %1$s</string>
+    <string name="external_return_phone">Terug naar telefoon</string>
+    <string name="external_return_short">Telefoon</string>
+    <string name="external_touchpad_title">Touchpadmodus</string>
+    <string name="external_touchpad_hint">1 vinger: bewegen · Tikken: klikken · 2 vingers: scrollen / rechtsklikken · Vasthouden: slepen</string>
 </resources>

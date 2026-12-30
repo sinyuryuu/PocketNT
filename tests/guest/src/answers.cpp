@@ -146,6 +146,15 @@ static void classes() {
     SetLastError(0);
     SetClassLongW(h, 8, 1);
     printf("past the end: %lu\n", GetLastError());
+    SetLastError(0);
+    LONG r_wnd = SetWindowLongW(h, GWLP_USERDATA, 0x12345678);
+    DWORD e_wnd = GetLastError();
+    SetLastError(0);
+    DWORD r_cls = SetClassLongW(h, GCLP_MENUNAME, 0x12345678);
+    DWORD e_cls = GetLastError();
+    SetWindowLongPtrW(h, GWLP_USERDATA, (LONG_PTR)0x123456789ABCDEF0ll);
+    printf("64-bit longs: wnd %ld/%lu, cls %lu/%lu, ptr %llx\n", r_wnd, e_wnd, r_cls, e_cls,
+           (unsigned long long)GetWindowLongPtrW(h, GWLP_USERDATA));
     HDC dc = CreateCompatibleDC(0);
     printf("graphics mode: %d, then %d\n", SetGraphicsMode(dc, GM_ADVANCED), GetGraphicsMode(dc));
     DestroyWindow(h);
@@ -186,6 +195,16 @@ static void numbers() {
     each(list[0], [&](ULONGLONG id, ULONGLONG began) {
         each(list[1], [&](ULONGLONG id2, ULONGLONG began2) { if (id == id2) ++all, same += began == began2; }); });
     printf("processes keep the time they began: %s\n", all && same == all ? "yes" : "no");
+    // Behind the threads: what kind of process it is, and its name after that.
+    int kinds = 0, behind = 0, processes = 0;
+    for (char* e = list[1];; e += *(ULONG*)e) {
+        char* more = e + 0x100 + *(ULONG*)(e + 4) * 0x50;
+        const ULONG kind = *(ULONG*)(more + 0x30) >> 1 & 15;
+        const char* name = (const char*)((UNICODE_STRING*)(e + 0x38))->Buffer;
+        ++processes, kinds += kind == (*(ULONGLONG*)(e + 0x50) == 4 ? 1u : 0u), behind += !name || name >= more + 0x170;
+        if (!*(ULONG*)e) break;
+    }
+    printf("processes say what kind they are: %s\n", processes && kinds == processes && behind == processes ? "yes" : "no");
 }
 
 // A trace session is there from its start to its end, by name and by number.

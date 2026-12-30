@@ -1,0 +1,10 @@
+C:\: TrustedInstaller, D:(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU), may write
+C:\Windows: TrustedInstaller, D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU), may write
+C:\Program Files: TrustedInstaller, D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU), may write
+C:\Windows\System32: Administrators, D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU), may write
+C:\Windows\System32\ntdll.dll: Administrators, D:(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;0x1200a9;;;BU), may write
+C:\Windows\Temp: the user, D:P(A;OICI;FA;;;WD), may write
+C:\Program Files\Pnt Owners: Administrators, D:(A;OICIID;FA;;;SY)(A;OICIID;FA;;;BA)(A;OICIID;0x1200a9;;;BU), may write
+set: 1
+C:\Program Files\Pnt Owners: Administrators, D:P(A;OICI;FA;;;WD), may write
+[exit 0]

@@ -66,5 +66,9 @@ std::string follow_links(std::string host);  // the path without any of these li
 std::u16string host_to_dos(const std::string& host);
 // \??\C:\... form of a DOS path.
 inline std::u16string dos_to_nt(const std::u16string& dos) { return u"\\??\\" + dos; }
+// A file's time as Windows counts it.
+inline u64 nt_time(const timespec& ts) {
+    return static_cast<u64>(ts.tv_sec) * 10000000ull + ts.tv_nsec / 100 + 116444736000000000ull;
+}
 
 }  // namespace pn

@@ -264,7 +264,7 @@ void timezone_init() {
     // A place that is not in the table, or whose rules have changed: any zone with the same time.
     if (!found) {
         reg_load(*all);
-        for (auto& k : all->kids)
+        for (auto& k : reg_kids(*all))
             if ((found = load(*k, z, year) && fits(z, january, july))) break;
     }
     if (!found) {

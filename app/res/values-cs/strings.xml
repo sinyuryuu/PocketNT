@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Tato plocha telefonu nepodporuje zkratky.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Velikost ukazatele: %1$d %%</string>
     <string name="mouse_dock">Tlačítka myši</string>
     <string name="mouse_dock_off">Klepnutí: levé tlačítko. Dva prsty: pravé tlačítko. Podržení: přetažení.</string>
     <string name="mouse_left">Levé</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Web</string>
     <string name="about_source">Zdrojový kód na GitHubu</string>
     <string name="about_license">Licence: GNU GPL 3.0</string>
+    <string name="bar_external">Externí obrazovka</string>
+    <string name="bar_external_phone">Obrazovka telefonu</string>
+    <string name="display_external_auto">Automaticky zobrazit na externím displeji</string>
+    <string name="display_external_auto_about">Po připojení externího monitoru se na něm Windows automaticky zobrazí a z telefonu se stane touchpad.</string>
+    <string name="display_external_fill">Vyplnit externí obrazovku (roztáhnout)</string>
+    <string name="display_external_fill_about">Roztáhne plochu přes celý externí displej bez černých pruhů. Hodí se, když monitor 16:10 dostává signál 16:9.</string>
+    <string name="external_none">Není připojen žádný externí displej.</string>
+    <string name="external_pick">Vyberte externí displej</string>
+    <string name="external_failed">Windows se na externí obrazovce nepodařilo zobrazit.</string>
+    <string name="external_notif_text">Externí displej: %1$s</string>
+    <string name="external_return_phone">Zpět na telefon</string>
+    <string name="external_return_short">Telefon</string>
+    <string name="external_touchpad_title">Režim touchpadu</string>
+    <string name="external_touchpad_hint">1 prst: pohyb · Klepnutí: kliknutí · 2 prsty: posouvání / pravé tlačítko · Podržení: tažení</string>
 </resources>

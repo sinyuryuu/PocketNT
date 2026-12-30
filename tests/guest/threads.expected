@@ -10,6 +10,9 @@ new: context 1, starts at its routine 1
 new: ended 0
 section bitmap: 1, pixel 010203, before it 0
 section bitmap: written pixel 4080c0
+large stack: 1
+remote open resume: ok 1, prev 1, ended 0 with 42
+remote process resume: ok 1, status 0, ended 0 with 42
 started with class 40
 started with class 40
 started with class 20

@@ -134,6 +134,7 @@
     <string name="bar_desktop">La desktop</string>
     <string name="no_window">Deschide mai întâi un program.</string>
     <string name="no_shortcuts">Acest ecran de pornire nu acceptă comenzi rapide.</string>
+    <string name="pointer_size">Dimensiunea indicatorului: %1$d%%</string>
     <string name="mouse_dock">Butoanele mouse-ului</string>
     <string name="mouse_dock_off">Atingere: butonul stâng. Două degete: butonul drept. Apăsare lungă: tragere.</string>
     <string name="mouse_left">Stânga</string>
@@ -291,4 +292,18 @@
     <string name="about_site">Site web</string>
     <string name="about_source">Codul sursă pe GitHub</string>
     <string name="about_license">Licență: GNU GPL 3.0</string>
+    <string name="bar_external">Ecran extern</string>
+    <string name="bar_external_phone">Ecranul telefonului</string>
+    <string name="display_external_auto">Afișare automată pe ecranul extern</string>
+    <string name="display_external_auto_about">Când se conectează un monitor extern, Windows apare automat pe el, iar telefonul devine touchpad.</string>
+    <string name="display_external_fill">Umple ecranul extern (întindere)</string>
+    <string name="display_external_fill_about">Întinde desktopul pe tot ecranul extern, fără benzi negre. Util când un monitor 16:10 primește un semnal 16:9.</string>
+    <string name="external_none">Niciun ecran extern conectat.</string>
+    <string name="external_pick">Alege ecranul extern</string>
+    <string name="external_failed">Windows nu a putut fi afișat pe ecranul extern.</string>
+    <string name="external_notif_text">Ecran extern: %1$s</string>
+    <string name="external_return_phone">Înapoi la telefon</string>
+    <string name="external_return_short">Telefon</string>
+    <string name="external_touchpad_title">Mod touchpad</string>
+    <string name="external_touchpad_hint">1 deget: mișcare · Atingere: clic · 2 degete: derulare / clic dreapta · Apăsare lungă: tragere</string>
 </resources>

@@ -134,6 +134,7 @@
     <string name="bar_desktop">바탕 화면으로</string>
     <string name="no_window">먼저 프로그램을 여세요.</string>
     <string name="no_shortcuts">이 홈 화면에는 바로가기를 추가할 수 없습니다.</string>
+    <string name="pointer_size">포인터 크기: %1$d%%</string>
     <string name="mouse_dock">마우스 버튼</string>
     <string name="mouse_dock_off">탭: 왼쪽 버튼. 두 손가락: 오른쪽 버튼. 길게 누르기: 드래그.</string>
     <string name="mouse_left">왼쪽</string>
@@ -291,4 +292,18 @@
     <string name="about_site">웹사이트</string>
     <string name="about_source">GitHub의 소스 코드</string>
     <string name="about_license">라이선스: GNU GPL 3.0</string>
+    <string name="bar_external">외부 화면</string>
+    <string name="bar_external_phone">휴대전화 화면</string>
+    <string name="display_external_auto">외부 디스플레이로 자동 출력</string>
+    <string name="display_external_auto_about">외부 모니터를 연결하면 Windows가 자동으로 그쪽에 표시되고 휴대전화는 터치패드가 됩니다.</string>
+    <string name="display_external_fill">외부 화면 채우기(늘이기)</string>
+    <string name="display_external_fill_about">바탕 화면을 늘여 검은 여백 없이 외부 디스플레이를 채웁니다. 16:10 모니터가 16:9 신호를 받을 때 유용합니다.</string>
+    <string name="external_none">연결된 외부 디스플레이가 없습니다.</string>
+    <string name="external_pick">외부 디스플레이 선택</string>
+    <string name="external_failed">외부 화면에 Windows를 표시할 수 없습니다.</string>
+    <string name="external_notif_text">외부 디스플레이: %1$s</string>
+    <string name="external_return_phone">휴대전화로 돌아가기</string>
+    <string name="external_return_short">휴대전화</string>
+    <string name="external_touchpad_title">터치패드 모드</string>
+    <string name="external_touchpad_hint">한 손가락: 이동 · 탭: 클릭 · 두 손가락: 스크롤 / 오른쪽 클릭 · 길게 누르기: 끌기</string>
 </resources>

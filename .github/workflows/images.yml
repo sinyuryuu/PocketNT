@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - run: ./scripts/check_images.py
+      - run: ./scripts/check_images.py --x86
 
   # The programs that the app offers to install, at their makers' sites: a new version may have replaced one.
   programs:

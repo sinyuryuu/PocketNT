@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Ten ekran główny nie obsługuje skrótów.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Rozmiar wskaźnika: %1$d%%</string>
     <string name="mouse_dock">Przyciski myszy</string>
     <string name="mouse_dock_off">Dotknięcie: lewy przycisk. Dwa palce: prawy przycisk. Przytrzymanie: przeciąganie.</string>
     <string name="mouse_left">Lewy</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Strona internetowa</string>
     <string name="about_source">Kod źródłowy na GitHubie</string>
     <string name="about_license">Licencja: GNU GPL 3.0</string>
+    <string name="bar_external">Ekran zewnętrzny</string>
+    <string name="bar_external_phone">Ekran telefonu</string>
+    <string name="display_external_auto">Automatycznie wyświetlaj na ekranie zewnętrznym</string>
+    <string name="display_external_auto_about">Po podłączeniu monitora zewnętrznego system Windows pojawia się na nim automatycznie, a telefon staje się touchpadem.</string>
+    <string name="display_external_fill">Wypełnij ekran zewnętrzny (rozciągnij)</string>
+    <string name="display_external_fill_about">Rozciąga pulpit na cały ekran zewnętrzny bez czarnych pasów. Przydatne, gdy monitor 16:10 otrzymuje sygnał 16:9.</string>
+    <string name="external_none">Brak podłączonego ekranu zewnętrznego.</string>
+    <string name="external_pick">Wybierz ekran zewnętrzny</string>
+    <string name="external_failed">Nie udało się wyświetlić systemu Windows na ekranie zewnętrznym.</string>
+    <string name="external_notif_text">Ekran zewnętrzny: %1$s</string>
+    <string name="external_return_phone">Wróć do telefonu</string>
+    <string name="external_return_short">Telefon</string>
+    <string name="external_touchpad_title">Tryb touchpada</string>
+    <string name="external_touchpad_hint">1 palec: ruch · Stuknięcie: kliknięcie · 2 palce: przewijanie / prawy przycisk · Przytrzymanie: przeciąganie</string>
 </resources>

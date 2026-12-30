@@ -44,6 +44,7 @@ GUARDED = {
     "android/app/LocaleManager.setApplicationLocales(Landroid/os/LocaleList;)V",
     "android/app/Activity.getOnBackInvokedDispatcher()Landroid/window/OnBackInvokedDispatcher;",
     "android/window/OnBackInvokedDispatcher.registerOnBackInvokedCallback(ILandroid/window/OnBackInvokedCallback;)V",
+    "android/content/Context.createWindowContext(ILandroid/os/Bundle;)Landroid/content/Context;",
 }
 
 

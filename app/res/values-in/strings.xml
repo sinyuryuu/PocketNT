@@ -134,6 +134,7 @@
     <string name="bar_desktop">Ke desktop</string>
     <string name="no_window">Buka program terlebih dahulu.</string>
     <string name="no_shortcuts">Layar utama ini tidak mendukung pintasan.</string>
+    <string name="pointer_size">Ukuran penunjuk: %1$d%%</string>
     <string name="mouse_dock">Tombol mouse</string>
     <string name="mouse_dock_off">Ketuk: tombol kiri. Dua jari: tombol kanan. Tekan lama: tarik.</string>
     <string name="mouse_left">Kiri</string>
@@ -291,4 +292,18 @@
     <string name="about_site">Situs web</string>
     <string name="about_source">Kode sumber di GitHub</string>
     <string name="about_license">Lisensi: GNU GPL 3.0</string>
+    <string name="bar_external">Layar eksternal</string>
+    <string name="bar_external_phone">Layar ponsel</string>
+    <string name="display_external_auto">Tampilkan otomatis di layar eksternal</string>
+    <string name="display_external_auto_about">Saat monitor eksternal terhubung, Windows otomatis ditampilkan di sana dan ponsel menjadi touchpad.</string>
+    <string name="display_external_fill">Penuhi layar eksternal (regangkan)</string>
+    <string name="display_external_fill_about">Meregangkan desktop agar memenuhi layar eksternal tanpa bilah hitam. Berguna saat monitor 16:10 menerima sinyal 16:9.</string>
+    <string name="external_none">Tidak ada layar eksternal yang terhubung.</string>
+    <string name="external_pick">Pilih layar eksternal</string>
+    <string name="external_failed">Windows tidak dapat ditampilkan di layar eksternal.</string>
+    <string name="external_notif_text">Layar eksternal: %1$s</string>
+    <string name="external_return_phone">Kembali ke ponsel</string>
+    <string name="external_return_short">Ponsel</string>
+    <string name="external_touchpad_title">Mode touchpad</string>
+    <string name="external_touchpad_hint">1 jari: gerakkan · Ketuk: klik · 2 jari: gulir / klik kanan · Tahan: seret</string>
 </resources>

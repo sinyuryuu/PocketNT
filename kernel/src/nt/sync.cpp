@@ -344,7 +344,7 @@ static std::shared_ptr<Object> wait_object(u64 h, NTSTATUS& s) {
     return o;
 }
 
-static NTSTATUS wait_objects(Call& c, std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable,
+static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable,
                              u64 timeout_ptr, bool poll = false) {
     Clock::time_point deadline;
     bool timed = deadline_of(timeout_ptr, deadline);
@@ -398,15 +398,20 @@ static NTSTATUS wait_objects(Call& c, std::vector<std::shared_ptr<Object>>& objs
     }
 }
 
-NTSTATUS poll_objects(Call& c, const u64* hs, u32 n, bool all, bool alertable) {
-    std::vector<std::shared_ptr<Object>> v;
+bool resolve_wait_objects(const u64* hs, u32 n, std::vector<std::shared_ptr<Object>>& out) {
+    out.clear();
+    out.reserve(n);
     for (u32 i = 0; i < n; ++i) {
         NTSTATUS s;
         auto o = wait_object(hs[i], s);
-        if (!o) return 0xFFFFFFFF;  // WAIT_FAILED
-        v.push_back(o);
+        if (!o) return false;
+        out.push_back(std::move(o));
     }
-    return wait_objects(c, v, all, alertable, 0, true);
+    return true;
+}
+
+NTSTATUS poll_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable) {
+    return wait_objects(c, objs, all, alertable, 0, true);
 }
 
 NTSYS(NtWaitForSingleObject) {

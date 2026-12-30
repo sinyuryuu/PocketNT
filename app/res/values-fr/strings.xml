@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Cet écran d\'accueil n\'accepte pas les raccourcis.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Taille du pointeur : %1$d %%</string>
     <string name="mouse_dock">Boutons de la souris</string>
     <string name="mouse_dock_off">Toucher : bouton gauche. Deux doigts : bouton droit. Appui long : glisser.</string>
     <string name="mouse_left">Gauche</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Site web</string>
     <string name="about_source">Code source sur GitHub</string>
     <string name="about_license">Licence : GNU GPL 3.0</string>
+    <string name="bar_external">Écran externe</string>
+    <string name="bar_external_phone">Écran du téléphone</string>
+    <string name="display_external_auto">Afficher automatiquement sur l’écran externe</string>
+    <string name="display_external_auto_about">Lorsqu’un écran externe est branché, Windows s’y affiche automatiquement et le téléphone devient un pavé tactile.</string>
+    <string name="display_external_fill">Remplir l’écran externe (étirer)</string>
+    <string name="display_external_fill_about">Étire le bureau pour remplir l’écran externe sans bandes noires. Utile quand un écran 16:10 reçoit un signal 16:9.</string>
+    <string name="external_none">Aucun écran externe connecté.</string>
+    <string name="external_pick">Choisir l’écran externe</string>
+    <string name="external_failed">Impossible d’afficher Windows sur l’écran externe.</string>
+    <string name="external_notif_text">Écran externe : %1$s</string>
+    <string name="external_return_phone">Revenir au téléphone</string>
+    <string name="external_return_short">Téléphone</string>
+    <string name="external_touchpad_title">Mode pavé tactile</string>
+    <string name="external_touchpad_hint">1 doigt : déplacer · Toucher : clic · 2 doigts : défiler / clic droit · Maintenir : glisser</string>
 </resources>

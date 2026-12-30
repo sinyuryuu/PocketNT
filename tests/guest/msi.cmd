@@ -17,4 +17,10 @@ if not exist "C:\Program Files\PNTTEST\payload.txt" echo file gone
 if not exist "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\PocketNT Test Package.lnk" echo shortcut gone
 reg query HKLM\Software\PntTestPackage >nul 2>nul
 echo key %errorlevel%
+rem The same from a program, which may be one for another processor than our shell is.
+C:\t\openmsi.exe
+type "C:\Program Files\PNTTEST\payload.txt"
+echo.
+msiexec /x C:\t\sample.msi /qn
+echo remove %errorlevel%
 del C:\t\sample.msi C:\t\payload.txt

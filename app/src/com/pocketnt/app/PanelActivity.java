@@ -57,6 +57,8 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     private String theme;
     private TextView handle;
     private KeyRow keys;
+    private LinearLayout externalBar;
+    private TextView externalStatus;
 
     @Override
     protected void attachBaseContext(Context base) {
@@ -237,9 +239,9 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     }
 
     /** Android gives the pointer to one window that has the focus, and takes it back with the focus. */
-    private void matchCapture() {
+    protected void matchCapture() {
         if (panel == null) return;
-        boolean on = wantsCapture() && hasWindowFocus() && bar.getVisibility() != View.VISIBLE && hasMouse();
+        boolean on = (wantsCapture() || isExternalOutputActive()) && hasWindowFocus() && bar.getVisibility() != View.VISIBLE && hasMouse();
         if (on && !panel.hasPointerCapture()) {
             // From 17 on Android makes a mouse out of a trackpad, unless asked for its fingers.
             if (Build.VERSION.SDK_INT >= 37) panel.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE);
@@ -248,6 +250,15 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         if (captureButton == null) return;
         captureButton.setVisibility(hasMouse() ? View.VISIBLE : View.GONE);
         captureButton.setText(wantsCapture() ? "\u2713 " + getString(R.string.bar_capture) : getString(R.string.bar_capture));
+    }
+
+    /** Whether the desktop is currently projected onto an external display. */
+    protected boolean isExternalOutputActive() {
+        return false;
+    }
+
+    /** Switches between the external display and the phone screen. */
+    protected void onSwitchDisplayPressed() {
     }
 
     // One that is connected while the desktop is there counts, too.
@@ -271,7 +282,8 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     private static boolean hasMouse() {
         for (int id : InputDevice.getDeviceIds()) {
             InputDevice d = InputDevice.getDevice(id);
-            if (d != null && !d.isVirtual() && (d.supportsSource(InputDevice.SOURCE_MOUSE) || d.supportsSource(InputDevice.SOURCE_TOUCHPAD))) return true;
+            // Once it is ours alone, a mouse is one with SOURCE_MOUSE_RELATIVE instead.
+            if (d != null && !d.isVirtual() && (d.supportsSource(InputDevice.SOURCE_MOUSE) || d.supportsSource(InputDevice.SOURCE_MOUSE_RELATIVE) || d.supportsSource(InputDevice.SOURCE_TOUCHPAD))) return true;
         }
         return false;
     }
@@ -356,6 +368,12 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     /** Automatic DPI for this screen when no custom display scale is chosen. */
     protected int autoDpi() {
         if (Gpu.unfit()) return 96;  // the CPU draws everything: fewer pixels matter more than sharp ones
+        if (isExternalOutputActive()) {
+            int w = session != null ? session.external().rawWidth() : 0;
+            if (w >= 3200) return 192;
+            if (w >= 2400) return 120;
+            return 96;
+        }
         return Math.min(480, 24 * (int) (4 * scale() + 0.25f));
     }
 
@@ -469,9 +487,11 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         frame.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);  // the bar is at the left edge in every language
         frame.setBackgroundColor(Color.BLACK);
         panel = new PanelView(this);
+        panel.setPointerSize(pointerSize());
         panel.setSmoothWhenZoomed(savedSmoothZoom());
         panel.setZoomable(savedZoom());
         frame.addView(panel, new FrameLayout.LayoutParams(-1, -1));
+        addExternalBar(frame);
         panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) onSize();
         });
@@ -562,7 +582,13 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
         frame.setOnApplyWindowInsetsListener((v, in) -> {
             // The camera can cover the bar even when Windows uses the whole screen. The handle stays at the edge, above the camera.
-            all.setTranslationX(Older.camera(in).left);
+            Insets cam = Older.camera(in);
+            all.setTranslationX(cam.left);
+            if (externalBar != null) {
+                FrameLayout.LayoutParams elp = (FrameLayout.LayoutParams) externalBar.getLayoutParams();
+                elp.setMargins(cam.left + dp(12), cam.top + dp(8), cam.right + dp(12), 0);
+                externalBar.setLayoutParams(elp);
+            }
             v.post(() -> {  // once the size is known
                 handle.setTranslationY(besideCamera(in, v.getHeight()));
             });
@@ -751,9 +777,82 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         return (above >= half ? above : hole.bottom + gap + half) - middle;
     }
 
+    // ---- External display touchpad control bar ----
+
+    private void addExternalBar(FrameLayout frame) {
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(12), dp(6), dp(8), dp(6));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xE6151B26);
+        bg.setStroke(dp(1), 0xFF2B3548);
+        bg.setCornerRadius(dp(14));
+        top.setBackground(bg);
+
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(0xFF22C55E);
+        dot.setBackground(dotBg);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.rightMargin = dp(8);
+        top.addView(dot, dlp);
+
+        externalStatus = text("", 12, 0xFFE2E8F0);
+        externalStatus.setSingleLine(true);
+        externalStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(externalStatus, new LinearLayout.LayoutParams(0, -2, 1));
+
+        top.addView(externalChip(getString(R.string.bar_keyboard), 0xFF1E3A5F, () -> {
+            if (panel != null) panel.toggleKeyboard();
+        }));
+        top.addView(externalChip(getString(R.string.external_return_short), 0xFF0284C7, this::onSwitchDisplayPressed));
+        top.addView(externalChip("\u2630", 0xFF273142, () -> showBar(bar.getVisibility() != View.VISIBLE)));
+
+        top.setVisibility(View.GONE);
+        externalBar = top;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        lp.setMargins(dp(12), dp(8), dp(12), 0);
+        frame.addView(top, lp);
+    }
+
+    private TextView externalChip(String label, int color, Runnable action) {
+        TextView b = text(label, 12, Color.WHITE);
+        b.setPadding(dp(10), dp(6), dp(10), dp(6));
+        b.setGravity(Gravity.CENTER);
+        b.setFocusable(false);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(9));
+        b.setBackground(bg);
+        b.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(6);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    protected void updateExternalUi(boolean active, String name, int w, int h) {
+        if (panel == null) return;
+        panel.setExternalTouchpad(active, name, w, h, session.external());
+        if (externalBar != null) {
+            externalBar.setVisibility(active ? View.VISIBLE : View.GONE);
+            if (active && externalStatus != null) {
+                String label = (name != null && !name.isEmpty()) ? name : getString(R.string.bar_external);
+                if (w > 0 && h > 0) label += " \u00B7 " + w + "\u00D7" + h;
+                externalStatus.setText(label);
+            }
+        }
+        matchAwake();
+        matchCapture();
+        matchHandle();
+        refreshMouseDock();
+    }
+
     /** On the desktop the taskbar's button opens the bar, and the handle is there only while that cannot be reached. */
     void matchHandle() {
-        if (handle != null) handle.setVisibility(taskbarButton() > 0 || starting() ? View.GONE : View.VISIBLE);
+        if (handle != null) handle.setVisibility(isExternalOutputActive() || (taskbarButton() == 0 && !starting()) ? View.VISIBLE : View.GONE);
     }
 
     /** The taskbar will be there in a moment. */
@@ -853,7 +952,8 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     /** Only while this is in front, so the phone's own setting stays as it is. */
     void matchAwake() {
         if (panel == null) return;  // the setup looks after it itself
-        if (session.awake()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // While projecting to an external display, let the phone screen turn off normally; the external Presentation stays awake.
+        if (session.awake() && !isExternalOutputActive()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (awakeButton != null) awakeButton.setText(session.wantsAwake() ? "\u2713 " + getString(R.string.bar_awake) : getString(R.string.bar_awake));
     }
@@ -881,6 +981,10 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         mouseDock.setVisibility(panel.mouseMode() && wantsDock() && !keyboardShown && bar.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         if (dockButton == null) return;
         dockButton.setVisibility(panel.mouseMode() ? View.VISIBLE : View.GONE);
+        if (pointerButton != null) {
+            pointerButton.setVisibility(panel.mouseMode() ? View.VISIBLE : View.GONE);
+            pointerButton.setText(getString(R.string.pointer_size, pointerSize()));
+        }
         dockButton.setText(wantsDock() ? "\u2713 " + getString(R.string.mouse_dock) : getString(R.string.mouse_dock));
     }
 
@@ -910,7 +1014,21 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             refreshMouseDock();
             if (!on) Toast.makeText(this, R.string.mouse_dock_off, Toast.LENGTH_LONG).show();
         });
+        // The pointer's size, one after the other.
+        pointerButton = barButton(R.string.pointer_size, R.drawable.ic_menu_mouse, () -> {
+            int now = pointerSize(), next = now == 100 ? 75 : now == 75 ? 50 : now == 50 ? 150 : 100;
+            getSharedPreferences("app", MODE_PRIVATE).edit().putInt("pointer size", next).apply();
+            if (panel != null) panel.setPointerSize(next);
+            session.external().syncSettings();
+            refreshMouseDock();
+        });
         refreshMouseDock();
+    }
+
+    private TextView pointerButton;
+
+    private int pointerSize() {
+        return getSharedPreferences("app", MODE_PRIVATE).getInt("pointer size", 100);
     }
 
     // ---- What the session tells us (on the link's thread) ----

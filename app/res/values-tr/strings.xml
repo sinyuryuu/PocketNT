@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Bu ana ekran kısayol desteklemiyor.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">İşaretçi boyutu: %%%1$d</string>
     <string name="mouse_dock">Fare düğmeleri</string>
     <string name="mouse_dock_off">Dokun: sol düğme. İki parmak: sağ düğme. Uzun bas: sürükle.</string>
     <string name="mouse_left">Sol</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Web sitesi</string>
     <string name="about_source">GitHub’daki kaynak kodu</string>
     <string name="about_license">Lisans: GNU GPL 3.0</string>
+    <string name="bar_external">Harici ekran</string>
+    <string name="bar_external_phone">Telefon ekranı</string>
+    <string name="display_external_auto">Harici ekrana otomatik aktar</string>
+    <string name="display_external_auto_about">Harici bir monitör bağlandığında Windows otomatik olarak orada görünür ve telefon dokunmatik yüzeye dönüşür.</string>
+    <string name="display_external_fill">Harici ekranı doldur (uzat)</string>
+    <string name="display_external_fill_about">Masaüstünü siyah şeritler olmadan harici ekranı dolduracak şekilde uzatır. 16:10 monitör 16:9 sinyal aldığında kullanışlıdır.</string>
+    <string name="external_none">Bağlı harici ekran yok.</string>
+    <string name="external_pick">Harici ekran seç</string>
+    <string name="external_failed">Windows harici ekranda gösterilemedi.</string>
+    <string name="external_notif_text">Harici ekran: %1$s</string>
+    <string name="external_return_phone">Telefona dön</string>
+    <string name="external_return_short">Telefon</string>
+    <string name="external_touchpad_title">Dokunmatik yüzey modu</string>
+    <string name="external_touchpad_hint">1 parmak: hareket · Dokunma: tıklama · 2 parmak: kaydırma / sağ tıklama · Basılı tutma: sürükleme</string>
 </resources>

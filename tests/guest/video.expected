@@ -6,5 +6,11 @@ part of a view cleared: yes, constants from an offset: yes
 cleared red, a part blue: ff0000 0000ff
 constants from the start, from the middle: 00ff00 ffffff
 and from the start again: 00ff00
+NV12: made 00000000
+  from the start: 2060c0 4d67c7, in memory 4d 67 c7
+  written later: 2161c1 4e68c8, in memory 4e 68 c8
+  a copy: 2060c0 4d67c7, in memory 4d 67 c7
+  written by the processor: 2363c3 506aca, in memory 50 6a ca
+  a part: brightness 30, beside it 2c
 exit code 0
 [exit 0]

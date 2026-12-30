@@ -1,0 +1,20 @@
+  100 e7 1, stands for 61, translated: 1
+  102 61 1, translated: 0
+  101 e7 c0000001, translated: 0
+  100 e7 1, stands for 4e2d, translated: 1
+  102 4e2d 1, translated: 0
+  101 e7 c0000001, translated: 0
+  100 e7 1, stands for e9, translated: 1
+  102 e9 1, translated: 0
+  101 e7 c0000001, translated: 0
+not translated
+  100 e7 1, stands for 78
+  101 e7 c0000001
+  100 e7 1, stands for d83d, translated: 1
+  102 d83d 1, translated: 0
+  101 e7 c0000001, translated: 0
+  100 e7 1, stands for de00, translated: 1
+  102 de00 1, translated: 0
+  101 e7 c0000001, translated: 0
+typed: 61 4e2d e9 d83d de00
+[exit 0]

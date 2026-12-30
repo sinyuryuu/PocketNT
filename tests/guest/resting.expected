@@ -1,0 +1,18 @@
+the mouse moves: on low
+a window opens: on high, left low
+it closes: on low, left high
+a click: pressed on low
+a child opens: on child, left low
+it closes: on low, left child
+a window opens elsewhere:
+it moves under the mouse: on high, left low
+the other one comes to the front: on low, left high
+one opens that lets the mouse through:
+it closes:
+the front one is destroyed: on high
+it closes:, left high
+it opens and is clicked at once: on high pressed on high
+one of a busy thread opens:
+the mouse moves off it: on high
+the thread goes on:
+[exit 0]

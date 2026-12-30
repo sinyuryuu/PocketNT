@@ -43,6 +43,12 @@ int main() {
         if (FAILED(found)) AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, type, nullptr, program, &(n = MAX_PATH));
         printf("%ls: %s\n", type, !*program ? "nothing opens it" : GetFileAttributesW(program) == INVALID_FILE_ATTRIBUTES ? "its program is missing" : "opens");
     }
+    // Programs that name the verb must find it for links as well; Geekbench could not show its results.
+    for (const wchar_t* type : {L"http", L"https", L"AllProtocols"}) {
+        wchar_t command[600] = L"";
+        DWORD n = 600;
+        printf("%ls by name: %s\n", type, SUCCEEDED(AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, type, L"open", command, &n)) ? "opens" : "nothing opens it");
+    }
     own_type();
 
     WNDCLASSW c{};

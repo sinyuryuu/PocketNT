@@ -154,6 +154,7 @@
     <string name="no_shortcuts">Hindi tumatanggap ng mga shortcut ang home screen na ito.</string>
 
     <!-- The mouse dock -->
+    <string name="pointer_size">Laki ng pointer: %1$d%%</string>
     <string name="mouse_dock">Mga button ng mouse</string>
     <string name="mouse_dock_off">Tap: kaliwang button. Dalawang daliri: kanang button. Pindutin nang matagal: i-drag.</string>
     <string name="mouse_left">Kaliwa</string>
@@ -323,4 +324,18 @@
     <string name="about_site">Website</string>
     <string name="about_source">Source code sa GitHub</string>
     <string name="about_license">Lisensya: GNU GPL 3.0</string>
+    <string name="bar_external">Panlabas na screen</string>
+    <string name="bar_external_phone">Screen ng telepono</string>
+    <string name="display_external_auto">Awtomatikong ilabas sa panlabas na display</string>
+    <string name="display_external_auto_about">Awtomatikong ipapakita ang Windows sa panlabas na monitor kapag nakakonekta, at magiging touchpad ang telepono.</string>
+    <string name="display_external_fill">Punuin ang panlabas na screen (i-stretch)</string>
+    <string name="display_external_fill_about">Ini-stretch ang desktop para mapuno ang panlabas na display nang walang itim na gilid. Kapaki-pakinabang kapag 16:9 ang signal na natatanggap ng 16:10 na monitor.</string>
+    <string name="external_none">Walang nakakonektang panlabas na display.</string>
+    <string name="external_pick">Pumili ng panlabas na display</string>
+    <string name="external_failed">Hindi maipakita ang Windows sa panlabas na screen.</string>
+    <string name="external_notif_text">Panlabas na display: %1$s</string>
+    <string name="external_return_phone">Bumalik sa telepono</string>
+    <string name="external_return_short">Telepono</string>
+    <string name="external_touchpad_title">Touchpad mode</string>
+    <string name="external_touchpad_hint">1 daliri: igalaw · Tap: click · 2 daliri: scroll / right click · Pindutin nang matagal: drag</string>
 </resources>

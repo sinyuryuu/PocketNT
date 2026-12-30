@@ -68,6 +68,26 @@ int main() {
     GetWindowRect(w, &is);
     printf("the least size: %ldx%ld\n", is.right - is.left, is.bottom - is.top);
     SystemParametersInfoW(SPI_SETWORKAREA, 0, &before, 0);
+    const int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
+    for (int i = 0; i < 3; ++i) {  // a dialog that does not fit where a program puts it, one above the screen, and one that is hidden like that
+        const int x = i == 2 ? -20000 : cx - 100, y = i == 2 ? -20000 : i ? -50 : cy - 60;
+        HWND d = CreateWindowExW(0, L"placement", L"dialog", WS_POPUP | WS_CAPTION | WS_SYSMENU, x, y, 300, 200, 0, 0, c.hInstance, 0);
+        ShowWindow(d, SW_SHOW);
+        GetWindowRect(d, &is);
+        printf("a dialog: %s, %ldx%ld\n", is.left == cx - 300 && is.top == (i ? 0 : cy - 200) ? "moved into sight" : is.left == x && is.top == y ? "as placed" : "elsewhere",
+               is.right - is.left, is.bottom - is.top);
+        DestroyWindow(d);
+    }
+    WNDCLASSW t = {0, DefWindowProcW, 0, 0, GetModuleHandleW(0), 0, 0, 0, 0, L"Shell_TrayWnd"};
+    RegisterClassW(&t);
+    HWND bar = CreateWindowExW(WS_EX_TOOLWINDOW, L"Shell_TrayWnd", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, c.hInstance, 0);
+    ShowWindow(w, SW_MINIMIZE);
+    GetWindowRect(w, &is);
+    printf("minimized with a taskbar: %ld,%ld\n", is.left, is.top);
+    ShowWindow(w, SW_RESTORE);
+    GetWindowRect(w, &is);
+    printf("back in sight: %s\n", is.left >= 0 && is.top >= 0 ? "yes" : "no");
+    DestroyWindow(bar);
     printf("the same %d times, different %d times, sizes heard: %s\n", g_same, g_other, g_sizes >= 3 ? "yes" : "no");
     return g_other;
 }

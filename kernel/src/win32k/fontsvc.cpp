@@ -212,34 +212,30 @@ NTSYS(NtGdiGetRealizationInfo) {
     return 1;
 }
 
-// NtGdiGetFontFileInfo(instance, file index, FONT_FILE_INFO* {FILETIME, u64 size, WCHAR path[]}, size, *needed)
+// NtGdiGetFontFileInfo(instance, file index, FONT_FILE_INFO* {FILETIME, u64 size, WCHAR path[]}, size, *needed) -> error, 0 for none
 NTSYS(NtGdiGetFontFileInfo) {
     auto& all = all_fonts();
     u32 id = c.arg32(0) - 1;
-    if (id >= all.size() || c.arg32(1)) return 0;
-    std::string base = all[id]->path.substr(all[id]->path.rfind('/') + 1);
-    std::u16string path = u"C:\\Windows\\Fonts\\" + widen(base);
+    if (id >= all.size() || c.arg32(1)) return 87;  // ERROR_INVALID_PARAMETER
+    const std::u16string path = all[id]->path.starts_with(kFontInMemory) ? u"" : host_to_dos(all[id]->path);  // one in memory has no name
     u64 need = 16 + path.size() * 2 + 2;
     if (c.arg(4)) *gp<u64>(c.arg(4)) = need;
-    if (!c.arg(2) || c.arg(3) < need) {
-        set_last_error(c, 122);
-        return 0;
-    }
-    *gp<u64>(c.arg(2)) = 0x01D8000000000000ull;
+    if (!c.arg(2) || c.arg(3) < need) return 122;  // ERROR_INSUFFICIENT_BUFFER
+    *gp<u64>(c.arg(2)) = all[id]->written;  // DirectWrite finds no file with another time
     *gp<u64>(c.arg(2) + 8) = all[id]->size();
     write_string(c.arg(2) + 16, static_cast<u32>(path.size() + 1), path);
-    return 1;
+    return 0;
 }
 
-// NtGdiGetFontFileData(instance, file index, u64* offset, buffer, size)
+// NtGdiGetFontFileData(instance, file index, u64* offset, buffer, size) -> error, 0 for none
 NTSYS(NtGdiGetFontFileData) {
     auto& all = all_fonts();
     u32 id = c.arg32(0) - 1;
-    if (id >= all.size() || c.arg32(1)) return 0;
+    if (id >= all.size() || c.arg32(1)) return 87;  // ERROR_INVALID_PARAMETER
     u64 off = *gp<u64>(c.arg(2)), n = c.arg(4);
-    if (off > all[id]->size() || n > all[id]->size() - off) return 0;
+    if (off > all[id]->size() || n > all[id]->size() - off) return 87;  // ERROR_INVALID_PARAMETER
     std::memcpy(gp<void>(c.arg(3)), all[id]->bytes() + off, n);
-    return 1;
+    return 0;
 }
 
 // NtGdiGetOutlineTextMetricsInternalW(hdc, size, OUTLINETEXTMETRICW*, TMDIFF*) -> bytes
@@ -560,12 +556,12 @@ NTSYS(NtGdiAddFontMemResourceEx) {
     if (!size || !AddressSpace::get().readable(from, size)) return 0;
     const int fd = static_cast<int>(syscall(SYS_memfd_create, "font", MFD_CLOEXEC));
     if (fd < 0) return 0;
-    int n = pwrite(fd, gp<void>(from), size, 0) == static_cast<ssize_t>(size) ? add_fonts("/proc/self/fd/" + std::to_string(fd)) : 0;
+    int n = pwrite(fd, gp<void>(from), size, 0) == static_cast<ssize_t>(size) ? add_fonts(std::string(kFontInMemory) + std::to_string(fd)) : 0;
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(n);
     if (!n) return ::close(fd), 0;
     return static_cast<u64>(fd) + 0x10000;
 }
-NTSYS(NtGdiRemoveFontMemResourceEx) { return remove_fonts("/proc/self/fd/" + std::to_string(static_cast<i64>(c.arg(0)) - 0x10000)); }
+NTSYS(NtGdiRemoveFontMemResourceEx) { return remove_fonts(std::string(kFontInMemory) + std::to_string(static_cast<i64>(c.arg(0)) - 0x10000)); }
 
 // What GetFontResourceInfoW asks: (names, characters, files, bytes there are, bytes there would be*, buffer, what).
 NTSYS(NtGdiGetFontResourceInfoInternalW) {

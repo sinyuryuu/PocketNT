@@ -200,6 +200,7 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         return 0;
     }
     case 0x85:  // WM_NCPAINT
+        w->frame_ours = true;
         draw_frame(w);
         return 0;
     case 0x86:  // WM_NCACTIVATE
@@ -278,10 +279,7 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         erase_now(c, w);
         w->set_update(Rect{});
         w->erase = false;
-        if (w->ncpaint) {
-            w->ncpaint = false;
-            draw_frame(w);
-        }
+        if (w->ncpaint) paint_frame(c, w);
         return 0;
     case 0x10:  // WM_CLOSE
         destroy_window(c, w);

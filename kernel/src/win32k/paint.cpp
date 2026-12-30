@@ -76,27 +76,37 @@ void repaint_children(Window* w, const Rect& area) {
         if (k->visible() && !intersect(area, k->rect()).empty()) invalidate(k, &area, true, true);
 }
 
-Window* window_to_paint(u32 tid) {
+void paint_frame(Call& c, Window* w) {
+    w->ncpaint = false;
+    w->frame_ours = false;
+    // Like DWM's, the frame does not depend on the program: themes leave it out where there is composition.
+    if (!w->child()) draw_frame(w);
+    send_message(c, w, 0x85 /*WM_NCPAINT*/, 1, 0);
+    if (!w->dead && !w->frame_ours) draw_scroll_bars(w);
+}
+
+Window* window_to_paint(Call& c, u32 tid) {
     for (;;) {
         Window* found = nullptr;
         each_descendant(desktop(), [&](Window* w) {
             if (found || w->tid != tid || w->destroying || w->server_proc) return;
-            if ((!w->update.empty() || w->ncpaint) && really_visible(w)) found = w;
+            if ((!w->update.empty() || w->ncpaint || w->internal_paint) && really_visible(w)) found = w;
         });
         // A window whose only damage is its frame gets the frame drawn here, without WM_PAINT.
-        if (!found || !found->update.empty()) return found;
-        found->ncpaint = false;
-        draw_frame(found);
+        if (!found || !found->update.empty() || found->internal_paint) return found;
+        paint_frame(c, found);
     }
 }
 
 void update_now(Call& c, Window* w) {
     if (!w || w->dead) return;
     if (really_visible(w) && w->tid == w32(c).tid) {
-        if (!w->update.empty()) send_message(c, w, 0x0F /*WM_PAINT*/, 0, 0);
+        if (!w->update.empty() || w->internal_paint) {
+            w->internal_paint = false;
+            send_message(c, w, 0x0F /*WM_PAINT*/, 0, 0);
+        }
         else if (w->ncpaint) {
-            w->ncpaint = false;
-            draw_frame(w);
+            paint_frame(c, w);
         }
         if (w->dead) return;
     }
@@ -359,7 +369,7 @@ NTSYS(NtUserRedrawWindow) {
     Window* w = c.arg(0) ? window(c.arg(0)) : desktop();
     if (!w) return 0;
     u32 fl = c.arg32(3);
-    constexpr u32 RDW_INVALIDATE = 1, RDW_ERASE = 4, RDW_VALIDATE = 8, RDW_NOCHILDREN = 0x40, RDW_ALLCHILDREN = 0x80,
+    constexpr u32 RDW_INVALIDATE = 1, RDW_INTERNALPAINT = 2, RDW_ERASE = 4, RDW_NOINTERNALPAINT = 0x10, RDW_VALIDATE = 8, RDW_NOCHILDREN = 0x40, RDW_ALLCHILDREN = 0x80,
                   RDW_UPDATENOW = 0x100, RDW_ERASENOW = 0x200, RDW_FRAME = 0x400, RDW_NOFRAME = 0x800;
     if (w == desktop()) {
         if (fl & RDW_INVALIDATE)
@@ -378,6 +388,13 @@ NTSYS(NtUserRedrawWindow) {
         w->set_update(Rect{});
         w->erase = false;
         if (fl & RDW_NOFRAME) w->ncpaint = false;
+    }
+    if (fl & RDW_NOINTERNALPAINT) w->internal_paint = false;
+    if (fl & RDW_INTERNALPAINT) {  // programs that draw frame by frame ask for the next one like this
+        w->internal_paint = true;
+        Queue& q = queue_of(w->tid);
+        q.paint_pending = true;
+        q.notify(0x20 /*QS_PAINT*/);
     }
     if (fl & RDW_UPDATENOW) update_now(c, w);
     else if (fl & RDW_ERASENOW) erase_now(c, w);

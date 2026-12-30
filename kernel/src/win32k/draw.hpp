@@ -10,6 +10,7 @@ struct Window;
 // DC_ATTR fields gdi32 reads and writes in place.
 namespace dca {
 constexpr u64 mxWorldToDevice = 0x20;  // {f32 11, 12, 21, 22, dx, dy; i32 dx, dy; u32 accel}, in sixteenths
+constexpr u64 mxDeviceToWorld = 0x44;  // the same the other way
 constexpr u64 iMapMode = 0x68;
 constexpr u64 dwLayout = 0x6c;  // LAYOUT_*, for GetLayout
 constexpr u64 dpiScale = 0x88;  // how much larger the device is than the program knows
@@ -34,7 +35,7 @@ constexpr u64 ptlWindowOrg = 0x134;
 constexpr u64 szlWindowExt = 0x13c;
 constexpr u64 ptlViewportOrg = 0x144;
 constexpr u64 szlViewportExt = 0x14c;
-constexpr u64 flXform = 0x154;  // 0xe000: the matrix above is out of date
+constexpr u64 flXform = 0x154;  // 0xe000: the matrices above are out of date; 0x10: there is none from the device
 constexpr u64 ptlBrushOrg = 0x158;
 constexpr u64 Size = 0x400;
 }  // namespace dca
@@ -67,9 +68,12 @@ inline Rect from_surface(const Dc& d, const Rect& r) {
     return Rect{d.axis() - r.right, r.top - d.org_y, d.axis() - r.left, r.bottom - d.org_y};
 }
 inline i32 pixel_x(const Dc& d, i32 x) { return d.mirrored() ? d.axis() - 1 - x : d.org_x + x; }
-// A closed polygon, and an ellipse or rounded rectangle as one.
+// A closed polygon, or n of them, with so many points each; and an ellipse or rounded rectangle as one.
 Rects polygon_rects(const std::vector<Point>& v);
+Rects polygon_rects(const Point* p, const u32* counts, u32 n, bool winding);
 std::vector<Point> ellipse_points(const Rect& r, i32 round_w, i32 round_h);
+
+u64 new_region(Rects r);
 
 // Works out the matrix gdi32 maps points with, from the DC's origins and world transform.
 void update_matrix(Dc& d);
@@ -87,8 +91,9 @@ void draw_line(Dc& d, i32 x0, i32 y0, i32 x1, i32 y1, u32 pixel);
 // Copies or combines a source rectangle (null: none), stretching. op: a pixel function of
 // (source, destination) in place of the raster operation.
 using PixelOp = std::function<u32(u32, u32)>;
+using RowOp = void (*)(u32* dst, const u32* src, i32 n, u64 ctx);
 void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cxs, i32 cys, u32 rop,
-          const PixelOp* op = nullptr);
+          const PixelOp* op = nullptr, RowOp row_op = nullptr, u64 row_ctx = 0);
 // Puts `from` of a program's finished frame at `to`, stretched as needed. rgba: red comes first.
 void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rgba);
 // The pixels of a DIB: BITMAPINFO (or BITMAPCOREINFO) and bits, all of them or some rows.

@@ -46,7 +46,16 @@ final class PanelView extends View {
     private Runnable touched = () -> { };
     private final Paint paint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint padPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private boolean smoothWhenZoomed = true;
+    private boolean externalTouchpad;
+    private boolean savedMouseBeforeExternal;
+    private String externalDisplayLabel = "";
+    private int externalDesktopW, externalDesktopH;
+    private ExternalOutput externalSync;
+    private boolean padTouching;
+    private float padRippleX = -1, padRippleY = -1;
+    private final RectF padRect = new RectF();
     private final RectF dst = new RectF();
     private final int slop;
     private volatile Bitmap shown;
@@ -94,10 +103,52 @@ final class PanelView extends View {
         touched = r;
     }
 
+    /** Switches the phone view into a dedicated touchpad surface while outputting to an external display. */
+    void setExternalTouchpad(boolean on, String displayName, int w, int h, ExternalOutput out) {
+        externalSync = on ? out : null;
+        externalDisplayLabel = displayName == null ? "" : displayName;
+        externalDesktopW = w;
+        externalDesktopH = h;
+        if (on != externalTouchpad) {
+            if (on) {
+                savedMouseBeforeExternal = mouseMode;
+                zoom = 1;
+                panX = panY = 0;
+                externalTouchpad = true;
+                removeCallbacks(matchKeyboard);
+                if (byItself && keyboardWanted) {
+                    byItself = false;
+                    showKeyboard(false);
+                }
+                applyMouseMode(true, false);
+                syncExternalCursor();
+            } else {
+                externalTouchpad = false;
+                padTouching = false;
+                if (out != null) out.onComposing("");
+                applyMouseMode(savedMouseBeforeExternal, false);
+            }
+        } else if (on) {
+            syncExternalCursor();
+        }
+        invalidate();
+    }
+
+    boolean isExternalTouchpad() {
+        return externalTouchpad;
+    }
+
+    private void syncExternalCursor() {
+        ExternalOutput out = externalSync;
+        if (externalTouchpad && out != null && cursorKnown && cursorX >= 0 && cursorY >= 0) {
+            out.updateLocalCursor(cursorX, cursorY, virtualButtons, clickPulseUntil);
+        }
+    }
+
     /** Shows this frame; called from the link's thread each time a part of it changed. */
     void show(Bitmap b) {
         shown = b;
-        postInvalidateOnAnimation();
+        if (!externalTouchpad) postInvalidateOnAnimation();
     }
 
     void setCaret(Rect r, Rect window) {
@@ -127,6 +178,7 @@ final class PanelView extends View {
         if (typed != null) retype(s);
         composing = s;
         if (s.isEmpty()) typed = null;
+        if (externalTouchpad && externalSync != null) externalSync.onComposing(typed == null ? composing : "");
         invalidate();
     }
 
@@ -136,6 +188,7 @@ final class PanelView extends View {
         else type(s);
         composing = "";
         typed = null;
+        if (externalTouchpad && externalSync != null) externalSync.onComposing("");
         invalidate();
     }
 
@@ -171,6 +224,12 @@ final class PanelView extends View {
 
     @Override
     protected void onDraw(Canvas canvas) {
+        if (externalTouchpad) {
+            updateDst();
+            drawTouchpad(canvas);
+            pointerSeen.at(-1e6f, -1e6f);
+            return;
+        }
         Bitmap b = shown;
         if (b == null || getWidth() <= 0 || getHeight() <= 0) return;
         float scale = updateDst();
@@ -182,12 +241,65 @@ final class PanelView extends View {
         tellPointer();
     }
 
+    private void drawTouchpad(Canvas canvas) {
+        int vw = getWidth(), vh = getHeight();
+        if (vw <= 0 || vh <= 0) return;
+        canvas.drawColor(0xFF0A0D12);
+        float margin = dp(12);
+        float topPad = dp(58);
+        float bottomPad = keyboardHeight > 0 ? keyboardHeight + dp(10) : margin;
+        if (vh - topPad - bottomPad > dp(48)) {
+            padRect.set(margin, topPad, vw - margin, vh - bottomPad);
+            float radius = dp(18);
+            padPaint.setStyle(Paint.Style.FILL);
+            padPaint.setColor(0xFF11161F);
+            canvas.drawRoundRect(padRect, radius, radius, padPaint);
+            padPaint.setStyle(Paint.Style.STROKE);
+            padPaint.setStrokeWidth(dp(1));
+            padPaint.setColor(0xFF232C3D);
+            canvas.drawRoundRect(padRect, radius, radius, padPaint);
+
+            float cx = padRect.centerX();
+            float cy = padRect.centerY();
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(0xCC94A3B8);
+            textPaint.setTextSize(dp(14));
+            String title = externalDisplayLabel.isEmpty()
+                    ? getContext().getString(R.string.external_touchpad_title)
+                    : externalDisplayLabel + (externalDesktopW > 0 && externalDesktopH > 0
+                    ? " \u00B7 " + externalDesktopW + " \u00D7 " + externalDesktopH : "");
+            canvas.drawText(title, cx, cy - dp(10), textPaint);
+            textPaint.setColor(0x8064748B);
+            textPaint.setTextSize(dp(12));
+            canvas.drawText(getContext().getString(R.string.external_touchpad_hint), cx, cy + dp(14), textPaint);
+            textPaint.setTextAlign(Paint.Align.LEFT);
+        }
+        if (padTouching && padRippleX >= 0 && padRippleY >= 0) {
+            padPaint.setStyle(Paint.Style.FILL);
+            padPaint.setColor(0x283B82F6);
+            canvas.drawCircle(padRippleX, padRippleY, dp(28), padPaint);
+            padPaint.setStyle(Paint.Style.STROKE);
+            padPaint.setStrokeWidth(dp(1.5f));
+            padPaint.setColor(0x6660A5FA);
+            canvas.drawCircle(padRippleX, padRippleY, dp(28), padPaint);
+        }
+    }
+
     /** Fits the frame into the view, with zoom and pan; the same rectangle maps touches to the desktop. */
     private float updateDst() {
         Bitmap b = shown;
-        if (b == null) return 0;
-        float scale = zoom * Math.min(getWidth() / (float) b.getWidth(), getHeight() / (float) b.getHeight());
-        float w = b.getWidth() * scale, h = b.getHeight() * scale;
+        int bw = b != null ? b.getWidth() : externalDesktopW;
+        int bh = b != null ? b.getHeight() : externalDesktopH;
+        if (bw <= 0 || bh <= 0 || getWidth() <= 0 || getHeight() <= 0) return 0;
+        if (externalTouchpad) {
+            float scale = Math.min(getWidth() / (float) bw, getHeight() / (float) bh);
+            float w = bw * scale, h = bh * scale;
+            float left = (getWidth() - w) / 2f, top = (getHeight() - h) / 2f;
+            dst.set(left, top, left + w, top + h);
+            return scale;
+        }
+        float scale = zoom * Math.min(getWidth() / (float) bw, getHeight() / (float) bh);
+        float w = bw * scale, h = bh * scale;
         float overX = Math.max(0, (w - getWidth()) / 2f), overY = Math.max(0, (h - getHeight()) / 2f);
         panX = Math.max(-overX, Math.min(overX, panX));
         panY = Math.max(-overY, Math.min(overY, panY));
@@ -205,12 +317,20 @@ final class PanelView extends View {
         boolean exactOneToOne = Math.abs(scale - 1f) < 0.005f;
         if (exactOneToOne) {
             float rl = Math.round(left), rt = Math.round(top);
-            dst.set(rl, rt, rl + b.getWidth(), rt + b.getHeight());
+            dst.set(rl, rt, rl + bw, rt + bh);
         } else {
             dst.set(left, top, left + w, top + h);
         }
         paint.setFilterBitmap(!exactOneToOne && smoothWhenZoomed);
         return scale;
+    }
+
+    private int pointerSize = 100;
+
+    /** How large the pointer is drawn, in percent. */
+    void setPointerSize(int percent) {
+        pointerSize = percent;
+        invalidate();
     }
 
     /** The pointer Windows has, drawn where it is on the desktop; our own, since a phone shows none. */
@@ -222,7 +342,7 @@ final class PanelView extends View {
         float y = dst.top + cursorY * dst.height() / b.getHeight();
         if (x < -dp(24) || y < -dp(24) || x > getWidth() + dp(24) || y > getHeight() + dp(24)) return;
         float z = Math.min(1f, Math.max(0f, (zoom - 1f) / 2f));
-        float size = dp(26 + 6 * z);  // as large as Android's own for a mouse
+        float size = dp(26 + 6 * z) * pointerSize / 100;  // as large as Android's own for a mouse, unless the user wants another
         boolean pressed = virtualButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil;
         cursorArt.draw(canvas, cursorShape, x, y, size, pressed ? 0.9f : 1f);
     }
@@ -741,7 +861,17 @@ final class PanelView extends View {
             return true;
         }
         if (onTrackpad(e)) return true;
-        link.pointer((int) toDesktopX(e.getX()), (int) toDesktopY(e.getY()), buttonsOf(e));
+        float dx = toDesktopX(e.getX()), dy = toDesktopY(e.getY());
+        int buttons = buttonsOf(e);
+        if (externalTouchpad) {
+            cursorX = dx;
+            cursorY = dy;
+            cursorKnown = true;
+            virtualButtons = buttons;
+            clampCursor();
+            syncExternalCursor();
+        }
+        link.pointer((int) dx, (int) dy, buttons);
         return true;
     }
 
@@ -956,13 +1086,19 @@ final class PanelView extends View {
 
     void onMouseMode(Runnable r) { mouseModeChanged = r; }
 
-    void toggleMouse() { setMouseMode(!mouseMode); }
+    void toggleMouse() {
+        if (externalTouchpad) return;  // external output always uses touchpad/mouse mode
+        applyMouseMode(!mouseMode, true);
+    }
 
-    private void setMouseMode(boolean on) {
-        if (on == mouseMode) return;
+    private void applyMouseMode(boolean on, boolean persist) {
+        if (on == mouseMode) {
+            mouseModeChanged.run();
+            return;
+        }
         if (!on) releaseVirtualMouse();
         mouseMode = on;
-        getContext().getSharedPreferences("app", Context.MODE_PRIVATE).edit().putBoolean("mouse mode", on).apply();
+        if (persist) getContext().getSharedPreferences("app", Context.MODE_PRIVATE).edit().putBoolean("mouse mode", on).apply();
         removeCallbacks(longPress);
         removeCallbacks(decide);
         removeCallbacks(mLongPress);
@@ -1030,6 +1166,7 @@ final class PanelView extends View {
         if (link == null || cursorX < 0 || cursorY < 0) return;
         link.pointer(Math.round(cursorX), Math.round(cursorY), virtualButtons);
         lastLocalCursor = SystemClock.uptimeMillis();
+        syncExternalCursor();
     }
 
     /** The same for a mouse that went this far, in pixels of the screen. */
@@ -1042,6 +1179,7 @@ final class PanelView extends View {
         movedY -= byY;
         link.pointer(Math.round(cursorX), Math.round(cursorY), virtualButtons, byX, byY);
         lastLocalCursor = SystemClock.uptimeMillis();
+        syncExternalCursor();
     }
 
     /** Moves the pointer by a finger's travel in the view; faster fingers go further. */
@@ -1122,6 +1260,7 @@ final class PanelView extends View {
         clickPulseUntil = SystemClock.uptimeMillis() + 55;
         removeCallbacks(unpulse);
         postDelayed(unpulse, 80);
+        syncExternalCursor();
         postInvalidateOnAnimation();
     }
 
@@ -1203,6 +1342,7 @@ final class PanelView extends View {
         mDragHeld = false;
         mDoing = M_NONE;
         mouseTouching = false;
+        syncExternalCursor();
         invalidate();
     }
 
@@ -1227,6 +1367,14 @@ final class PanelView extends View {
     /** A finger on the desktop with the mouse on: a trackpad for the pointer. */
     private boolean onTouchMouse(MotionEvent e) {
         if (link == null) return true;
+        if (externalTouchpad && multiActive) {
+            int act = e.getActionMasked();
+            if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                padTouching = false;
+                invalidate();
+            }
+            return onMultiGesture(e);
+        }
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 requestFocus();
@@ -1239,6 +1387,11 @@ final class PanelView extends View {
                 mouseMoveAt = 0;
                 mDownX = mLastX = e.getX();
                 mDownY = mLastY = e.getY();
+                if (externalTouchpad) {
+                    padTouching = true;
+                    padRippleX = e.getX();
+                    padRippleY = e.getY();
+                }
                 mMoved = false;
                 mDragHeld = false;
                 mDoing = M_ONE;
@@ -1249,6 +1402,12 @@ final class PanelView extends View {
             case MotionEvent.ACTION_POINTER_DOWN:
                 if (mDragHeld) releaseDrag();
                 removeCallbacks(mLongPress);
+                if (externalTouchpad && e.getPointerCount() >= 3) {
+                    mDoing = M_NONE;
+                    mouseTouching = false;
+                    startMultiGesture(e);
+                    return true;
+                }
                 mSpan = mSpan0 = spanOf(e);
                 mDownX = mLastX = averageAll(e, true);
                 mDownY = mLastY = averageAll(e, false);
@@ -1256,6 +1415,10 @@ final class PanelView extends View {
                 mDoing = e.getPointerCount() >= 3 ? M_PAN : M_TWO;
                 return true;
             case MotionEvent.ACTION_MOVE:
+                if (externalTouchpad) {
+                    padRippleX = averageAll(e, true);
+                    padRippleY = averageAll(e, false);
+                }
                 if (mDoing == M_PAN || e.getPointerCount() >= 3) {
                     panMouse(e);
                     return true;
@@ -1281,6 +1444,7 @@ final class PanelView extends View {
                     mLastX = x;
                     mLastY = y;
                 }
+                if (externalTouchpad) invalidate();
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
                 if (mDoing == M_TWO && !mMoved) clickAtCursor(MB_RIGHT);
@@ -1301,6 +1465,10 @@ final class PanelView extends View {
                 mDoing = M_NONE;
                 mDragHeld = false;
                 mouseTouching = false;
+                if (externalTouchpad) {
+                    padTouching = false;
+                    invalidate();
+                }
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(mLongPress);
@@ -1308,6 +1476,10 @@ final class PanelView extends View {
                 mDoing = M_NONE;
                 mDragHeld = false;
                 mouseTouching = false;
+                if (externalTouchpad) {
+                    padTouching = false;
+                    invalidate();
+                }
                 return true;
             default:
                 return true;
@@ -1324,6 +1496,10 @@ final class PanelView extends View {
     };
 
     private void tapMouse(float x, float y, long now) {
+        if (externalTouchpad) {
+            clickAtCursor(MB_LEFT);
+            return;
+        }
         if (awayAt != 0 && Math.hypot(x - awayX, y - awayY) < dp(40)) {
             awayAt = 0;
             removeCallbacks(clickAfterAll);
@@ -1362,7 +1538,7 @@ final class PanelView extends View {
             if (Math.max(spread, travel) < dp(12)) return;
             mMoved = true;
             if (!zoomable && travel < dp(12)) return;
-            if (zoomable && spread >= travel * 0.7f && spread >= dp(10)) {
+            if (!externalTouchpad && zoomable && spread >= travel * 0.7f && spread >= dp(10)) {
                 mDoing = M_PINCH;
             } else {
                 mDoing = M_SCROLL;
@@ -1451,7 +1627,7 @@ final class PanelView extends View {
 
     /** The keyboard comes up when the user has touched a text field, and goes when it loses the caret. */
     private void matchKeyboard() {
-        if (onlyAsked) return;
+        if (onlyAsked || externalTouchpad) return;
         Configuration c = getResources().getConfiguration();
         if (c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return;
         if (caret.isEmpty()) {
@@ -1544,10 +1720,21 @@ final class PanelView extends View {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (link == null) return super.onKeyDown(keyCode, event);
+        if (handleKeyDown(link, held, keyCode, event)) return true;
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(int keyCode, KeyEvent event) {
+        if (link != null && handleKeyUp(link, held, keyCode)) return true;
+        return super.onKeyUp(keyCode, event);
+    }
+
+    static boolean handleKeyDown(Link link, Map<Integer, Integer> held, int keyCode, KeyEvent event) {
         // Without Num Lock these are arrows and the like: Android sends those when nobody takes the digits.
         if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_DOT && keyCode != KeyEvent.KEYCODE_NUMPAD_DIVIDE
                 && keyCode != KeyEvent.KEYCODE_NUMPAD_MULTIPLY && keyCode != KeyEvent.KEYCODE_NUMPAD_SUBTRACT
-                && keyCode != KeyEvent.KEYCODE_NUMPAD_ADD && !event.isNumLockOn()) return super.onKeyDown(keyCode, event);
+                && keyCode != KeyEvent.KEYCODE_NUMPAD_ADD && !event.isNumLockOn()) return false;
         int vk = virtualKey(keyCode);
         boolean command = event.isCtrlPressed() || event.isMetaPressed()
                 || (event.getMetaState() & KeyEvent.META_ALT_LEFT_ON) != 0;
@@ -1556,16 +1743,15 @@ final class PanelView extends View {
             link.text(new String(Character.toChars(ch)));
             return true;
         }
-        if (vk == 0) return super.onKeyDown(keyCode, event);
+        if (vk == 0) return false;
         held.put(keyCode, vk);
         link.key(vk, true, ch > 0 && !command && usCharacter(keyCode, false) != 0 ? ch : 0);
         return true;
     }
 
-    @Override
-    public boolean onKeyUp(int keyCode, KeyEvent event) {
+    static boolean handleKeyUp(Link link, Map<Integer, Integer> held, int keyCode) {
         Integer vk = held.remove(keyCode);
-        if (vk == null || link == null) return super.onKeyUp(keyCode, event);
+        if (vk == null) return false;
         link.key(vk, false);
         return true;
     }

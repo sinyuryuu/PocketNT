@@ -1,0 +1,12 @@
+context: 1
+created in the context: 1
+outside: 1
+message 1: in the context 1
+created in the context: 1
+left: 1
+outside: 1
+message 2: in the context 1
+message 3: in the context 1
+message 4: in the context 1
+done
+[exit 0]

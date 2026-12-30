@@ -134,6 +134,7 @@
     <string name="bar_desktop">Về màn hình nền</string>
     <string name="no_window">Hãy mở một chương trình trước.</string>
     <string name="no_shortcuts">Màn hình chính này không hỗ trợ lối tắt.</string>
+    <string name="pointer_size">Cỡ con trỏ: %1$d%%</string>
     <string name="mouse_dock">Nút chuột</string>
     <string name="mouse_dock_off">Nhấn: nút trái. Hai ngón: nút phải. Nhấn giữ: kéo.</string>
     <string name="mouse_left">Trái</string>
@@ -291,4 +292,20 @@
     <string name="about_site">Trang web</string>
     <string name="about_source">Mã nguồn trên GitHub</string>
     <string name="about_license">Giấy phép: GNU GPL 3.0</string>
+
+    <!-- Màn hình rời -->
+    <string name="bar_external">Màn hình rời</string>
+    <string name="bar_external_phone">Màn điện thoại</string>
+    <string name="display_external_auto">Tự động xuất ra màn hình rời</string>
+    <string name="display_external_auto_about">Tự động chuyển Windows sang màn hình rời khi cắm vào và biến điện thoại thành bàn di chuột.</string>
+    <string name="display_external_fill">Lấp đầy màn hình rời (kéo giãn)</string>
+    <string name="display_external_fill_about">Kéo giãn hình ảnh phủ kín màn hình rời, bỏ viền đen hai bên. Hữu ích khi màn 16:10 chỉ nhận tín hiệu 16:9 từ Android.</string>
+    <string name="external_none">Chưa kết nối màn hình rời.</string>
+    <string name="external_pick">Chọn màn hình rời</string>
+    <string name="external_failed">Không thể hiển thị Windows lên màn hình rời.</string>
+    <string name="external_notif_text">Đang xuất màn rời: %1$s</string>
+    <string name="external_return_phone">Về màn điện thoại</string>
+    <string name="external_return_short">Về ĐT</string>
+    <string name="external_touchpad_title">Chế độ bàn di chuột</string>
+    <string name="external_touchpad_hint">1 ngón: di chuột · Chạm: nhấp · 2 ngón: cuộn / chuột phải · Giữ: kéo</string>
 </resources>

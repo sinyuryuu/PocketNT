@@ -8,11 +8,6 @@
 
 namespace pn::win32k {
 
-namespace {
-
-std::shared_ptr<Region> region(u64 h) { return get_region(h); }
-u64 kind(const Rects& r) { return r.empty() ? 1 : r.size() == 1 ? 2 : 3; }  // NULL, SIMPLE, COMPLEXREGION
-
 u64 new_region(Rects r) {
     auto g = std::make_shared<Region>();
     g->rects = std::move(r);
@@ -20,6 +15,11 @@ u64 new_region(Rects r) {
     region_changed(*g);
     return gdi_insert(g);
 }
+
+namespace {
+
+std::shared_ptr<Region> region(u64 h) { return get_region(h); }
+u64 kind(const Rects& r) { return r.empty() ? 1 : r.size() == 1 ? 2 : 3; }  // NULL, SIMPLE, COMPLEXREGION
 
 // Rows in order, as regions are given out: top to bottom, left to right, in bands.
 Rects banded(const Rects& a) {

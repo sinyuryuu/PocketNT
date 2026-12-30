@@ -56,7 +56,12 @@ void update_matrix(Dc& d) {
     fx[1] = static_cast<i32>(std::lround(m[5]));
     // scale only, unity, to fixed point; no translation
     *gp<u32>(d.user + dca::mxWorldToDevice + 0x20) = (d.mirrored() ? 0x9 : 0xB) | (fx[0] || fx[1] ? 0 : 0x40);
-    *gp<u32>(d.user + dca::flXform) &= ~0xE000u;
+    // Back from the device: gdi32 leaves points as they are if the matrix for that says so, and asks NtGdiTransformPoints
+    // if there is none. It does not notice one that was never filled in: everything would be at 0, 0.
+    const bool same = !d.mirrored() && !fx[0] && !fx[1];
+    *gp<u32>(d.user + dca::mxDeviceToWorld + 0x20) = same ? 0x4B : 0;
+    u32& flags = *gp<u32>(d.user + dca::flXform);
+    flags = (flags & ~0xE010u) | (same ? 0 : 0x10);
 }
 
 void set_layout(Dc& d, u32 layout) {
@@ -442,10 +447,7 @@ NTSYS(NtUserBeginPaint) {
     if (!w) return 0;
     u64 ps = c.arg(1);
     if (w->ncpaint) {
-        w->ncpaint = false;
-        // Like DWM's, the frame does not depend on the program: themes leave it out where there is composition.
-        if (!w->child()) draw_frame(w);
-        send_message(c, w, 0x85 /*WM_NCPAINT*/, 1, 0);
+        paint_frame(c, w);
         if (w->dead) return 0;
     }
     Rect upd = intersect(w->update, w->client());
@@ -471,6 +473,7 @@ NTSYS(NtUserBeginPaint) {
 NTSYS(NtUserEndPaint) {
     u64 ps = c.arg(1);
     if (ps) release_dc(*gp<u64>(ps));
+    if (Window* w = window(c.arg(0))) match_scroll_bars(w);
     return 1;
 }
 

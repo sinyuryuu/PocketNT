@@ -174,6 +174,39 @@ int listener(const std::string& address, bool messages) {
     return -1;
 }
 
+bool listens(const std::string& address) {
+    for (int i = 0; i < 20; ++i) {  // a client that waits for the name may hold it for a moment
+        bool taken = false;
+        for (int type : {SOCK_STREAM, SOCK_SEQPACKET}) {  // each type has names of its own
+            int s = bound_socket(type, address + "+");
+            if (s < 0) taken = true;
+            else ::close(s);
+        }
+        if (!taken) return false;
+        ::usleep(500);
+    }
+    return true;
+}
+
+// An instance from another process does not hold its address: a later one may have it by now. Clients look at all of them.
+bool own_address(PipeInstance& p, const std::u16string& name) {
+    if (p.marker >= 0) return true;
+    const std::string base = address_base(name);
+    for (u32 i = 0; i < kMaxInstances; ++i) {
+        const std::string address = base + std::to_string(i);
+        int s = bound_socket(SOCK_DGRAM, address);
+        if (s < 0) continue;
+        if (listens(address)) {
+            ::close(s);
+            continue;
+        }
+        p.marker = s;
+        p.address = address;
+        return true;
+    }
+    return false;
+}
+
 std::shared_ptr<File> pipe_file(int fd, const std::u16string& name, u32 options, bool messages) {
     auto f = make_fd_file(-1, false, Device::Pipe);
     attach_endpoint(*f, fd);
@@ -520,6 +553,8 @@ NTSYS(NtCreateNamedPipeFile) {
             inst->address = base + std::to_string(i);
             inst->marker = bound_socket(SOCK_DGRAM, inst->address);
             if (inst->marker < 0 && errno != EADDRINUSE) return st::INSUFFICIENT_RESOURCES;
+            // Its maker may have handed that instance on and closed it. It listens all the same.
+            if (inst->marker >= 0 && listens(inst->address)) ::close(std::exchange(inst->marker, -1));
         }
         if (inst->marker < 0) return only ? st::ACCESS_DENIED : INSTANCE_NOT_AVAILABLE;
         // RPC keeps an instance that can neither be read nor written, so that the name stays its own. No client is to get it.
@@ -756,8 +791,11 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
             {
                 std::lock_guard lk(f.pipe->mu);
                 if (f.pipe->state == PipeState::Disconnected) {
-                    int s = listener(f.pipe->address, f.messages);
-                    if (s < 0) return st::INSUFFICIENT_RESOURCES;
+                    int s = own_address(*f.pipe, f.nt_path.substr(std::u16string_view(kRoot).size())) ? listener(f.pipe->address, f.messages) : -1;
+                    if (s < 0) {
+                        PN_INFO("[pipe] %s: cannot listen again, errno %d", narrow(f.nt_path).c_str(), errno);
+                        return st::INSUFFICIENT_RESOURCES;
+                    }
                     ::dup3(s, f.fd, O_CLOEXEC);
                     ::close(s);
                     f.pipe->state = PipeState::Listening;
@@ -813,7 +851,7 @@ NTSTATUS pipe_fsctl(Call& c, const std::shared_ptr<File>& file, u32 code, u64 in
             auto t = make_token(0);
             t->impersonation = true;
             t->level = 2;
-            c.th->token = t;
+            impersonate_as(*c.th, t);
             return st::SUCCESS;
         }
         case FSCTL_PIPE_GET_PIPE_ATTRIBUTE:          // "ServerProcessId", "ServerSessionId"

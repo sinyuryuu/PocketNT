@@ -14,6 +14,9 @@ ms-settings: opens
 mailto: opens
 https: opens
 AllProtocols: opens
+http by name: opens
+https by name: opens
+AllProtocols by name: opens
 this user's type: PntOwn, opens
 deleted: 1
 set: 1

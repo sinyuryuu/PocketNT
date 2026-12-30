@@ -2,7 +2,7 @@
 //   gpu.exe [scene] [-v]
 //   gpu.exe -b    how long a frame takes with each, without showing it
 #include <windows.h>
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <d3dcompiler.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -138,7 +138,8 @@ static const char kTexture[] = "Texture2D<float4> t : register(t0); SamplerState
     "float4 tex(V i) : SV_Target { return t.Sample(s, i.t * k0.x + k0.y); }\n"
     "float4 lod(V i) : SV_Target { return t.SampleLevel(s, i.t, k0.x); }\n"
     "float4 load(V i) : SV_Target { uint w, h, m; t.GetDimensions(0, w, h, m); return t.Load(int3(i.t * float2(w, h), 0)) * float4(1, 1, 1, m / 8.0); }\n"
-    "float4 gath(V i) : SV_Target { return t.GatherGreen(s, i.t, int2(1, -1)); }\n";
+    "float4 gath(V i) : SV_Target { return t.GatherGreen(s, i.t, int2(1, -1)); }\n"
+    "void two(V i, out float4 a : SV_Target0, out float4 b : SV_Target1) { a = t.Sample(s, i.t); b = i.c.wwww; }\n";
 static void sample(Dev& v, DXGI_FORMAT f, D3D11_FILTER filter, D3D11_TEXTURE_ADDRESS_MODE a, const char* ps, float scale, float shift) {
     static u8 p[64 * 64 * 4];
     checker(p, 64, 64);
@@ -621,6 +622,70 @@ static void arithmetic(Dev& v, Out&) {  // what HLSL compiles to many different 
     constants(v);
     v.c->Draw(3, 0);
 }
+// On what is there, in more than one tile, and with so many draws that Adreno goes tile by tile; then through both views.
+static void again(Dev& v, DXGI_FORMAT typeless, DXGI_FORMAT unorm, DXGI_FORMAT srgb, float top) {
+    const UINT W = 1263, H = 590, half = S / 2;
+    ID3D11Texture2D* t = texture(v, W, H, typeless, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0);
+    ID3D11RenderTargetView* to[2] = {};
+    for (int i = 0; i < 2; ++i) {
+        D3D11_RENDER_TARGET_VIEW_DESC d = {i ? srgb : unorm, D3D11_RTV_DIMENSION_TEXTURE2D};
+        CK(v.d->CreateRenderTargetView(t, &d, &to[i]));
+    }
+    const float blue[4] = {.1f, .2f, .8f, 1};
+    v.c->ClearRenderTargetView(to[0], blue);
+    v.c->Flush();
+    v.c->OMSetRenderTargets(1, &to[0], 0);
+    viewport(v, W - S, H);
+    shaders(v, "", "full", "color");
+    constants(v, 0, 0, 0, 0, .9f, .5f, .1f);
+    for (int i = 0; i < 200; ++i) v.c->Draw(3, 0);
+    for (int i = 0; i < 2; ++i) {
+        D3D11_VIEWPORT p = {float(W - S + 8 + 60 * i), 8, 40, 40, 0, 1};
+        v.c->OMSetRenderTargets(1, &to[!i], 0), v.c->RSSetViewports(1, &p), v.c->Draw(3, 0);
+    }
+    v.c->OMSetRenderTargets(1, &v.rtv, 0);
+    D3D11_SHADER_RESOURCE_VIEW_DESC d = {unorm, D3D11_SRV_DIMENSION_TEXTURE2D};
+    d.Texture2D.MipLevels = 1;
+    srv(v, t, &d);
+    D3D11_VIEWPORT p = {0, top, S, half, 0, 1};
+    v.c->RSSetViewports(1, &p);
+    constants(v, W - S, -top);
+    shaders(v, "Texture2D<float4> all : register(t0); float4 x(V i) : SV_Target { return all.Load(int3(i.p.xy + k0.xy, 0)); }", "full", "x");
+    v.c->Draw(3, 0);
+}
+static void again(Dev& v, Out&) {
+    again(v, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 0);
+    again(v, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, S / 2);
+}
+// A clear of all through one view, then through another one of a part (above) and of all (below).
+static void cleared(Dev& v, Out&) {
+    const float blue[4] = {.1f, .2f, .8f, 1}, orange[4] = {.9f, .5f, .1f, 1};
+    ID3D11DeviceContext1* c;
+    CK(v.c->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&c)));
+    for (int below = 0; below < 2; ++below) {
+        ID3D11Texture2D* t = texture(v, S, S, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0);
+        ID3D11RenderTargetView *one, *two;
+        CK(v.d->CreateRenderTargetView(t, nullptr, &one));
+        CK(v.d->CreateRenderTargetView(t, nullptr, &two));
+        const D3D11_RECT part = {20, 10, S - 30, S / 2 - 20};
+        c->ClearRenderTargetView(one, blue);
+        below ? c->ClearRenderTargetView(two, orange) : c->ClearView(two, orange, &part, 1);
+        D3D11_VIEWPORT p = {0, below ? S / 2.f : 0, S, S / 2, 0, 1};
+        v.c->OMSetRenderTargets(1, &v.rtv, 0), v.c->RSSetViewports(1, &p);
+        srv(v, t);
+        constants(v, 0, -p.TopLeftY);
+        shaders(v, "Texture2D<float4> all : register(t0); float4 x(V i) : SV_Target { return all.Load(int3(i.p.xy + k0.xy, 0)); }", "full", "x");
+        v.c->Draw(3, 0);
+    }
+}
+static void passed(Dev& v, Out&) {  // the second colour straight from the vertices, beside a texture's pixels and with nothing calculated: Direct2D's copies
+    D3D11_BLEND_DESC b = {};
+    b.RenderTarget[0] = {TRUE, D3D11_BLEND_SRC1_ALPHA, D3D11_BLEND_INV_SRC1_ALPHA, D3D11_BLEND_OP_ADD, D3D11_BLEND_SRC1_ALPHA, D3D11_BLEND_INV_SRC1_ALPHA, D3D11_BLEND_OP_ADD, 15};
+    ID3D11BlendState* o = 0;
+    CK(v.d->CreateBlendState(&b, &o));
+    v.c->OMSetBlendState(o, 0, ~0u);
+    sample(v, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_WRAP, "two", 1, 0);
+}
 static void deferred(Dev& v, Out&) {
     ID3D11DeviceContext* c = 0;
     CK(v.d->CreateDeferredContext(0, &c));
@@ -647,7 +712,8 @@ static const struct {
     {"depth", depth, 2, 60}, {"stencil", stencil, 2, 60}, {"depth read", depth_read, 2, 60}, {"alpha", alpha, 2, 60}, {"factor", factor, 2, 60}, {"subtract", subtract, 2, 60}, {"mask", mask, 2, 60}, {"dual source", dual, 2, 0},
     {"multisample", multisample, 6, 200}, {"instances", instances, 1, 0}, {"raster", raster, 2, 60}, {"strip", strip, 2, 60}, {"geometry", geometry, 1, 60}, {"tessellation", tessellation, 4, 200},
     {"compute", compute, 1, 0}, {"append", append, 1, 0}, {"indirect", indirect, 2, 60}, {"stream output", stream, 2, 60}, {"queries", queries, 1, 0}, {"dynamic", dynamic, 1, 60}, {"copies", copies, 1, 0},
-    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60},
+    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60}, {"again", again, 1, 0},
+    {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0},
 };
 
 static void run(Dev& v, void (*draw)(Dev&, Out&), Out& o) {

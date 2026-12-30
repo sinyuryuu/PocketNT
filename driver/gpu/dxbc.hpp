@@ -82,6 +82,8 @@ void check_buffers();
 void texels_in_view(u32 log2);
 // For a GPU where a pixel cannot be dropped and go on for its neighbours' sake: it ends there.
 void kill_pixels();
+// For a GPU that gets inputs wrong which a pixel shader only passes on (server.cpp): they are calculated with.
+void work_on_inputs();
 
 // Finds the bytecode in a DXBC container, for tests.
 const u32* find_code(const void* container, size_t size, u32& words);

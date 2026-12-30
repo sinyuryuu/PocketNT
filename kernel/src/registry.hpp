@@ -31,7 +31,10 @@ struct RegNode {
     Hive* hive = nullptr;
     u32 nk = 0;
     bool loaded = false;
-    std::vector<std::shared_ptr<RegNode>> kids;  // sorted by upcased name
+    // The keys below, sorted by upcased name: each is a cell of the hive as long as nobody has looked into it, or 1 + 2 * its
+    // place in `made`. Some keys have tens of thousands below them, of which a process opens a few.
+    std::vector<u32> kids;
+    std::vector<std::shared_ptr<RegNode>> made;
     std::vector<RegValue> values;
     std::u16string cls;
     u64 last_write = 0;
@@ -68,6 +71,12 @@ std::u16string reg_path(const RegNode& n);  // \REGISTRY\...
 // Whether lsass.exe has made its policy and accounts, which it does the first time it runs. Locked.
 bool security_database_exists();
 RegNode* reg_child(RegNode& n, const std::u16string& name);
+// The keys below a loaded node by their places in its `kids`, and all of them.
+std::shared_ptr<RegNode> reg_kid(RegNode& n, size_t i);
+std::vector<std::shared_ptr<RegNode>> reg_kids(RegNode& n);
+size_t reg_kid_name_size(const RegNode& n, size_t i);  // in characters
+// What the hive says of a key that nobody has looked into, without keeping it: its name, class and time. False if somebody has.
+bool reg_peek_kid(const RegNode& n, size_t i, RegNode& out);
 
 // Resolves a full path. Links are followed except for the final component when open_link.
 NTSTATUS reg_open(const std::u16string& path, bool open_link, std::shared_ptr<RegNode>& out);

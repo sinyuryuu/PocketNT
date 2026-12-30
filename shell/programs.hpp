@@ -20,6 +20,10 @@ struct Program {
 // takes a while.
 std::vector<Program> *find();
 void start(const Program &p);
+// Without the rights of an administrator, which every program has otherwise. Only a program itself, or a shortcut to one.
+bool can_limit(const Program &p);
+void start_limited(const Program &p);
+bool run_limited(const wchar_t *path, const wchar_t *args, const wchar_t *dir);
 // Whether a file is this program: by its path (0), by what the shortcut leads to (1), or by its name (2), as with another
 // shortcut to the same program, on the desktop.
 bool is(const Program &p, const std::wstring &path, int by);

@@ -92,6 +92,19 @@ static void scrolling(const char *what, int dy, const RECT *clip) {
     DeleteObject(region);
 }
 
+// A window can have the shape of one, as a speech bubble has.
+static void polygons() {
+    // The first inner square goes round as the outer one does, the second the other way.
+    static const POINT points[]{{0, 0}, {80, 0}, {80, 40}, {0, 40}, {10, 10}, {30, 10}, {30, 30}, {10, 30}, {50, 10}, {50, 30}, {70, 30}, {70, 10}};
+    static const INT corners[]{4, 4, 4};
+    for (int mode : {ALTERNATE, WINDING}) {
+        HRGN r = CreatePolyPolygonRgn(points, corners, 3, mode);
+        auto at = [&](int x) { return PtInRegion(r, x, 20) ? "full" : "empty"; };
+        printf("squares in a rectangle: %s, inside %s and %s\n", at(5), at(20), at(60));
+        DeleteObject(r);
+    }
+}
+
 static void appending() {
     static const wchar_t name[] = L"c:\\t\\append.txt";
     DeleteFileW(name);
@@ -119,5 +132,6 @@ int main() {
     scrolling("up", -2, nullptr);
     scrolling("in a part", 1, &part);
     scrolling("all out", 6, nullptr);
+    polygons();
     appending();
 }

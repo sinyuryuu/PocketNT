@@ -212,9 +212,44 @@ public final class MainActivity extends PanelActivity {
         showPanel();
         makeBar();
         ProgramActivity.offerApps(this);
+        if (session.external().isActive()) {
+            onExternalOutputChanged(true, session.external().displayName(),
+                    session.external().targetWidth(), session.external().targetHeight());
+        }
         // Once the view has its size, so the display can match it.
         String first = program(getIntent());
         panel.post(() -> launch(first, () -> receive(getIntent())));
+    }
+
+    private TextView externalTile;
+
+    @Override
+    protected boolean isExternalOutputActive() {
+        return session != null && session.external().isActive();
+    }
+
+    @Override
+    protected void onSwitchDisplayPressed() {
+        session.external().toggle(this);
+    }
+
+    void onExternalOutputChanged(boolean active, String displayName, int w, int h) {
+        main.post(() -> {
+            if (isDestroyed() || panel == null) return;
+            updateExternalUi(active, displayName, w, h);
+            matchExternalTile();
+            if (!active) {
+                if (session.link() != null && session.link().frame() != null) {
+                    panel.show(session.link().frame());
+                }
+                onSize();
+            }
+        });
+    }
+
+    private void matchExternalTile() {
+        if (externalTile == null) return;
+        externalTile.setText(isExternalOutputActive() ? R.string.bar_external_phone : R.string.bar_external);
     }
 
     @Override
@@ -223,8 +258,10 @@ public final class MainActivity extends PanelActivity {
         barTile(R.string.bar_keyboard, R.drawable.ic_menu_keyboard, 0xFF0067C0, () -> panel.toggleKeyboard());
         barTile(R.string.bar_mouse, R.drawable.ic_menu_mouse, 0xFF7A4FD0, this::toggleMouseMode);
         barTile(R.string.bar_display, R.drawable.ic_menu_display, 0xFFC2410C, this::showDisplaySettings);
+        externalTile = barTile(R.string.bar_external, R.drawable.ic_menu_external, 0xFF0284C7, this::onSwitchDisplayPressed);
         addAwakeButton();
         barTile(R.string.help, R.drawable.ic_menu_help, 0xFF0E7490, () -> Help.show(this));
+        matchExternalTile();
 
         addKeyboardSwitches();
         addScreenKeysButton();
@@ -407,6 +444,10 @@ public final class MainActivity extends PanelActivity {
     @Override
     protected void onSize() {
         if (panel == null) return;
+        if (session.external().isActive()) {
+            session.external().syncSize();
+            return;
+        }
         int[] size = isShown() ? desktopSize() : new int[] {0, 0};
         session.showDesktop(size[0], size[1], edge());
     }
@@ -463,6 +504,7 @@ public final class MainActivity extends PanelActivity {
         if (session.link().frame() != null) panel.show(session.link().frame());
         if (hasWindowFocus()) session.link().focus();
         if (program != null) session.link().start(program);
+        session.external().checkAutoConnect();
         askForNotifications();
         return true;
     }
@@ -600,8 +642,8 @@ public final class MainActivity extends PanelActivity {
     private static final int[] SCALE_PRESETS = {0, 100, 125, 150, 175, 200, 225, 250, 300};
     private static final int SCALE_STEP = 5;
     private static final String PREF_THEME = "theme";
-    private static final String PREF_SHAPE = "display_shape";
-    private static final int[][] SHAPES = {{0, 0}, {16, 9}, {16, 10}, {4, 3}};
+    static final String PREF_SHAPE = "display_shape";
+    static final int[][] SHAPES = {{0, 0}, {16, 9}, {16, 10}, {4, 3}};
 
     /** The shape of the desktop: an index into SHAPES, of which the first is the screen's own. */
     private int shape() {
@@ -821,8 +863,9 @@ public final class MainActivity extends PanelActivity {
         customResRow.addView(customH, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         Runnable refreshRes = () -> {
-            int pw = (panel != null && panel.getWidth() > 0) ? panel.getWidth() : getResources().getDisplayMetrics().widthPixels;
-            int ph = (panel != null && panel.getHeight() > 0) ? panel.getHeight() : getResources().getDisplayMetrics().heightPixels;
+            boolean ext = isExternalOutputActive() && session.external().rawWidth() > 0 && session.external().rawHeight() > 0;
+            int pw = ext ? session.external().rawWidth() : ((panel != null && panel.getWidth() > 0) ? panel.getWidth() : getResources().getDisplayMetrics().widthPixels);
+            int ph = ext ? session.external().rawHeight() : ((panel != null && panel.getHeight() > 0) ? panel.getHeight() : getResources().getDisplayMetrics().heightPixels);
             int rw, rh;
             if (resChosen[0] == 0) {
                 int tw = savedCustomResW(), th = savedCustomResH();
@@ -831,15 +874,15 @@ public final class MainActivity extends PanelActivity {
                 rw = Math.max(320, Math.min(4096, tw));
                 rh = Math.max(240, Math.min(4096, th));
             } else {
-                float each = chosen[0] == 0 ? Math.max(1f, scale() * 96f / autoDpi) : 1f;
+                float each = (ext || chosen[0] != 0) ? 1f : Math.max(1f, scale() * 96f / autoDpi);
                 if (each < 1.2f) each = 1f;
-                rw = Math.max(320, Math.round(pw / each * resChosen[0] / 100f));
-                rh = Math.max(240, Math.round(ph / each * resChosen[0] / 100f));
+                rw = Math.max(320, Math.min(3840, Math.round(pw / each * resChosen[0] / 100f)));
+                rh = Math.max(240, Math.min(3840, Math.round(ph / each * resChosen[0] / 100f)));
                 int shIdx = shapes.getCheckedRadioButtonId() - 1;
                 if (shIdx > 0 && shIdx < SHAPES.length) {
                     int[] sh = shaped(rw, rh, SHAPES[shIdx][0], SHAPES[shIdx][1]);
-                    rw = Math.max(320, sh[0]);
-                    rh = Math.max(240, sh[1]);
+                    rw = Math.max(320, Math.min(3840, sh[0]));
+                    rh = Math.max(240, Math.min(3840, sh[1]));
                 }
             }
             resLabel.setText(getString(R.string.display_res_label, rw, rh));
@@ -922,6 +965,28 @@ public final class MainActivity extends PanelActivity {
         clearBox.setChecked(staysClear());
         root.addView(clearBox, tlp);
 
+        CheckBox autoExternalBox = new CheckBox(dlgCtx);
+        autoExternalBox.setText(R.string.display_external_auto);
+        autoExternalBox.setChecked(ExternalOutput.isAutoEnabled(this));
+        root.addView(autoExternalBox, tlp);
+
+        TextView autoExternalNote = new TextView(dlgCtx);
+        autoExternalNote.setText(R.string.display_external_auto_about);
+        autoExternalNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        autoExternalNote.setAlpha(0.75f);
+        root.addView(autoExternalNote, nlp);
+
+        CheckBox fillExternalBox = new CheckBox(dlgCtx);
+        fillExternalBox.setText(R.string.display_external_fill);
+        fillExternalBox.setChecked(ExternalOutput.isFillEnabled(this));
+        root.addView(fillExternalBox, tlp);
+
+        TextView fillExternalNote = new TextView(dlgCtx);
+        fillExternalNote.setText(R.string.display_external_fill_about);
+        fillExternalNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        fillExternalNote.setAlpha(0.75f);
+        root.addView(fillExternalNote, nlp);
+
         TextView gpu = new TextView(dlgCtx);
         gpu.setText(Gpu.unfit() ? getString(R.string.display_no_gpu) : getString(R.string.display_gpu, Gpu.name()));
         gpu.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -950,12 +1015,19 @@ public final class MainActivity extends PanelActivity {
                             .putInt("lies", ways.getCheckedRadioButtonId() - 1)
                             .putBoolean("stay clear", clearBox.isChecked())
                             .apply();
+                    boolean autoExt = autoExternalBox.isChecked();
+                    ExternalOutput.setAutoEnabled(this, autoExt);
+                    ExternalOutput.setFillEnabled(this, fillExternalBox.isChecked());
                     Older.theme(MainActivity.this, mode);
                     if (panel != null) panel.setSmoothWhenZoomed(smooth);
                     if (panel != null) panel.setZoomable(savedZoom());
+                    session.external().syncSettings();
                     turn();
                     if (panel != null) keepClear(panel.getRootWindowInsets());
-                    onSize();  // the shape
+                    if (autoExt && !session.external().isActive()) {
+                        session.external().checkAutoConnect();
+                    }
+                    onSize();  // the shape or external resolution
                     boolean scaleChanged = configuredDpi() != session.dpi() || (chosen[0] > 0) != sessionUsedCustomScale();
                     if (session.running() && scaleChanged) {
                         new AlertDialog.Builder(this)
