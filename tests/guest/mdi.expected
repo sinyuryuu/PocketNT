@@ -1,0 +1,6 @@
+CreateWindowEx: made, "one", given 11, 300x200, active
+WM_MDICREATE: made, "two", given 12, 320x210, active
+the same in Unicode: made, "three", given 13, 330x220, active
+(asked for four of class Child at 20,20, 14) Unicode to an ANSI procedure: made, "four", given 14, 330x220, active
+CreateMDIWindow: made, "five", given 15, 340x230, active
+[exit 0]

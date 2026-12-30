@@ -140,7 +140,7 @@ namespace {
 
 Window* root_owner(Window* w) {
     w = w->top();
-    while (w && w->owner() && w->owner()->visible()) w = w->owner()->top();
+    for (int guard = 0; w && w->owner() && w->owner()->visible() && guard < 64; ++guard) w = w->owner()->top();  // it may lie in what it owns
     return w;
 }
 

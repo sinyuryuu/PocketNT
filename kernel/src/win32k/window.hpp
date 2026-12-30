@@ -150,6 +150,8 @@ struct Window {
     Window* prev() const;
     bool top_level() const;    // a child of the desktop
     Window* top();             // the top-level window this one is in
+    bool layer() const;        // a layered child of a window that has no bitmap of its own: it has its own picture
+    Window* canvas();          // whose picture this one draws into: such a layer's, else the top-level window's
     std::u16string title() const { return str(text); }
 };
 // WS_EX_LAYOUTRTL: x counts from the right edge of its client area, for what it draws and where its children are.
@@ -258,6 +260,15 @@ struct LlKey {
     bool win_tap = false;  // the Windows key, and no other meanwhile
 };
 
+struct LlMouse {
+    u32 msg = 0, data = 0, flags = 0, time = 0;
+    u64 extra = 0;
+    i32 x = 0, y = 0;              // where the pointer would be
+    i32 to_x = 0, to_y = 0;        // what was said of it, and how far a mouse went
+    i32 by[2] = {};
+    bool relative = false;
+};
+
 struct Queue {
     u32 tid = 0, pid = 0;
     ShmEvent ev;  // anything new
@@ -266,6 +277,7 @@ struct Queue {
     sdeque<Msg> input;
     sdeque<Sent*> sent;
     sdeque<LlKey> ll_keys;  // low-level keyboard hook events (WH_KEYBOARD_LL) for this thread
+    sdeque<LlMouse> ll_mice;  // the same for WH_MOUSE_LL
     svector<Sent*> handling;  // taken off sent, being answered
     svector<Timer> timers;
     svector<u64> idle;  // windows that want to hear when nothing else is left here
@@ -376,6 +388,8 @@ std::shared_ptr<Dc> dc_get(u64 hdc);
 
 // Draws an icon at a surface position. False if the handle has no picture.
 bool draw_icon(Dc& d, u64 hicon, i32 x, i32 y, i32 cx, i32 cy, u32 flags = 3, bool flip = false);
+u32 pointer_shape();  // the same of the pointer as it is now: 0 as well where the program has hidden it
+bool pointer_held();  // a game turns its view with the mouse: it hides the pointer, and keeps it in one place
 u32 cursor_shape(u64 hcursor);  // an IDC_* number, 0 for none, 1 for a program's own
 i32 icon_pixels(u64 hicon, std::vector<u32>& bgra);  // its width and height, 0 if it has none
 
@@ -466,7 +480,9 @@ struct Input {
     struct RawUser { u32 pid, tid; u16 usage; u32 flags; u64 hwnd; };
     svector<RawUser> raw;
     i32 said_x = 0, said_y = 0;
+    u32 told_buttons = 0;  // as a hook heard of them, which may be ahead of `buttons`
     u64 warped = 0;  // ms: when a program last moved the pointer
+    u32 warps = 0;   // how often in a row, without half a second between
     // ClipCursor: where the thread keeps the mouse, until another one is in front. A finger still goes everywhere.
     Rect clip;
     u32 clip_tid = 0;
@@ -527,17 +543,22 @@ enum CbtCode : u32 {
     HCBT_SYSCOMMAND, HCBT_SETFOCUS,
 };
 void update_hooks(W32Thread& t);
+u64 client_load_library(Call& c, const char16_t* dll, const char16_t* init);  // theme.cpp
 bool hooked(Call& c, i32 type);
 // What the calling thread's hooks of this kind say, 0 without any.
 u64 call_hooks(Call& c, i32 type, u32 code, u64 wp, u64 lp);
 void call_message_hooks(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp, u64 result = 0);
 u64 next_message_hook(Call& c, i32 type, Window* w, u32 msg, u64 wp, u64 lp);
 bool call_message_filter(Call& c, u32 code, u64 msg);  // msg: a MSG as programs know it
-bool ll_key_hook_wants_keys();  // rather than characters
+bool ll_key_hook_wants_text();  // characters rather than keys
 u32 ll_key_hook_owner();
 u64 call_ll_key_hooks(Call& c, const LlKey& k);
 void deliver_ll_keys(Call& c, Queue& q);
 void deliver_legacy_key(const LlKey& k);
+u32 ll_mouse_hook_owner();
+u64 call_ll_mouse_hooks(Call& c, const LlMouse& m);
+void deliver_ll_mice(Call& c, Queue& q);
+void deliver_mouse(const LlMouse& m);  // which no hook has kept
 void window_hooks_gone(u32 tid);
 void write_msg(u64 p, const Msg& m);
 
@@ -566,6 +587,7 @@ struct Display {
     std::atomic<u32> reading{0};  // a program looks at the screen's pixels
     std::atomic<u32> event_log{0};  // the event log service: 1 when a program wants it, 2 when it was started
     std::atomic<u32> workstation{0};  // the same for the one that knows the names of the computer and its workgroup
+    std::atomic<u32> translations{0};  // the same for the one that keeps translated code
     std::atomic<u32> scheduler{0};    // the same for the Task Scheduler; 3 when that is done
     std::atomic<u32> sign_in{0};      // the same for the User Manager
     std::atomic<u32> triggered{0};    // `service` is to start
@@ -575,6 +597,7 @@ struct Display {
     std::atomic<u32> accounts{0};  // nt/accounts.cpp: kAccounts...
     std::atomic<u32> theme{0};     // the visual style: 1 wanted, 2 being loaded, 3 done
     std::atomic<u32> ending{0};    // the session: 1 shut down, 2 restart
+    std::atomic<u32> networks{0};  // counts up when the phone has another network; a futex (nt/nsi.cpp)
     std::atomic<u32> battery{0};  // percentage, then present, online, charging, discharging in bits 8..11
     DisplayRequest requests[32];
     std::atomic<u32> said{0};      // `message` is for the display

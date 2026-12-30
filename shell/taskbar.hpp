@@ -14,6 +14,7 @@ constexpr ULONG_PTR kStartProgram = 0x504E5453;  // to its window as WM_COPYDATA
 bool on_taskbar(HWND w);  // whether it has a button
 HICON icon_of(HWND w);
 void bring(HWND w);       // to the front, from the taskbar too
+bool in_the_middle();     // where the icons are
 void changed();           // draws it again
 RECT tray_rect(int i);    // where an icon of the notification area is, on the screen; the arrow, for one behind it
 void show_tip(const wchar_t *text, int middle, int bottom);

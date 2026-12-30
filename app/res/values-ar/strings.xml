@@ -107,6 +107,8 @@
     <string name="display_scale_custom_value">الحجم: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">تنعيم الصورة عند التكبير</string>
     <string name="display_smooth_zoom_about">العرض بالحجم الأصلي (1:1) واضح دائماً. أوقف هذا الخيار لتبقى حواف النقاط حادة حتى عند التكبير.</string>
+    <string name="display_stretch">تمديد الصورة على الشاشة كلها</string>
+    <string name="display_stretch_about">للألعاب بدقة صغيرة مثل 640 x 480، التي تترك سوادا على الجانبين. تبدو الأشكال أعرض.</string>
     <string name="display_lies">اتجاه سطح المكتب</string>
     <string name="display_landscape">أفقي</string>
     <string name="display_upright">عمودي</string>

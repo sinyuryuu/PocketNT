@@ -1052,9 +1052,9 @@ static bool is_service_node(const RegNode& n) {
 // The kernel does the work of these drivers itself; the service manager cannot see them run.
 static void strip_builtin_dependencies(std::vector<u8>& data) {
     static const std::unordered_set<std::u16string> built_in = {
-        u"NSI", u"AFD", u"TDX", u"TCPIP", u"NDIS", u"NETBT", u"NETBIOS", u"BFE",
+        u"NSI", u"AFD", u"TDX", u"TCPIP", u"NDIS", u"NETBT", u"NETBIOS",
         u"MUP", u"RDBSS", u"MRXSMB", u"MRXSMB20", u"BOWSER", u"NSIPROXY", u"NPFS",
-        u"KSECDD", u"CNG", u"HTTP"};
+        u"KSECDD", u"CNG", u"HTTP", u"MPSDRV"};
     std::u16string all(reinterpret_cast<const char16_t*>(data.data()), data.size() / 2), kept;
     for (size_t i = 0; i < all.size() && all[i];) {
         size_t e = std::min(all.find(u'\0', i), all.size());
@@ -1111,6 +1111,13 @@ static void fix_service(RegNode& n) {
     if (upcase(n.name) == u"LSM") {
         set_dword(n, u"DelayedAutostart", 1);
         std::erase_if(n.values, [](auto& v) { return upcase(v.name) == u"GROUP"; });  // one in a group cannot be delayed
+    }
+    // It has what it keeps made by a program in an AppContainer, and there is none of those without the firewall.
+    if (upcase(n.name) == u"XTACACHE" && std::none_of(n.values.begin(), n.values.end(), [](auto& v) { return upcase(v.name) == u"DEPENDONSERVICE"; })) {
+        const std::u16string_view firewall(u"mpssvc\0", 8);
+        auto* p = reinterpret_cast<const u8*>(firewall.data());
+        std::erase_if(n.values, [](auto& v) { return upcase(v.name) == u"GROUP"; });  // its group comes before the firewall's
+        n.values.push_back({u"DependOnService", reg::REG_MULTI_SZ, std::vector<u8>(p, p + firewall.size() * 2)});
     }
     RegValue *start = nullptr, *account = nullptr;
     u32 type = 0;

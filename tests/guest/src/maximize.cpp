@@ -30,6 +30,23 @@ static void caption_later() {
     DestroyWindow(w);
 }
 
+// A program that draws its own frame has no caption, but is no popup and can be maximized: it stays above the taskbar.
+static void own_frame() {
+    RECT work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN) - 40}, before, r;
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &before, 0);
+    SystemParametersInfoW(SPI_SETWORKAREA, 0, &work, 0);
+    const DWORD styles[] = {WS_OVERLAPPED | WS_MINIMIZEBOX | WS_MAXIMIZEBOX, WS_OVERLAPPED, WS_POPUP | WS_MAXIMIZEBOX};
+    for (DWORD style : styles) {
+        HWND w = CreateWindowExW(0, L"static", L"own", style, 50, 50, 300, 200, nullptr, nullptr, nullptr, nullptr);
+        SetWindowLongW(w, GWL_STYLE, style);
+        ShowWindow(w, SW_MAXIMIZE);
+        GetWindowRect(w, &r);
+        printf("style %08lx: %ld below the work area\n", style, r.bottom - work.bottom);
+        DestroyWindow(w);
+    }
+    SystemParametersInfoW(SPI_SETWORKAREA, 0, &before, 0);
+}
+
 // Made maximized, it fills the screen, also while it is hidden: who shows it later only says "show". And it knows where it was to be.
 static void made(DWORD shown) {
     HWND w = CreateWindowExW(0, L"static", L"made", WS_OVERLAPPEDWINDOW | WS_MAXIMIZE | shown, 50, 60, 400, 300, nullptr, nullptr, nullptr, nullptr);
@@ -53,6 +70,7 @@ int main() {
     maximize(0);
     maximize(WS_MAXIMIZE);
     caption_later();
+    own_frame();
     made(0);
     made(WS_VISIBLE);
 }

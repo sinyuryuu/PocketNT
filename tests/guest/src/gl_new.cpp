@@ -7,7 +7,7 @@
 
 #define NEEDS(X) X(CREATESHADER, CreateShader) X(SHADERSOURCE, ShaderSource) X(COMPILESHADER, CompileShader) X(GETSHADERINFOLOG, GetShaderInfoLog) X(GETSHADERIV, GetShaderiv) \
     X(CREATEPROGRAM, CreateProgram) X(ATTACHSHADER, AttachShader) X(LINKPROGRAM, LinkProgram) X(GETPROGRAMIV, GetProgramiv) X(GETPROGRAMINFOLOG, GetProgramInfoLog) X(USEPROGRAM, UseProgram) \
-    X(GETUNIFORMLOCATION, GetUniformLocation) X(UNIFORM1I, Uniform1i) X(UNIFORM1F, Uniform1f) X(GENBUFFERS, GenBuffers) X(BINDBUFFER, BindBuffer) X(BUFFERDATA, BufferData) \
+    X(GETUNIFORMLOCATION, GetUniformLocation) X(UNIFORM1I, Uniform1i) X(UNIFORM1F, Uniform1f) X(UNIFORM4F, Uniform4f) X(GENBUFFERS, GenBuffers) X(BINDBUFFER, BindBuffer) X(BUFFERDATA, BufferData) \
     X(GETBUFFERSUBDATA, GetBufferSubData) X(VERTEXATTRIBPOINTER, VertexAttribPointer) X(ENABLEVERTEXATTRIBARRAY, EnableVertexAttribArray) X(GENVERTEXARRAYS, GenVertexArrays) \
     X(BINDVERTEXARRAY, BindVertexArray) X(BINDBUFFERBASE, BindBufferBase) X(GENFRAMEBUFFERS, GenFramebuffers) X(BINDFRAMEBUFFER, BindFramebuffer) X(FRAMEBUFFERTEXTURE, FramebufferTexture) \
     X(FRAMEBUFFERTEXTURE2D, FramebufferTexture2D) X(FRAMEBUFFERTEXTURELAYER, FramebufferTextureLayer) X(DRAWBUFFERS, DrawBuffers) X(BINDFRAGDATALOCATION, BindFragDataLocation) \
@@ -165,6 +165,22 @@ static void parts() {  // of pictures, and of a program
     glDrawArrays(GL_TRIANGLES, 0, 3), look("a shader of two texts", 5, 5);
     program(kAll, "fvec3 n = vec3(0.0, 2.0, 0.0); out vec4 result; void half_of(float x, out float y) { if (x > 9.0) y = x; } void main() { vec3 n = normalize(n); float y = 1.0; half_of(1.0, y); result = vec4(n, 1.0); }");
     glDrawArrays(GL_TRIANGLES, 0, 3), look("a name that hides itself", 5, 5);
+    const GLuint lit = program(kAll, "funiform struct { vec4 color; float much; } light[3]; uniform struct { vec4 color; } plain; out vec4 result; void main() { result = light[2].color * light[1].much + plain.color; }");
+    glUniform4f(glGetUniformLocation(lit, "light[2].color"), 1, 0, 0, 1), glUniform1f(glGetUniformLocation(lit, "light[1].much"), 0.5f);
+    glUniform4f(glGetUniformLocation(lit, "plain.color"), 0, 1, 0, 0.5f);
+    glDrawArrays(GL_TRIANGLES, 0, 3), look("structures without a name", 5, 5);
+    const SHORT half[] = {0x4000, -0x4000, 0x7FFF, 0x7FFF};
+    glGenTextures(1, &t), glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST), glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16_SNORM, 1, 1, 0, GL_RGBA, GL_SHORT, half);
+    const GLuint sign = program(kAll, "funiform sampler2D t; out vec4 result; void main() { vec4 v = texture(t, vec2(0.5)); result = vec4(v.x, -v.y, v.zw); }");
+    glUniform1i(glGetUniformLocation(sign, "t"), 0);
+    glDrawArrays(GL_TRIANGLES, 0, 3), look("a texture with signs", 5, 5);
+    well("so far");
+    GLuint deep;
+    glGenTextures(1, &deep), glBindTexture(GL_TEXTURE_3D, deep);
+    glTexImage3D(GL_TEXTURE_3D, 0, GL_DEPTH_COMPONENT24, 4, 4, 4, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    well("depths in a 3D texture");
 }
 
 static void colors() {
@@ -254,6 +270,12 @@ int main() {
 #define X(a, b) if (!(gl##b = (PFNGL##a##PROC)wglGetProcAddress("gl" #b))) return printf("no gl%s\n", #b), 1;
     NEEDS(X)
 #undef X
+    using Numbers = BOOL(WINAPI*)(HDC, int, int, UINT, const int*, int*);
+    const auto numbers = reinterpret_cast<Numbers>(wglGetProcAddress("wglGetPixelFormatAttribivARB"));
+    const int how_many = 0x2000;  // WGL_NUMBER_PIXEL_FORMATS_ARB
+    int formats = 0;
+    const bool told = numbers && numbers(dc, 0, 0, 1, &how_many, &formats);
+    printf("formats: %d, some, and no more than Windows lists with its own: %d\n", told, formats > 0 && formats <= DescribePixelFormat(dc, 1, 0, nullptr));
     GLuint array, buffer, f;
     glGenVertexArrays(1, &array), glBindVertexArray(array), glGenBuffers(1, &buffer), glBindBuffer(GL_ARRAY_BUFFER, buffer), glEnableVertexAttribArray(0);
     glGenFramebuffers(1, &f);

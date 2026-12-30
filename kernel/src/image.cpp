@@ -66,6 +66,7 @@ static bool full_pread(int fd, void* dst, size_t len, off_t off) {
 
 // ---- x64 programs ---------------------------------------------------------------------------
 bool g_ec = false;
+thread_local bool t_arm64_view = false;
 u64 g_translator = 0, g_translator_end = 0;
 bool x64_allowed() {
     static const bool yes = [] {
@@ -93,10 +94,10 @@ bool x86_allowed() {
 }
 bool ImageInfo::runs() const {
     if (g_wow && machine == IMAGE_FILE_MACHINE_I386) return true;
-    return il_only || (g_ec ? machine == IMAGE_FILE_MACHINE_AMD64 : machine == IMAGE_FILE_MACHINE_ARM64);
+    return il_only || (ec_view() ? machine == IMAGE_FILE_MACHINE_AMD64 : machine == IMAGE_FILE_MACHINE_ARM64);
 }
 void ec_mark(u64 at, u64 size, bool native) {
-    if (!g_ec || !process().peb) return;
+    if (!ec_view() || !process().peb) return;
     const u64 map = *gp<u64>(process().peb + kPebEcCodeBitMap), end = (at + size + 0xFFF) >> 12;
     if (!map) return;
     for (u64 pg = at >> 12; pg < end;) {
@@ -277,7 +278,7 @@ NTSTATUS read_image_info(int fd, ImageInfo& out) {
     u32 config_rva = 0;
     NTSTATUS s = parse_headers(fd, hdr, n, out, config_rva);
     if (!nt_success(s)) return s;
-    if (out.machine == (g_ec ? IMAGE_FILE_MACHINE_ARM64 : IMAGE_FILE_MACHINE_AMD64)) {
+    if (out.machine == (ec_view() ? IMAGE_FILE_MACHINE_ARM64 : IMAGE_FILE_MACHINE_AMD64)) {
         read_arm64x(fd, out, config_rva);
         if (!out.changes.empty()) {
             make_changes(hdr, static_cast<u64>(n), out.changes);
@@ -478,7 +479,7 @@ bool same_origin(const Origin& a, const Origin& b) {
            a.changed_s == b.changed_s && a.changed_ns == b.changed_ns && a.path_len == b.path_len;
 }
 
-std::string shared_name(const std::string& path, bool ec = g_ec) {
+std::string shared_name(const std::string& path, bool ec = ec_view()) {
     u64 h = 0xCBF29CE484222325;
     for (unsigned char c : path) h = (h ^ c) * 0x100000001B3;
     if (ec) h = ~h;  // the view for x64 programs is a file of its own
@@ -621,7 +622,7 @@ NTSTATUS map_shared_image(const std::shared_ptr<Section>& sec, int fd, u64 made_
     }
     for (auto& sc : img.sections)
         if (!runs_code(sc)) protect_section(at, img, sc, section_protection(sc.chars));
-    if (g_ec) ec_mark_image(at);
+    if (ec_view()) ec_mark_image(at);
     base = at;
     return st::SUCCESS;
 }
@@ -738,7 +739,7 @@ static NTSTATUS map_image_impl(const std::shared_ptr<Section>& sec, u64& base, u
     as.protect(hb, hs, PAGE_READONLY, old);
     for (auto& sc : img.sections) protect_section(at, img, sc, section_protection(sc.chars));
     base = at;
-    if (g_ec) ec_mark_image(at);
+    if (ec_view()) ec_mark_image(at);
     return st::SUCCESS;
 }
 
@@ -827,7 +828,7 @@ struct Exports {
     u64 at(u32 index) const {
         u32 frva = *gp<u32>(base + *gp<u32>(dir + 0x1C) + 4 * index);
         if (!frva || (frva >= rva && frva < rva + size)) return 0;
-        if (const u64 m = g_ec ? chpe_of(base) : 0) {
+        if (const u64 m = ec_view() ? chpe_of(base) : 0) {
             const u32 r = *gp<u32>(m + 0x10), rn = *gp<u32>(m + 0x34);
             for (u32 k = 0; k < rn; ++k)
                 if (*gp<u32>(base + r + 8 * k) == frva) { frva = *gp<u32>(base + r + 8 * k + 4); break; }

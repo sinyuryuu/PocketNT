@@ -279,6 +279,18 @@ Window* Window::top() {
     return w;
 }
 
+// Since Windows 11 24H2 the desktop is made of such layers: the icons are one, and programs with moving wallpapers put theirs below.
+bool Window::layer() const {
+    const Window* p = parent();
+    return p && p->top_level() && (exstyle() & 0x80000 /*WS_EX_LAYERED*/) && (p->exstyle() & 0x200000 /*WS_EX_NOREDIRECTIONBITMAP*/);
+}
+
+Window* Window::canvas() {
+    Window* w = this;
+    while (!w->layer() && w->parent() && w->parent() != state().desktop) w = w->parent();
+    return w;
+}
+
 u64& layout_generation() { return state().layout; }
 Window* window_at(u64 pwnd) { return at(pwnd); }
 
@@ -408,9 +420,12 @@ static void calc_client(Call& c, Window* w, bool params = false) {
 MinMaxInfo min_max_info(Call& c, Window* w) {
     MinMaxInfo mm{};
     i32 b = (w->style() & WS_THICKFRAME) ? frame_width(w) : 0;  // a maximized window's frame is off the screen
-    // A window without a caption covers the taskbar when it is maximized.
+    // A maximized window covers the taskbar if it has no caption, unless it could have one by its kind and has a maximize box:
+    // that is a program that draws its own frame, as many made with Electron do.
     Rect full = screen_for(w);
-    const Rect& area = (w->style() & WS_CAPTION) == WS_CAPTION && !w->view_w ? work_area() : full;
+    const u32 style = w->style();
+    const bool framed = (style & WS_CAPTION) == WS_CAPTION || ((style & WS_MAXIMIZEBOX) && !(style & (WS_POPUP | WS_CHILD)));
+    const Rect& area = framed && !w->view_w ? work_area() : full;
     mm.max_size[0] = area.width() + 2 * b;
     mm.max_size[1] = area.height() + 2 * b;
     mm.max_pos[0] = area.left - b;
@@ -434,7 +449,7 @@ void ensure_surface(Window* t) {
     for (i32 y = 0; y < cy; ++y) {
         i32 keep = t->surf && y < t->surf_h ? std::min(cx, t->surf_w) : 0;
         if (keep) std::memcpy(n + size_t(y) * cx, t->surf + size_t(y) * t->surf_w, size_t(keep) * 4);
-        for (i32 x = keep; x < cx; ++x) n[size_t(y) * cx + x] = t->blank_until == 1 ? 0x00FFFFFF : kUndrawn;
+        for (i32 x = keep; x < cx; ++x) n[size_t(y) * cx + x] = t->layer() ? 0 : t->blank_until == 1 ? 0x00FFFFFF : kUndrawn;
     }
     if (t->surf) shm_free(reinterpret_cast<u64>(t->surf));
     t->surf = n;
@@ -446,6 +461,20 @@ void ensure_surface(Window* t) {
 static bool owned_by(Window* w, Window* o) {
     for (int guard = 0; w && guard < 64; w = w->owner(), ++guard)
         if (w == o) return true;
+    return false;
+}
+
+// Whether w is o or lies in it.
+static bool within(Window* w, Window* o) {
+    for (; w; w = w->parent())
+        if (w == o) return true;
+    return false;
+}
+
+// Whether w or a window that it lies in belongs to o in the end, or is o.
+static bool depends_on(Window* w, Window* o) {
+    for (int guard = 0; w && guard < 64; w = w->top()->owner(), ++guard)
+        if (within(w, o)) return true;
     return false;
 }
 
@@ -723,13 +752,14 @@ NTSYS(NtUserCreateWindowEx) {
 
 // A part of w is to be drawn: at once what is composed there, which the program need not paint.
 static void expose(Window* w, const Rect* r = nullptr) {
-    if (w->top()->overlays) damage(r ? *r : w->rect());
+    if (w->top()->overlays || w->layer()) damage(r ? *r : w->rect());
     invalidate(w, r, true, true);
 }
 
 // What w covered in its parent (or on the screen) shows again.
 static void uncover(Window* w, const Rect& r) {
     if (w->parent() == desktop()) damage(shadow_bounds(r));
+    else if (w->layer()) damage(r);  // what it covered is all there
     else if (w->parent() && really_visible(w->parent())) expose(w->parent(), &r);
 }
 
@@ -1349,6 +1379,34 @@ bool unwrap_proc(u64& proc, bool& ansi) {
 NTSYS(NtUserGetCPD) { return call_proc_handle(c, c.arg(2), (c.arg32(1) & 2) != 0); }
 
 // NtUserSetWindowLongPtr / NtUserSetWindowLong(hwnd, index, value, bAnsi) -> old value
+
+// SetParent -> the old parent, or 0. A window that came to lie in itself would have no end for whoever walks the tree,
+// the desktop's own process included, so Windows refuses that.
+static u64 set_parent(Call& c, Window* w, Window* p) {
+    Window* old = w->parent();
+    if (!old) {
+        set_last_error(c, 5);
+        return 0;
+    }
+    if (within(p, w)) {
+        set_last_error(c, 87);
+        return 0;
+    }
+    if (really_visible(w)) uncover(w, w->rect());
+    Rect r = to_parent(w, w->rect());
+    unlink(w);
+    link(w, p, nullptr);
+    if (w->surf) {
+        shm_free(reinterpret_cast<u64>(w->surf));
+        w->surf = nullptr;
+    }
+    Rect nr = from_parent(w, r);
+    offset_window(w, nr.left - w->rect().left, nr.top - w->rect().top);
+    if (w->over || w->overlays) w->top()->overlays = true;
+    if (really_visible(w)) expose(w);
+    return old->hwnd;
+}
+
 static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool ansi) {
     // 64-bit Windows rejects SetWindowLong (non-Ptr) on pointer-sized indices so a 32-bit call
     // cannot truncate a 64-bit WndProc or handle; 32-bit WOW64 processes use 32-bit pointers.
@@ -1369,8 +1427,14 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         break;
     }
     case -6: old = w->f<u64>(wnd::hModule); w->f<u64>(wnd::hModule) = v; break;
-    case -8: {  // GWLP_HWNDPARENT: the owner of a top-level window
+    case -8: {  // GWLP_HWNDPARENT: the owner of a top-level window, the parent of a child
         Window* o = window(v);
+        if (v && !o) return 0;
+        if (w->child() && !w->top_level()) return set_parent(c, w, o ? o : desktop());
+        if (o && depends_on(o, w)) {
+            set_last_error(c, 87);
+            return 0;
+        }
         old = w->owner() ? w->owner()->hwnd : 0;
         set_link(w, wnd::spwndOwner, o);
         break;
@@ -1394,9 +1458,11 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         old = w->exstyle();
         struct { u32 old_style, new_style; } ss{static_cast<u32>(old), static_cast<u32>(v)};
         send_struct(c, w, 0x7C, u64(-20), ss);
+        const bool layer = w->layer();
         w->exstyle() = (ss.new_style & ~WS_EX_TOPMOST) | (static_cast<u32>(old) & WS_EX_TOPMOST);
         if (!(ss.new_style & 0x80000)) w->layered = 0, w->own_picture = false;
         relayout();
+        if (w->layer() != layer && really_visible(w)) expose(w);
         send_struct(c, w, 0x7D, u64(-20), ss);
         break;
     }
@@ -1435,23 +1501,8 @@ NTSYS(NtUserSetWindowLong) {
 NTSYS(NtUserSetParent) {
     Window* w = window(c.arg(0));
     if (!w) return 0;
-    Window* p = !c.arg(1) || c.arg32(1) == 0xFFFFFFFD ? desktop() : window(c.arg(1));
-    if (!p) return 0;
-    Window* old = w->parent();
-    if (c.arg32(1) == 0xFFFFFFFD) p = message_root();
-    if (really_visible(w)) uncover(w, w->rect());
-    Rect r = to_parent(w, w->rect());
-    unlink(w);
-    link(w, p, nullptr);
-    if (w->surf) {
-        shm_free(reinterpret_cast<u64>(w->surf));
-        w->surf = nullptr;
-    }
-    Rect nr = from_parent(w, r);
-    offset_window(w, nr.left - w->rect().left, nr.top - w->rect().top);
-    if (w->over || w->overlays) w->top()->overlays = true;
-    if (really_visible(w)) expose(w);
-    return old ? old->hwnd : 0;
+    Window* p = !c.arg(1) ? desktop() : c.arg32(1) == 0xFFFFFFFD ? message_root() : window(c.arg(1));
+    return p ? set_parent(c, w, p) : 0;
 }
 
 // NtUserDefSetText(hwnd, LARGE_STRING*)

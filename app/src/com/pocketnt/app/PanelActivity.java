@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -57,6 +58,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     private String theme;
     private TextView handle;
     private KeyRow keys;
+    private SoftKeys soft;
     private LinearLayout externalBar;
     private TextView externalStatus;
 
@@ -196,6 +198,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         session.sleep.visibilityChanged();
         if (panel != null) {
             panel.setSmoothWhenZoomed(savedSmoothZoom());
+            panel.setStretched(savedStretch());
             panel.setZoomable(savedZoom());
             screenKeys.read();
             panel.post(this::onSize);
@@ -225,6 +228,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         if (panel == null) return;
         if (!focused) {
             screenKeys.release();
+            if (soft != null) soft.reset();
             panel.releaseKeys();
             if (session.gamepads() != null) session.gamepads().release();
             return;
@@ -237,6 +241,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     // ---- A mouse or trackpad for Windows alone ----
 
     private TextView captureButton;
+    private boolean held;  // a game turns its view with the mouse, which would stop at the edge of the screen
 
     private boolean wantsCapture() {
         return getSharedPreferences("app", MODE_PRIVATE).getBoolean("capture", false);
@@ -245,7 +250,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     /** Android gives the pointer to one window that has the focus, and takes it back with the focus. */
     protected void matchCapture() {
         if (panel == null) return;
-        boolean on = (wantsCapture() || isExternalOutputActive()) && hasWindowFocus() && bar.getVisibility() != View.VISIBLE && hasMouse();
+        boolean on = (wantsCapture() || held || isExternalOutputActive()) && hasWindowFocus() && bar.getVisibility() != View.VISIBLE && hasMouse();
         if (on && !panel.hasPointerCapture()) {
             // From 17 on Android makes a mouse out of a trackpad, unless asked for its fingers.
             if (Build.VERSION.SDK_INT >= 37) panel.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE);
@@ -313,9 +318,24 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         return (pads != null && pads.motion(e)) || super.dispatchGenericMotionEvent(e);
     }
 
+    private static final int KEY_ESC = 1;  // Linux' number of the key
+    private long escaped;                  // when Esc was last pressed or let go on a keyboard
+
+    /** Whether Back is only the Esc of a keyboard, which Windows got already. */
+    protected boolean backIsEscape() {
+        return SystemClock.uptimeMillis() - escaped < 300;
+    }
+
     /** What is typed on a keyboard is for Windows, also when a button had the focus or nothing had. */
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
+        if (PanelView.fromKeyboard(e) && e.getScanCode() == KEY_ESC) {
+            // Some phones make Back of it, or send Back as well.
+            escaped = SystemClock.uptimeMillis();
+            if (e.getKeyCode() == KeyEvent.KEYCODE_BACK)
+                e = new KeyEvent(e.getDownTime(), e.getEventTime(), e.getAction(), KeyEvent.KEYCODE_ESCAPE, e.getRepeatCount(), e.getMetaState(),
+                        e.getDeviceId(), e.getScanCode(), e.getFlags(), e.getSource());
+        }
         Gamepads pads = gamepads();
         if (pads != null && pads.key(e)) return true;
         if (panel != null && panel.isShown() && !panel.hasFocus() && bar.getVisibility() != View.VISIBLE && PanelView.fromKeyboard(e))
@@ -346,6 +366,11 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     }
 
     /** Whether zoomed/scaled frames use bilinear filtering (1:1 frames always stay crisp). */
+    /** Whether a picture of another shape than the screen is stretched over all of it. */
+    protected boolean savedStretch() {
+        return getSharedPreferences("app", MODE_PRIVATE).getBoolean("display_stretch", false);
+    }
+
     protected boolean savedSmoothZoom() {
         return getSharedPreferences("app", MODE_PRIVATE).getBoolean(PREF_SMOOTH_ZOOM, true);
     }
@@ -355,19 +380,33 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         return getSharedPreferences("app", MODE_PRIVATE).getBoolean(PREF_ZOOM, true);
     }
 
+    protected boolean portrait() {
+        return getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+    }
+
+    protected String displayProfile() {
+        return portrait() ? "portrait " : "landscape ";
+    }
+
+    /** A display setting saved before profiles existed remains the fallback for both orientations. */
+    protected int displayValue(String key, int fallback) {
+        SharedPreferences prefs = getSharedPreferences("app", MODE_PRIVATE);
+        return prefs.getInt(displayProfile() + key, prefs.getInt(key, fallback));
+    }
+
     /** Saved render resolution percent (100 = Native, 75, 50, 35, 25, or 0 = Custom WxH). */
     protected int savedResScale() {
-        int r = getSharedPreferences("app", MODE_PRIVATE).getInt(PREF_RES_SCALE, 100);
+        int r = displayValue(PREF_RES_SCALE, 100);
         if (r == 0 || r == 25 || r == 35 || r == 50 || r == 75 || r == 100) return r;
         return 100;
     }
 
     protected int savedCustomResW() {
-        return Math.max(320, Math.min(4096, getSharedPreferences("app", MODE_PRIVATE).getInt(PREF_RES_W, 1280)));
+        return Math.max(320, Math.min(4096, displayValue(PREF_RES_W, 1280)));
     }
 
     protected int savedCustomResH() {
-        return Math.max(240, Math.min(4096, getSharedPreferences("app", MODE_PRIVATE).getInt(PREF_RES_H, 720)));
+        return Math.max(240, Math.min(4096, displayValue(PREF_RES_H, 720)));
     }
 
     /** How large Windows shows things: on a phone's screen about twice as large as on a monitor, so that they can be touched. */
@@ -451,6 +490,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         WindowInsets in = panel.getRootWindowInsets();
         int[] size = desktopSize();
         if (in == null || size[0] <= 0) return 0;
+        if (clear.left > 0 && clear.right > 0) return 0;  // the panel itself is already inside the corners
         double scale = Math.min(panel.getWidth() / (double) size[0], panel.getHeight() / (double) size[1]), r = Older.corner(in) / scale;
         // The lowest line of the clock is 8 pixels above the edge, and the taskbar leaves 12 beside it anyway, at 96 DPI.
         // Black bars around the desktop keep it from the corners, too.
@@ -469,8 +509,46 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     }
 
     protected void keepClear(WindowInsets in) {
-        clear = in == null || !staysClear() ? Insets.NONE : Insets.max(Older.camera(in), Insets.of(0, 0, 0, Older.navigation(in)));
+        boolean wide = getResources().getConfiguration().orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (in == null || !staysClear()) clear = Insets.NONE;
+        else if (wide) clear = Older.landscapeEdges(in, dp(16), dp(28));
+        else clear = Insets.max(Older.camera(in), Insets.of(0, 0, 0, Older.navigation(in)));
+        sideCamera = wide && in != null ? Older.camera(in) : Insets.NONE;
+        placeShortcuts(sideCamera);
         placePanel(beside);
+    }
+
+    private LinearLayout shortcuts;
+
+    /** Use the space opposite a camera hole, only when there is room for three touch targets. */
+    private void placeShortcuts(Insets cut) {
+        if (shortcuts == null) return;
+        boolean left = cut.right > 0 && cut.left == 0;
+        boolean right = cut.left > 0 && cut.right == 0;
+        if (clear.left < dp(36) || !(left || right) || keyboardShown || isExternalOutputActive()
+                || bar.getVisibility() == View.VISIBLE || taskbarButton() == 0 || panel.getHeight() < dp(200)) {
+            shortcuts.setVisibility(View.GONE);
+            return;
+        }
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) shortcuts.getLayoutParams();
+        int gravity = (left ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL;
+        if (p.width != clear.left || p.gravity != gravity) {
+            p.width = clear.left;
+            p.gravity = gravity;
+            shortcuts.setLayoutParams(p);
+        }
+        shortcuts.setVisibility(View.VISIBLE);
+    }
+
+    private Insets sideCamera = Insets.NONE;
+
+    private void shortcut(int icon, int label, Runnable action) {
+        android.widget.ImageButton b = new android.widget.ImageButton(this, null, android.R.attr.borderlessButtonStyle);
+        b.setImageResource(icon);
+        b.setContentDescription(getString(label));
+        b.setFocusable(false);
+        b.setOnClickListener(v -> action.run());
+        shortcuts.addView(b, new LinearLayout.LayoutParams(-1, dp(48)));
     }
 
     /** Puts the panel where it is to be. False if it was there already. */
@@ -499,9 +577,17 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         panel = new PanelView(this);
         panel.setPointerSize(pointerSize());
         panel.setSmoothWhenZoomed(savedSmoothZoom());
+        panel.setStretched(savedStretch());
         panel.setZoomable(savedZoom());
         frame.addView(panel, new FrameLayout.LayoutParams(-1, -1));
         addExternalBar(frame);
+        shortcuts = new LinearLayout(this);
+        shortcuts.setOrientation(LinearLayout.VERTICAL);
+        shortcuts.setVisibility(View.GONE);
+        shortcut(R.drawable.ic_menu_more, R.string.bar_handle, () -> showBar(true));
+        shortcut(R.drawable.ic_menu_keyboard, R.string.bar_keyboard, () -> panel.toggleKeyboard());
+        shortcut(R.drawable.ic_pc_key, R.string.bar_home_key, () -> panel.press(0x5B));
+        frame.addView(shortcuts, new FrameLayout.LayoutParams(-2, -2));
         panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             if (r - l != or - ol || b - t != ob - ot) onSize();
         });
@@ -554,6 +640,8 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             showBar(false);
         });
 
+        soft = new SoftKeys(this, panel);
+        frame.addView(soft, new FrameLayout.LayoutParams(-2, -2));
         keys = new KeyRow(this, panel);
         FrameLayout.LayoutParams kp = new FrameLayout.LayoutParams(-1, dp(40), Gravity.BOTTOM);
         frame.addView(keys, kp);
@@ -568,14 +656,17 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             dock.post(dock::place);
             keyboardButton.post(() -> placeKeyboardButton());
             screenKeys.place();
+            placeShortcuts(sideCamera);
         });
         dock.setVisibility(View.GONE);
         screenKeys = new ScreenKeys(frame, panel);
 
         panel.onKeyboard(height -> {
+            if (height > 0 && !soft.hasFocus()) soft.close();
             keys.setVisibility(height > 0 ? View.VISIBLE : View.GONE);
             keys.setTranslationY(-height - clear.bottom);  // upright, the panel ends above Android's own bar
             keyboardShown = height > 0;
+            placeShortcuts(sideCamera);
             matchKeyboardButton();
             refreshMouseDock();
             return height > 0 ? dp(40) : 0;
@@ -740,9 +831,18 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         keyboardButton.setY(p.contains("keyboard button y") ? p.getFloat("keyboard button y", 1) * h : h - dp(52));
     }
 
+    private boolean softShown() {
+        return soft != null && soft.getVisibility() == View.VISIBLE;
+    }
+
+    void softChanged() {
+        matchKeyboardButton();
+        refreshMouseDock();
+    }
+
     private void matchKeyboardButton() {
-        panel.keyboardOnlyAsked(wantsKeyboardButton());
-        keyboardButton.setVisibility(wantsKeyboardButton() && !keyboardShown ? View.VISIBLE : View.GONE);
+        panel.keyboardOnlyAsked(wantsKeyboardButton() || softShown());
+        keyboardButton.setVisibility(wantsKeyboardButton() && !keyboardShown && !softShown() ? View.VISIBLE : View.GONE);
         if (keyboardButtonSwitch == null) return;
         keyboardButtonSwitch.setText(wantsKeyboardButton() ? "\u2713 " + getString(R.string.keyboard_button) : getString(R.string.keyboard_button));
         backSwitch.setText(backOpensKeyboard() ? "\u2713 " + getString(R.string.keyboard_back) : getString(R.string.keyboard_back));
@@ -750,6 +850,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
     /** What opens the keyboard, besides a tap where text goes. */
     protected void addKeyboardSwitches() {
+        barTile(R.string.soft_title, R.drawable.ic_menu_keyboard, 0xFF186D63, () -> soft.toggle());
         keyboardButtonSwitch = barButton(R.string.keyboard_button, R.drawable.ic_menu_keyboard, () -> {
             getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("keyboard button", !wantsKeyboardButton()).apply();
             matchKeyboardButton();
@@ -769,6 +870,10 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
     /** Whether Back was for the keyboard: for who wants no button on the screen. With a keyboard of their own it leaves the app as ever. */
     protected boolean backForKeyboard() {
+        if (softShown()) {
+            soft.close();
+            return true;
+        }
         if (panel == null || !panel.isShown() || link() == null || !backOpensKeyboard()) return false;
         Configuration c = getResources().getConfiguration();
         if (c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return false;
@@ -862,6 +967,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
     /** On the desktop the taskbar's button opens the bar, and the handle is there only while that cannot be reached. */
     void matchHandle() {
+        placeShortcuts(sideCamera);
         if (handle != null) handle.setVisibility(isExternalOutputActive() || (taskbarButton() == 0 && !starting()) ? View.VISIBLE : View.GONE);
     }
 
@@ -884,6 +990,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     private View hint;
 
     protected void showBar(boolean on) {
+        if (on && soft != null) soft.close();
         if (on) showMore(false);
         bar.setVisibility(on ? View.VISIBLE : View.GONE);
         refreshMouseDock();  // it would lie on the bar
@@ -988,7 +1095,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     private void refreshMouseDock() {
         if (mouseDock == null || panel == null) return;
         matchScreenKeys();
-        mouseDock.setVisibility(panel.mouseMode() && wantsDock() && !keyboardShown && bar.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
+        mouseDock.setVisibility(panel.mouseMode() && wantsDock() && !keyboardShown && !softShown() && bar.getVisibility() != View.VISIBLE ? View.VISIBLE : View.GONE);
         if (dockButton == null) return;
         dockButton.setVisibility(panel.mouseMode() ? View.VISIBLE : View.GONE);
         if (pointerButton != null) {
@@ -1002,7 +1109,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
     private void matchScreenKeys() {
         if (screenKeys == null) return;  // the bar is made first
-        screenKeys.match(!keyboardShown && bar.getVisibility() != View.VISIBLE);
+        screenKeys.match(!keyboardShown && !softShown() && bar.getVisibility() != View.VISIBLE);
         if (screenKeysButton != null) screenKeysButton.setText(screenKeys.wanted() ? "\u2713 " + getString(R.string.screen_keys) : getString(R.string.screen_keys));
     }
 
@@ -1081,6 +1188,15 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     public void onCursorClip(Rect clip) {
         main.post(() -> {
             if (panel != null) panel.setCursorClip(clip);
+        });
+    }
+
+    @Override
+    public void onPointerHeld(boolean held) {
+        main.post(() -> {
+            if (this.held == held) return;
+            this.held = held;
+            matchCapture();
         });
     }
 

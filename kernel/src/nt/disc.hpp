@@ -22,6 +22,7 @@ struct Disc {
 void disc_init(const std::string& root);  // adds the drive; after the others
 std::optional<Disc> disc_info();          // what is mounted
 NTSTATUS disc_mount(const std::string& image);
+NTSTATUS disc_mount_usb(const std::string& abstract_socket);
 NTSTATUS disc_eject();
 inline bool present(const Volume& v) { return v.listed && (!v.optical || disc_info()); }
 

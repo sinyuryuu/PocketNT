@@ -146,7 +146,8 @@ Environment variables for debugging:
 | `POCKETNT_NTTRACE=errors` or `all` | with `-v`, record NT errors or entry and exit events for [offline analysis](user-boot.md) |
 | `POCKETNT_STACK=NtService` | who calls this service (needs `-vv`) |
 | `POCKETNT_SLOW=300` | every system call that takes this many milliseconds, and who called it |
-| `POCKETNT_COUNT=10` | every that many seconds, which services each process called most, and how long they took |
+| `POCKETNT_COUNT=10` | every that many seconds, which services each process called most, how long they took, and how many faults were dealt with |
+| `POCKETNT_VERBOSE=2` | the level that `-v` stands for, also in the app, which gives no other |
 | `POCKETNT_HRTRACE=a.dll,b.dll` | every failing result these modules' status checks see |
 | `POCKETNT_BREAK=a.dll+rva,...` | the registers whenever this code is reached |
 | `POCKETNT_BREAKMEM=1` | with `POCKETNT_BREAK`, also the memory around what `x2` points to |
@@ -182,7 +183,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | Test | What it checks |
 | --- | --- |
 | `graphics` | Windows with Direct3D (both present models, whole frames and parts), Direct2D and DirectWrite, DirectComposition and Windows.UI.Composition: pixels on the screen, with WARP and with the GPU |
-| `gpu` | 46 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
+| `gpu` | 48 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
 | `direct3d` | Direct3D 12 (30 frames) and Direct3D 9 in a window, by WARP |
 | `display` | The display through `QueryDisplayConfig` and DXGI and the pace of `WaitForVBlank` |
 | `pace`, `pace_gpu` | Programs that present with a sync interval, in a window and to DirectComposition, draw as many frames as the display shows, and slower ones no fewer than they can: with WARP, and with the GPU |
@@ -234,7 +235,8 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `layered` | A window with a picture from `UpdateLayeredWindow` shows that picture, whatever is painted into it |
 | `memorydc` | A memory DC says that it is one, and GDI+ draws on all of its bitmap, the right way up and in its colours, also past the size of the screen |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
-| `winhooks` | Window hooks, and the hook of the message loop |
+| `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |
+| `automation` | UI Automation reads the windows of another program |
 | `focus` | The focus and the keys go to a child window of another thread, as WebView2's page is |
 | `hotkeys` | Hot keys and the shell hook |
 | `hung` | Programs that no longer answer do not stop the taskbar, nor who asks for their windows without waiting |

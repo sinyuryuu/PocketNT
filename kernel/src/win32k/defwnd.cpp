@@ -433,11 +433,14 @@ struct MessageText {
             buf.alloc(sizeof(CreateStruct));
             CreateStruct& cs = *gp<CreateStruct>(buf.p);
             cs = *gp<CreateStruct>(lp0);
-            u64* const at[2] = {&cs.lpszName, &cs.lpszClass};
-            for (int i = 0; i < 2; ++i) {
-                if (*at[i] < 0x10000 || (*gp<u8>(*at[i]) == 0xFF && (from_ansi || *gp<u16>(*at[i]) == 0xFFFF))) continue;  // a resource
-                *at[i] = other_kind(*at[i], from_ansi, names[i]);
-            }
+            other_names(cs.lpszName, cs.lpszClass, from_ansi);
+            break;
+        }
+        case 0x220: {  // WM_MDICREATE: an MDICREATESTRUCT {class, title, module, x, y, cx, cy, style, parameter}
+            buf.alloc(0x38);
+            u64* const m = gp<u64>(buf.p);
+            std::memcpy(m, gp<void>(lp0), 0x38);
+            other_names(m[1], m[0], from_ansi);
             break;
         }
         case 0x0D: room = wp; break;                                     // WM_GETTEXT
@@ -455,6 +458,13 @@ struct MessageText {
             to_ansi = from_ansi;
         }
         lp = buf.p;
+    }
+    void other_names(u64& name, u64& type, bool from_ansi) {
+        u64* const at[2] = {&name, &type};
+        for (int i = 0; i < 2; ++i) {
+            if (*at[i] < 0x10000 || (*gp<u8>(*at[i]) == 0xFF && (from_ansi || *gp<u16>(*at[i]) == 0xFFFF))) continue;  // a resource
+            *at[i] = other_kind(*at[i], from_ansi, names[i]);
+        }
     }
     static u64 other_kind(u64 text, bool from_ansi, HeapBlock& to) {
         if (from_ansi) {
@@ -538,7 +548,7 @@ NTSYS(NtUserMessageCall) {
     u32 timeout = 0;
     bool unless_hung = false;
     if (type == 0x2B3 && result_info) {
-        timeout = std::max<u32>(*gp<u32>(result_info + 4), 1);
+        timeout = *gp<u32>(result_info + 4);  // 0: for as long as it takes
         unless_hung = *gp<u32>(result_info) & 2;  // SMTO_ABORTIFHUNG
         *gp<u64>(result_info + 8) = 0;
     }

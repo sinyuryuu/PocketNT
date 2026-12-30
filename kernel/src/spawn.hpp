@@ -103,6 +103,8 @@ enum class RpcOp : u32 {
     GiveHandle,  // an object: puts it in its table
     ConsoleReference,  // its console, for a process that attaches to it
     ConsoleControl,    // (event): runs its console control handlers
+    MapView,           // a section, (base, offset, size, type, prot, zero_bits)
+    UnmapView,         // (address, keep the placeholder)
 };
 
 // Descriptor numbers in a child: 0-2 the terminal, then these, then the inherited ones.

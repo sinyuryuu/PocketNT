@@ -1,3 +1,4 @@
+formats: 1, some, and no more than Windows lists with its own: 1
 a square made of a point: 40bfffff
 its corner: 40bfffff
 beside it: 000000ff
@@ -17,6 +18,10 @@ a texture: 4080c0ff
 its parts turned: ff00c040
 a shader of two texts: 808000ff
 a name that hides itself: 00ff00ff
+structures without a name: 80ff00ff
+a texture with signs: 8080ffff
+so far: 0
+depths in a 3D texture: 502
 places: 1 0
 added: 4000ffff
 not added: 00400000

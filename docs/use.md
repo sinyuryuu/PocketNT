@@ -100,6 +100,8 @@ tiles: programs to install, the keyboard, the mouse, the display, keeping the sc
   PocketNT from other apps, and handed to them with *Open in Android* and *Share with Android* in Explorer's menu.
 - **Disc images** (`.iso`): open one in Explorer, and its files are in drive E:. It stays there until you choose *Eject* in the drive's menu or open
   another one. Leave the `.iso` where it is meanwhile. Protected video DVDs do not play.
+- **CD and DVD drives on USB** become drive E: with *USB optical drive* under *More* in the menu, which is there while one is connected. Windows
+  starts again for it. Nobody has tried this with a real drive yet.
 - **Install Windows again** gives you a new Windows, in another language if you like. What is on the desktop and in Documents,
   Downloads, Pictures, Music and Videos stays; programs and settings go.
 - **Help and feedback** → *Report a problem* shows a report about the phone and the last start of Windows. *Save and open GitHub* puts

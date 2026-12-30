@@ -105,6 +105,8 @@
     <string name="display_scale_custom_value">배율: %1$d%%(%2$d DPI)</string>
     <string name="display_smooth_zoom">확대 시 부드럽게 표시</string>
     <string name="display_smooth_zoom_about">1:1 보기는 항상 선명합니다. 끄면 확대해도 픽셀을 흐리게 하지 않고 또렷하게 표시합니다.</string>
+    <string name="display_stretch">화면 전체로 그림 늘이기</string>
+    <string name="display_stretch_about">640 x 480처럼 해상도가 낮은 게임용입니다. 끄면 양옆이 검게 남습니다. 모양이 더 넓어집니다.</string>
     <string name="display_lies">바탕 화면 방향</string>
     <string name="display_landscape">가로</string>
     <string name="display_upright">세로</string>

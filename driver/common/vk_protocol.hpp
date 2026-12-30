@@ -172,6 +172,8 @@ enum class Op : u32 {
     CmdCopyBuffer = 70,
     CmdSetViewport = 71,
     CmdSetScissor = 72,
+    // 73..85 are reserved for descriptor sets, samplers, and barriers (#663).
+    GetSwapchainImages = 86,
     CreateSampler = 73,
     DestroySampler = 74,
     CreateDescriptorSetLayout = 75,
@@ -622,6 +624,50 @@ struct CmdSetScissorReq {
 };
 static_assert(sizeof(CmdSetScissorReq) == 32);
 
+constexpr u32 kMaxSwapchainImages = 8;
+
+struct CreateWin32SurfaceReq {
+    u64 instance;
+    u64 hwnd;
+};
+static_assert(sizeof(CreateWin32SurfaceReq) == 16);
+
+struct CreateSwapchainReq {
+    u64 device;
+    u64 surface;
+    u32 width;
+    u32 height;
+    u32 format;
+    u32 image_count;
+    u32 present_mode;
+    u32 reserved;
+};
+static_assert(sizeof(CreateSwapchainReq) == 40);
+
+struct GetSwapchainImagesReq {
+    u64 device;
+    u64 swapchain;
+};
+static_assert(sizeof(GetSwapchainImagesReq) == 16);
+
+struct AcquireNextImageReq {
+    u64 device;
+    u64 swapchain;
+    u64 timeout_ns;
+    u64 semaphore;
+    u64 fence;
+};
+static_assert(sizeof(AcquireNextImageReq) == 40);
+
+struct QueuePresentReq {
+    u64 device;
+    u64 swapchain;
+    u32 image_index;
+    u32 reserved;
+    u64 wait_semaphore;
+};
+static_assert(sizeof(QueuePresentReq) == 32);
+
 constexpr u32 kMaxPipelineDescriptorSetLayouts = 8;
 constexpr u32 kMaxDescriptorSetBindings = 16;
 constexpr u32 kMaxDescriptorPoolSizes = 16;
@@ -855,6 +901,7 @@ inline constexpr u32 min_command_size(Op op) {
     case Op::CmdCopyBuffer:
     case Op::CmdSetViewport:
     case Op::CmdSetScissor:
+    case Op::GetSwapchainImages:
     case Op::CreateSampler:
     case Op::DestroySampler:
     case Op::CreateDescriptorSetLayout:

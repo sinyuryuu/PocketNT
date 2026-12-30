@@ -1,0 +1,243 @@
+package com.pocketnt.app;
+
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.RectF;
+import android.view.MotionEvent;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+
+/** The Oh My Term keyboard runs offline. Only key strokes and committed text go to Windows. */
+final class SoftKeys extends FrameLayout {
+    private static final String SOURCE = "https://github.com/oh-my-term/oh-my-term";
+    private static final String AUTO = "portrait soft keyboard";
+    private static final String PREFERRED = "prefer built in keyboard";
+    private final ClipboardManager clipboard;
+    private final ClipboardManager.OnPrimaryClipChangedListener changed = this::refreshClipboard;
+    private final PanelActivity host;
+    private final PanelView panel;
+    private final SharedPreferences prefs;
+    private final RectF keys = new RectF();
+    private WebView web;
+    private boolean portrait;
+
+    SoftKeys(PanelActivity host, PanelView panel) {
+        super(host);
+        this.host = host;
+        clipboard = host.getSystemService(ClipboardManager.class);
+        panel.onBuiltInKeyboard(this::openPreferred);
+        this.panel = panel;
+        prefs = host.getSharedPreferences("app", Context.MODE_PRIVATE);
+        setVisibility(GONE);
+        panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            LayoutParams lp = (LayoutParams) getLayoutParams();
+            if (lp.width != r - l || lp.height != b - t || lp.leftMargin != l || lp.topMargin != t) {
+                lp.width = r - l;
+                lp.height = b - t;
+                lp.leftMargin = l;
+                lp.topMargin = t;
+                setLayoutParams(lp);
+            }
+            boolean upright = getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+            if (portrait == upright) return;
+            portrait = upright;
+            reserve(0);
+            if (host instanceof MainActivity && prefs.getBoolean(AUTO, false)) {
+                if (portrait) post(() -> {
+                    if (portrait && isAttachedToWindow() && getVisibility() != VISIBLE) toggle();
+                });
+            }
+        });
+    }
+
+    // Let touches outside the keyboard and its popups through to PanelView.
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+                && !keys.contains(event.getX() / getWidth(), event.getY() / getHeight())) return false;
+        return super.dispatchTouchEvent(event);
+    }
+
+    private boolean openPreferred() {
+        if (!prefs.getBoolean(PREFERRED, false)) return false;
+        boolean visible = getVisibility() == VISIBLE;
+        toggle();
+        return visible || getVisibility() == VISIBLE;
+    }
+
+    // The Android and Windows clips already mirror each other through Session.
+    // Only read text for the open history panel. No background polling.
+    private void refreshClipboard() {
+        if (web != null && isShown() && host.hasWindowFocus())
+            web.evaluateJavascript("window.refreshClipboard?.()", null);
+    }
+
+    void toggle() {
+        if (getVisibility() == VISIBLE) {
+            close();
+            return;
+        }
+        if (web == null) {
+            try {
+                load();
+            } catch (IOException | RuntimeException error) {
+                dispose();
+                Toast.makeText(host, error.toString(), Toast.LENGTH_LONG).show();
+                return;
+            }
+        }
+        panel.showKeyboard(false);
+        setVisibility(VISIBLE);
+        clipboard.addPrimaryClipChangedListener(changed);
+        web.evaluateJavascript("window.refreshKeys?.()", null);
+        host.softChanged();
+        panel.requestFocus();
+    }
+
+    void reset() {
+        if (web != null) web.evaluateJavascript("window.resetKeys?.()", null);
+    }
+
+    void close() {
+        if (getVisibility() != VISIBLE) return;
+        reset();
+        clipboard.removePrimaryClipChangedListener(changed);
+        setVisibility(GONE);
+        host.softChanged();
+        panel.requestFocus();
+    }
+
+    private void dispose() {
+        if (web == null) return;
+        clipboard.removePrimaryClipChangedListener(changed);
+        removeView(web);
+        web.destroy();
+        web = null;
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        dispose();
+        super.onDetachedFromWindow();
+    }
+
+    private void load() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (InputStream in = getResources().openRawResource(R.raw.omta)) {
+            byte[] buffer = new byte[16384];
+            int n;
+            while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
+        }
+        web = new WebView(host);
+        WebSettings settings = web.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setBlockNetworkLoads(true);
+        settings.setDomStorageEnabled(true);
+        settings.setJavaScriptEnabled(true);
+        web.setWebChromeClient(new android.webkit.WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return true;
+            }
+        });
+        web.setBackgroundColor(Color.TRANSPARENT);
+        web.setVerticalScrollBarEnabled(false);
+        web.setHorizontalScrollBarEnabled(false);
+        web.addJavascriptInterface(new Input(), "Phone");
+        addView(web, new LayoutParams(-1, -1));
+        web.loadDataWithBaseURL("https://keyboard.invalid/", out.toString(StandardCharsets.UTF_8.name()),
+                "text/html", "UTF-8", null);
+    }
+
+    // Only a portrait dock reserves space. Keep it across IME switches until
+    // rotation or switching to a floating keyboard clears the reservation.
+    private void reserve(int height) {
+        if (height == panel.getPaddingBottom() || !(host instanceof MainActivity)) return;
+        panel.setPadding(0, 0, 0, height);
+        panel.post(host::onSize);
+    }
+
+    private final class Input {
+        private void active(Runnable action) {
+            post(() -> {
+                if (web != null && isShown() && host.hasWindowFocus()) action.run();
+            });
+        }
+
+        @JavascriptInterface public void bounds(float docked, boolean landscape, float l, float t, float r, float b) {
+            post(() -> {
+                if (web == null || landscape != (getWidth() > getHeight())) return;
+                keys.set(l, t, r, b);
+                if (portrait && !landscape && isShown() && docked >= 0 && docked < 1)
+                    reserve(Math.round(docked * panel.getHeight()));
+            });
+        }
+
+        @JavascriptInterface public void press(int vk, int mask) {
+            if (vk < 1 || vk > 254 || mask < 0 || mask > 15) return;
+            active(() -> {
+                if (panel.latched() != mask) panel.latch(panel.latched() ^ mask);
+                panel.press(vk);
+            });
+        }
+
+        @JavascriptInterface public void text(String text) {
+            if (text != null) active(() -> panel.softText(text));
+        }
+
+        @JavascriptInterface public void ime() {
+            active(() -> {
+                close();
+                panel.showKeyboard(true);
+            });
+        }
+
+        @JavascriptInterface public boolean autoOpen() { return prefs.getBoolean(AUTO, false); }
+        @JavascriptInterface public void setAutoOpen(boolean on) {
+            active(() -> prefs.edit().putBoolean(AUTO, on).apply());
+        }
+
+        @JavascriptInterface public boolean preferred() { return prefs.getBoolean(PREFERRED, false); }
+        @JavascriptInterface public void setPreferred(boolean on) {
+            active(() -> prefs.edit().putBoolean(PREFERRED, on).apply());
+        }
+
+        @JavascriptInterface public String readClipboard() {
+            ClipData data = clipboard.getPrimaryClip();
+            if (data == null || data.getItemCount() == 0) return "";
+            CharSequence text = data.getItemAt(0).getText();
+            return text == null || text.length() > 100000 ? "" : text.toString();
+        }
+
+        @JavascriptInterface public void paste(String text) {
+            if (text == null || text.isEmpty() || text.length() > 100000) return;
+            active(() -> {
+                clipboard.setPrimaryClip(ClipData.newPlainText("PocketNT", text));
+                host.session.sendClipboard();
+                panel.combo(0x11, 0x56);
+            });
+        }
+
+        @JavascriptInterface public void about() {
+            active(() -> new AlertDialog.Builder(host).setTitle(host.getString(R.string.soft_title) + " · Oh My Term")
+                    .setMessage(host.getString(R.string.soft_credit) + "\n" + SOURCE + "\n\n"
+                            + host.getString(R.string.soft_win))
+                    .setPositiveButton("Oh My Term", (d, w) -> Help.open(host, SOURCE))
+                    .setNegativeButton(R.string.close, null).show());
+        }
+    }
+}

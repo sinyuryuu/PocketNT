@@ -123,6 +123,8 @@
     <string name="display_scale_custom_value">Масштаб: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Сглаживание при увеличении</string>
     <string name="display_smooth_zoom_about">В масштабе 1:1 изображение всегда чёткое. Выключите, чтобы и при увеличении пиксели оставались резкими, без сглаживания.</string>
+    <string name="display_stretch">Растянуть изображение на весь экран</string>
+    <string name="display_stretch_about">Для игр с малым разрешением, например 640 x 480: иначе по бокам остаются чёрные полосы. Фигуры станут шире.</string>
     <string name="display_lies">Ориентация рабочего стола</string>
     <string name="display_landscape">Альбомная</string>
     <string name="display_upright">Книжная</string>

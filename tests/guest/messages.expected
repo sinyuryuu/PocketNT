@@ -13,7 +13,7 @@ no ghosts: 1
 idle: not hung
 busy: hung, sent 0, error 1460, given up in time
 later: 4, not hung
-fresh threads: 30 31 3
+fresh threads: 30 31 7 3
 thread ended: yes
 told again
 the last message

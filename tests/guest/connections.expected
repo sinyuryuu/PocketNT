@@ -16,4 +16,5 @@ classes of devices end with 25
 online: any 1, connected 1, alike 1, used 1
 with data: second 0 6 second, first 258, then 0 3 one
 by an event: told 20, taken 20, nothing there 0
+disconnected: at once 0, 997, told 1, the read 1
 [exit 0]

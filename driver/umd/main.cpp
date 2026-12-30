@@ -706,7 +706,8 @@ void WINAPI create_blend(Handle h, const BlendArgs<T>* a, Handle to, Handle) {
     Use u(h);
     u32 id = static_cast<Numbered*>(to.p)->id = u.c.new_id(Blends);
     auto& k = u.add<BlendCmd>(Op::CreateBlend);
-    k.id = id, k.coverage = a->coverage;
+    k.id = id, k.coverage = a->coverage, k.logic = 0;
+    if constexpr (std::is_same_v<T, TargetBlendArgs1>) k.logic = a->target[0].logic ? a->target[0].logic_op + 1 : 0;  // one for all targets
     for (int i = 0; i < 8; ++i) {
         auto& t = a->target[a->independent ? i : 0];
         k.target[i] = {u32(t.enable), t.src, t.dst, t.op, t.src_alpha, t.dst_alpha, t.op_alpha, t.mask};
@@ -723,11 +724,14 @@ void WINAPI create_depth(Handle h, const DepthArgs* a, Handle to, Handle) {
     u.c.push();
 }
 struct RasterArgs { UINT fill, cull; BOOL ccw; INT bias; float clamp, slope; BOOL clip, scissor, multisample, line_aa; };
-void WINAPI create_raster(Handle h, const RasterArgs* a, Handle to, Handle) {
+struct RasterArgs1 : RasterArgs { UINT forced; };  // Direct3D 11.1
+template <typename T>
+void WINAPI create_raster(Handle h, const T* a, Handle to, Handle) {
     Use u(h);
     u32 id = static_cast<Numbered*>(to.p)->id = u.c.new_id(Rasters);
     auto& k = u.add<RasterCmd>(Op::CreateRaster);
-    k.id = id;
+    k.id = id, k.forced = 0;
+    static_assert(sizeof(RasterArgs1) == 11 * sizeof(UINT));  // and RasterCmd goes on like it
     memcpy(&k.fill, a, sizeof *a);
     u.c.push();
 }
@@ -1424,7 +1428,7 @@ HRESULT WINAPI create_device(Handle, CreateDeviceArgs* a) {
     t[DestroyBlendState] = fn(destroy_small<Blends, Op::DestroyBlend>);
     t[CreateDepthStencilState] = fn(create_depth);
     t[DestroyDepthStencilState] = fn(destroy_small<Depths, Op::DestroyDepth>);
-    t[CreateRasterizerState] = fn(create_raster);
+    t[CreateRasterizerState] = later ? fn(create_raster<RasterArgs1>) : fn(create_raster<RasterArgs>);
     t[DestroyRasterizerState] = fn(destroy_small<Rasters, Op::DestroyRaster>);
     t[CreateSampler] = fn(create_sampler);
     t[DestroySampler] = fn(destroy_small<Samplers, Op::DestroySampler>);
@@ -1497,7 +1501,12 @@ HRESULT WINAPI versions(Handle, UINT32* n, UINT64* v) {
 }
 HRESULT WINAPI caps(Handle, const CapsArgs* a) {
     memset(a->data, 0, a->size);
-    if (a->type == 130) *static_cast<UINT*>(a->data) = 0x7;  // 3DPIPELINESUPPORT: 10.0, 10.1, 11.0
+    const bool more = Client::get()->header().level_11_1;
+    if (a->type == 130) *static_cast<UINT*>(a->data) = more ? 0xF : 0x7;  // 3DPIPELINESUPPORT: 10.0, 10.1, 11.0, 11.1
+    if (a->type == 131) *static_cast<UINT*>(a->data) = more;              // D3D11_OPTIONS: logic operations, without which there is no 11.1
+    // ARCHITECTURE_INFO: it draws in tiles. Direct2D asks for that before it draws with more samples than its target has, which 11.1
+    // promises and no phone's GPU can do.
+    if (a->type == 132) *static_cast<UINT*>(a->data) = 1;
     if (a->type == 145) *static_cast<UINT*>(a->data) = 1;    // MEMORY_ARCHITECTURE: one memory for both
     if (a->type == 153) *static_cast<UINT*>(a->data) = 40;   // GPUVA_CAPS: address bits of a resource
     if (a->type == 129) *static_cast<UINT*>(a->data) = 0x2;  // SHADER: compute shaders

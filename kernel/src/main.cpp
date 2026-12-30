@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "nls.hpp"
 #include "nt/disc.hpp"
+#include "nt/optical_volume.hpp"
 #include "nt/volume.hpp"
 #include "nt/token.hpp"
 #include "thread.hpp"
@@ -32,6 +33,7 @@ static void usage() {
                  "  --root DIR     Windows root directory (contains Windows\\System32); drive C:\n"
                  "  --drive D=DIR[=LABEL]  another drive\n"
                  "  --iso FILE     put this disc image into drive E:, where it stays\n"
+                 "  --usb-drive E=SOCKET   mount a physical USB optical drive via Android bridge\n"
                  "  --cwd PATH     current directory (default C:\\Users\\user)\n"
                  "  --acp N        ANSI code page (default: detected)\n"
                  "  --log FILE     write the kernel log to FILE\n"
@@ -67,7 +69,7 @@ int main(int argc, char** argv) {
     u32 acp = 0;
     int console = -1;  // -1: when a std handle is a terminal
     bool child = false, as_system = false;
-    std::string session_socket, iso;
+    std::string session_socket, iso, usb_drive_socket;
     std::vector<std::string> kernel_args;  // what every child kernel is started with
     for (; i < argc; ++i) {
         std::string a = argv[i];
@@ -75,7 +77,7 @@ int main(int argc, char** argv) {
             child = true;
             continue;
         }
-        if ((a == "--root" || a == "--drive" || a == "--acp" || a == "--log") && i + 1 < argc) {
+        if ((a == "--root" || a == "--drive" || a == "--usb-drive" || a == "--acp" || a == "--log") && i + 1 < argc) {
             kernel_args.push_back(a);
             kernel_args.push_back(argv[i + 1]);
         } else if (a == "--console" || a == "--no-console" || a == "-v" || a == "-vv" || a == "-vvv") {
@@ -85,14 +87,17 @@ int main(int argc, char** argv) {
         else if (a == "--drive" && i + 1 < argc) {
             if (!add_drive(argv[++i])) usage();
         } else if (a == "--iso" && i + 1 < argc) iso = argv[++i];
-        else if (a == "--cwd" && i + 1 < argc) g_config.cwd = widen(argv[++i]);
+        else if (a == "--usb-drive" && i + 1 < argc) {
+            const std::string spec = argv[++i];
+            if (spec.size() >= 3 && spec[1] == '=') usb_drive_socket = spec.substr(2);
+        } else if (a == "--cwd" && i + 1 < argc) g_config.cwd = widen(argv[++i]);
         else if (a == "--session" && i + 1 < argc) session_socket = argv[++i];
         else if (a == "--acp" && i + 1 < argc) acp = std::strtoul(argv[++i], nullptr, 10);
         else if (a == "--log" && i + 1 < argc) log_open(argv[++i]);
         else if (a == "--system") as_system = true;
         else if (a == "--console") console = 1;
         else if (a == "--no-console") console = 0;
-        else if (a == "-v") g_verbose = 1;
+        else if (a == "-v") g_verbose = std::getenv("POCKETNT_VERBOSE") ? std::atoi(std::getenv("POCKETNT_VERBOSE")) : 1;
         else if (a == "-vv") g_verbose = 2;
         else if (a == "-vvv") g_verbose = 3;
         else if (a == "-h" || a == "--help") usage();
@@ -157,6 +162,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "pocketnt: %s cannot be mounted (0x%08x)\n", iso.c_str(), s);
             return 2;
         }
+    if (!usb_drive_socket.empty() && !child) {
+        if (const NTSTATUS s = disc_mount_usb(usb_drive_socket); !nt_success(s)) {
+            PN_INFO("[disc] USB optical drive @%s cannot be mounted (0x%08x)", usb_drive_socket.c_str(), s);
+        }
+    }
     images_init(root, !child);
     if (console != 0) {
         if (spec.child) {

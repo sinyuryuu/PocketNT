@@ -105,6 +105,8 @@
     <string name="display_scale_custom_value">Tỷ lệ: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Làm mịn khi phóng to</string>
     <string name="display_smooth_zoom_about">Chế độ xem 1:1 luôn sắc nét. Tắt để thấy rõ từng điểm ảnh, không bị nhòe, cả khi phóng to.</string>
+    <string name="display_stretch">Kéo giãn hình ra toàn màn hình</string>
+    <string name="display_stretch_about">Cho các trò chơi độ phân giải thấp như 640 x 480, nếu không sẽ có viền đen hai bên. Hình dạng sẽ rộng hơn.</string>
     <string name="display_lies">Hướng màn hình nền</string>
     <string name="display_landscape">Ngang</string>
     <string name="display_upright">Dọc</string>

@@ -120,6 +120,8 @@
     <string name="display_scale_custom_value">Escala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Suavizar la imagen al hacer zoom</string>
     <string name="display_smooth_zoom_about">A tamaño real (1:1) siempre se ve nítida. Desactívalo para ver los píxeles nítidos, sin suavizar, también al ampliar.</string>
+    <string name="display_stretch">Estirar la imagen a toda la pantalla</string>
+    <string name="display_stretch_about">Para juegos con poca resolución, como 640 x 480, que si no dejan negro a los lados. Las formas se ven más anchas.</string>
     <string name="display_shape">Proporción del escritorio</string>
     <string name="shape_screen">La de la pantalla</string>
     <string name="display_theme">Tema</string>

@@ -2,4 +2,5 @@ client: 300 whole, 0 cut
 server: 300 whole, 0 cut
 client, overlapped: 300 whole, 0 cut
 server, overlapped: 300 whole, 0 cut
+clients that came: 3000, connected at once: 0
 [exit 0]

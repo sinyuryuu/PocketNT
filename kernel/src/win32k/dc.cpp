@@ -120,7 +120,7 @@ std::shared_ptr<Dc> dc_get(u64 hdc) {
             base.push_back(Rect{0, 0, screen()->width, screen()->height});
             d->wide = screen()->width;
         } else if (w) {
-            Window* t = w->top();
+            Window* t = w->canvas();
             ensure_surface(t);
             gen = layout_generation();
             if (!d->surface || d->surface->external != t->surf || d->surface->width != t->surf_w) {

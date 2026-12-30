@@ -714,6 +714,68 @@ static void deferred(Dev& v, Out&) {
     v.c->ExecuteCommandList(l, FALSE);
 }
 
+// ---- feature level 11.1 ----
+
+static void logic(Dev& v, Out&) {  // each operation in a field of its own
+    ID3D11Device1* d = 0;
+    CK(v.d->QueryInterface(__uuidof(ID3D11Device1), (void**)&d));
+    ID3D11Texture2D* t = texture(v, S, S, DXGI_FORMAT_R8G8B8A8_UINT, 1, 1, D3D11_BIND_RENDER_TARGET, 0);
+    ID3D11RenderTargetView* r = 0;
+    CK(v.d->CreateRenderTargetView(t, 0, &r));
+    v.c->OMSetRenderTargets(1, &r, 0);
+    static const char x[] = "uint4 under(V i) : SV_Target { return uint4(i.p.x * 5, i.p.y * 3, i.p.x + i.p.y, 0x5A) & 255; } uint4 over(V i) : SV_Target { return uint4(0xCC, i.p.x * 7, i.p.y * 11, 0x3C) & 255; }";
+    constants(v);
+    shaders(v, x, "full", "under");
+    v.c->Draw(3, 0);
+    shaders(v, x, "full", "over");
+    for (int i = 0; i < 16; ++i) {
+        D3D11_BLEND_DESC1 b = {};
+        b.RenderTarget[0] = {FALSE, TRUE, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, (D3D11_LOGIC_OP)i, 15};
+        ID3D11BlendState1* o = 0;
+        CK(d->CreateBlendState1(&b, &o));
+        v.c->OMSetBlendState(o, 0, ~0u);
+        D3D11_VIEWPORT p = {i % 4 * S / 4.f, i / 4 * S / 4.f, S / 4.f, S / 4.f, 0, 1};
+        v.c->RSSetViewports(1, &p);
+        v.c->Draw(3, 0);
+        o->Release();
+    }
+    v.c->CopyResource(v.target, t);
+}
+static void no_target(Dev& v, Out& o) {  // the rasterizer state says how many samples a pixel has where nothing is drawn to
+    ID3D11Device1* d = 0;
+    CK(v.d->QueryInterface(__uuidof(ID3D11Device1), (void**)&d));
+    static const unsigned zero[4] = {};
+    ID3D11Buffer* b = buffer(v, zero, 16, D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS);
+    D3D11_UNORDERED_ACCESS_VIEW_DESC k = {DXGI_FORMAT_R32_TYPELESS, D3D11_UAV_DIMENSION_BUFFER};
+    k.Buffer = {0, 4, D3D11_BUFFER_UAV_FLAG_RAW};
+    ID3D11UnorderedAccessView* u = 0;
+    CK(v.d->CreateUnorderedAccessView(b, &k, &u));
+    shaders(v, "RWByteAddressBuffer n : register(u0); void covered(V i, uint c : SV_Coverage) { n.InterlockedAdd(0, countbits(c)); }", "full", "covered");
+    constants(v);
+    v.c->OMSetRenderTargetsAndUnorderedAccessViews(0, 0, 0, 0, 1, &u, 0);
+    for (UINT samples : (const UINT[]){1, 4}) {
+        D3D11_RASTERIZER_DESC1 q = {D3D11_FILL_SOLID, D3D11_CULL_NONE};
+        q.DepthClipEnable = TRUE, q.ForcedSampleCount = samples;
+        ID3D11RasterizerState1* p = 0;
+        CK(d->CreateRasterizerState1(&q, &p));
+        v.c->RSSetState(p);
+        v.c->Draw(3, 0);
+        read_buffer(v, b, o, 1);
+    }
+}
+static void vertex_writes(Dev& v, Out& o) {  // not on every GPU; only when it is asked for
+    static const unsigned zero[4] = {};
+    ID3D11Buffer* b = buffer(v, zero, 16, D3D11_BIND_UNORDERED_ACCESS, D3D11_USAGE_DEFAULT, D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS);
+    D3D11_UNORDERED_ACCESS_VIEW_DESC k = {DXGI_FORMAT_R32_TYPELESS, D3D11_UAV_DIMENSION_BUFFER};
+    k.Buffer = {0, 4, D3D11_BUFFER_UAV_FLAG_RAW};
+    ID3D11UnorderedAccessView* u = 0;
+    CK(v.d->CreateUnorderedAccessView(b, &k, &u));
+    shaders(v, "RWByteAddressBuffer n : register(u5); V writes(uint i : SV_VertexID) { n.Store(i * 4, i * 10 + 7); V o; o.p = float4(i == 1 ? 3 : -1, i == 2 ? 3 : -1, 0, 1); o.t = 0; o.c = float4(1, .5, 0, 1); return o; }", "writes", "color");
+    v.c->OMSetRenderTargetsAndUnorderedAccessViews(1, &v.rtv, 0, 5, 1, &u, 0);
+    v.c->Draw(3, 0);
+    read_buffer(v, b, o, 3);
+}
+
 static const struct {
     const char* name;
     void (*draw)(Dev&, Out&);
@@ -726,7 +788,7 @@ static const struct {
     {"multisample", multisample, 6, 200}, {"instances", instances, 1, 0}, {"raster", raster, 2, 60}, {"strip", strip, 2, 60}, {"geometry", geometry, 1, 60}, {"tessellation", tessellation, 4, 200},
     {"compute", compute, 1, 0}, {"append", append, 1, 0}, {"indirect", indirect, 2, 60}, {"stream output", stream, 2, 60}, {"queries", queries, 1, 0}, {"dynamic", dynamic, 1, 60}, {"copies", copies, 1, 0},
     {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60}, {"again", again, 1, 0},
-    {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0}, {"alpha only", alpha_only, 1, 0},
+    {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0}, {"logic", logic, 0, 0}, {"no target", no_target, 1, 0}, {"vertex writes", vertex_writes, 1, 0}, {"alpha only", alpha_only, 1, 0},
 };
 
 static void run(Dev& v, void (*draw)(Dev&, Out&), Out& o) {
@@ -817,11 +879,12 @@ static double frame_time(Dev& v, int objects, int steps, bool each, int frames) 
 int main(int argc, char** argv) {
     bool talk = argc > 1 && !strcmp(argv[argc - 1], "-v");
     const char* only = argc > 1 + talk ? argv[1] : 0;
+    static const D3D_FEATURE_LEVEL kLevels[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     Dev v[2] = {};
     for (int i = 0; i < 2; ++i) {
         D3D_FEATURE_LEVEL l;
         g_where = i ? "GPU" : "WARP";
-        HRESULT h = D3D11CreateDevice(0, i ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_WARP, 0, 0, 0, 0, D3D11_SDK_VERSION, &v[i].d, &l, &v[i].c);
+        HRESULT h = D3D11CreateDevice(0, i ? D3D_DRIVER_TYPE_HARDWARE : D3D_DRIVER_TYPE_WARP, 0, 0, kLevels, 2, D3D11_SDK_VERSION, &v[i].d, &l, &v[i].c);
         if (FAILED(h)) return printf("%s: no device: %08lx\n", g_where, h), 2;
         if (talk) printf("%s: feature level %x\n", g_where, l);
     }
@@ -842,7 +905,7 @@ int main(int argc, char** argv) {
     int good = 0, all = 0;
     static Out o[2];
     for (auto& s : kScenes) {
-        if (only && strcmp(only, s.name)) continue;
+        if (only ? strcmp(only, s.name) : s.draw == vertex_writes) continue;
         ++all;
         g_failed = false;
         memset(o, 0, sizeof o);

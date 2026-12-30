@@ -41,15 +41,23 @@ struct Lock {
     }
 };
 
+constexpr const char* kUsbPrefix = "usb:";
+
 // Where a file's contents are, by its descriptor.
 struct Where {
-    int image = -1;
+    std::shared_ptr<optical::BlockDevice> dev;
     bool lost = false;  // the disc it is of is no longer there
     std::vector<DiscExtent> parts;
-    ~Where() {
-        if (image >= 0) ::close(image);
-    }
 };
+
+std::shared_ptr<optical::BlockDevice> open_disc_device(const std::string& source) {
+    if (source.rfind(kUsbPrefix, 0) == 0) {
+        auto dev = std::make_shared<optical::RemoteBlockDevice>(source.substr(4));
+        return dev->connect() ? dev : nullptr;
+    }
+    auto dev = std::make_shared<optical::FileBlockDevice>();
+    return dev->open(source) ? dev : nullptr;
+}
 
 std::shared_ptr<Where> where_of(int fd) {
     u64 raw[1 + 2 * kMostExtents];
@@ -58,13 +66,34 @@ std::shared_ptr<Where> where_of(int fd) {
     auto w = std::make_shared<Where>();
     for (size_t i = 1; i + 1 < static_cast<size_t>(n) / 8; i += 2) w->parts.push_back({raw[i], raw[i + 1]});
     const auto disc = disc_info();
-    if (disc && disc->id == raw[0]) w->image = ::open(disc->image.c_str(), O_RDONLY | O_CLOEXEC);
-    w->lost = w->image < 0;
+    if (disc && disc->id == raw[0]) w->dev = open_disc_device(disc->image);
+    w->lost = !w->dev;
     return w;
 }
 
+ssize_t read_device_bytes(optical::BlockDevice& dev, u8* to, size_t len, u64 at) {
+    const u32 bs = dev.block_size() ? dev.block_size() : optical::kSectorSize;
+    std::vector<u8> sector(bs);
+    size_t done = 0;
+    while (done < len) {
+        const u64 pos = at + done;
+        const u64 lba = pos / bs;
+        const size_t off = static_cast<size_t>(pos % bs);
+        const size_t whole = off ? 0 : (len - done) / bs;  // these in one go
+        const size_t n = whole ? whole * bs : std::min<size_t>(len - done, bs - off);
+        if (whole) {
+            if (!dev.read_blocks(lba, static_cast<u32>(whole), to + done)) return errno = EIO, -1;
+        } else {
+            if (!dev.read_blocks(lba, 1, sector.data())) return errno = EIO, -1;
+            std::memcpy(to + done, sector.data() + off, n);
+        }
+        done += n;
+    }
+    return static_cast<ssize_t>(done);
+}
+
 ssize_t read_parts(const Where& w, u8* to, size_t len, u64 at) {
-    if (w.lost) return errno = EIO, -1;
+    if (w.lost || !w.dev) return errno = EIO, -1;
     size_t done = 0;
     for (const DiscExtent& e : w.parts) {
         if (done == len) break;
@@ -73,12 +102,10 @@ ssize_t read_parts(const Where& w, u8* to, size_t len, u64 at) {
             continue;
         }
         const size_t n = static_cast<size_t>(std::min<u64>(len - done, e.length - at));
-        if (e.at == optical::kZeros) std::memset(to + done, 0, n);
-        for (size_t got = 0; e.at != optical::kZeros && got < n;) {
-            const ssize_t r = pread(w.image, to + done + got, n - got, static_cast<off_t>(e.at + at + got));
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0) return errno = EIO, -1;
-            got += static_cast<size_t>(r);
+        if (e.at == optical::kZeros) {
+            std::memset(to + done, 0, n);
+        } else if (read_device_bytes(*w.dev, to + done, n, e.at + at) != static_cast<ssize_t>(n)) {
+            return errno = EIO, -1;
         }
         done += n;
         at = 0;
@@ -104,7 +131,7 @@ void remove_tree(const std::string& dir) {
 struct Maker {
     optical::OpticalVolume& volume;
     const Disc& disc;
-    int image;
+    std::shared_ptr<optical::BlockDevice> device;
     timespec times[2];
     int count = 0;
 
@@ -149,7 +176,7 @@ struct Maker {
             std::vector<u64> raw{disc.id};
             for (const DiscExtent& p : w.parts) raw.push_back(p.at), raw.push_back(p.length);
             if (w.parts.size() > kMostExtents || fsetxattr(fd, kWhere, raw.data(), raw.size() * 8, 0) != 0) {
-                w.image = dup(image);
+                w.dev = device;
                 if (!copy_out(w, fd, e.size)) return errno == ENOSPC ? kDiskFull : st::UNSUCCESSFUL;
             }
         }
@@ -198,19 +225,16 @@ NTSTATUS disc_eject() {
     return st::SUCCESS;
 }
 
-NTSTATUS disc_mount(const std::string& image) {
-    if (g_dir.empty()) return st::NOT_SUPPORTED;
-    if (image.find('\n') != std::string::npos || on_disc(image)) return st::INVALID_PARAMETER;
-    auto device = std::make_shared<optical::FileBlockDevice>();
-    if (!device->open(image)) return errno == EACCES ? st::ACCESS_DENIED : st::OBJECT_NAME_NOT_FOUND;
+NTSTATUS disc_mount_device(std::shared_ptr<optical::BlockDevice> device, const std::string& source, timespec mtim) {
+    if (!device) return st::OBJECT_NAME_NOT_FOUND;
     optical::OpticalVolume volume(device);
     if (!volume.mount()) return kUnrecognized;
     Disc d;
     timespec now;
     clock_gettime(CLOCK_REALTIME, &now);
     d.id = static_cast<u64>(now.tv_sec) * 1000000000 + static_cast<u64>(now.tv_nsec);
-    d.bytes = device->byte_size();
-    d.image = image;
+    d.bytes = device->block_count() * device->block_size();
+    d.image = source;
     d.system = volume.is_udf() ? "UDF" : "CDFS";
     std::string label = volume.volume_id().substr(0, 128);
     std::replace_if(label.begin(), label.end(), [](char ch) { return static_cast<u8>(ch) < ' '; }, ' ');
@@ -220,12 +244,8 @@ NTSTATUS disc_mount(const std::string& image) {
     remove_tree(fresh);
     remove_tree(old);
     if (mkdir(fresh.c_str(), 0755) != 0) return errno_status(errno);
-    struct stat sb {};
-    stat(image.c_str(), &sb);
-    const int fd = ::open(image.c_str(), O_RDONLY | O_CLOEXEC);
-    Maker maker{volume, d, fd, {sb.st_mtim, sb.st_mtim}};
+    Maker maker{volume, d, device, {mtim, mtim}};
     const NTSTATUS s = maker.make("", fresh, 0);
-    if (fd >= 0) ::close(fd);
     if (!nt_success(s)) {
         remove_tree(fresh);
         return s;
@@ -235,13 +255,33 @@ NTSTATUS disc_mount(const std::string& image) {
     if (::rename(fresh.c_str(), g_files.c_str()) != 0) return errno_status(errno);
     {
         std::ofstream out(info + ".new", std::ios::trunc);
-        out << d.id << ' ' << d.bytes << ' ' << d.system << '\n' << label << '\n' << image << '\n';
+        out << d.id << ' ' << d.bytes << ' ' << d.system << '\n' << label << '\n' << source << '\n';
         if (!out.flush()) return kDiskFull;
     }
     if (::rename((info + ".new").c_str(), info.c_str()) != 0) return errno_status(errno);
     remove_tree(old);
-    PN_INFO("[disc] %s, %s '%s', %d files and directories", image.c_str(), d.system.c_str(), label.c_str(), maker.count);
+    PN_INFO("[disc] %s, %s '%s', %d files and directories", source.c_str(), d.system.c_str(), label.c_str(), maker.count);
     return st::SUCCESS;
+}
+
+NTSTATUS disc_mount(const std::string& image) {
+    if (g_dir.empty()) return st::NOT_SUPPORTED;
+    if (image.find('\n') != std::string::npos || on_disc(image)) return st::INVALID_PARAMETER;
+    auto device = std::make_shared<optical::FileBlockDevice>();
+    if (!device->open(image)) return errno == EACCES ? st::ACCESS_DENIED : st::OBJECT_NAME_NOT_FOUND;
+    struct stat sb {};
+    stat(image.c_str(), &sb);
+    return disc_mount_device(std::move(device), image, sb.st_mtim);
+}
+
+NTSTATUS disc_mount_usb(const std::string& abstract_socket) {
+    if (g_dir.empty()) return st::NOT_SUPPORTED;
+    if (abstract_socket.empty() || abstract_socket.find('\n') != std::string::npos) return st::INVALID_PARAMETER;
+    auto device = std::make_shared<optical::RemoteBlockDevice>(abstract_socket);
+    if (!device->connect()) return st::OBJECT_NAME_NOT_FOUND;
+    timespec now{};
+    clock_gettime(CLOCK_REALTIME, &now);
+    return disc_mount_device(std::move(device), std::string(kUsbPrefix) + abstract_socket, now);
 }
 
 bool on_disc(const std::string& host) {

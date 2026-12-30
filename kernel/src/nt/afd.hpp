@@ -30,6 +30,7 @@ void attach_endpoint(File& f, int fd);  // the file's descriptor from now on
 void attach_watch(File& f, int fd);
 void drain_watch(File& f);
 int watch_fd(const File& f);
+void retry_io();  // something the attempts look at has changed
 NTSTATUS submit_io(Call& c, const std::shared_ptr<File>& f, short events, IoAttempt attempt);
 
 // For a child that inherits the socket.

@@ -2,6 +2,9 @@ hidden, SC_MAXIMIZE: visible yes, maximized yes
 hidden and maximized, SC_MAXIMIZE: visible no, maximized yes
 without a caption: the whole screen
 with one since: as others
+style 00030000: 0 below the work area
+style 00000000: 40 below the work area
+style 80010000: 40 below the work area
 made maximized: as others yes, when shown yes, restored to 50,60 400x300
 made maximized and visible: as others yes, when shown yes, restored to 50,60 400x300
 [exit 0]

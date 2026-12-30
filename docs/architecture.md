@@ -147,6 +147,12 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
 - the translator marks pages whose code it has translated as clean (`NtSetInformationVirtualMemory`). A write to one, by the program or by
   the kernel for it, raises an exception that the translator handles: it forgets that code, and the write is done again. Without this
   it would translate code beside data anew each time it runs;
+- Windows' service `XtaCache` compiles what was translated when a program ends, and keeps it in `C:\Windows\XtaCache` for the next
+  start. It starts when a translated program looks for it, or with Windows once it has kept something. The compiler is to run in an
+  app container, which only the firewall's services can register: they run then, on a driver that takes every rule and holds nothing up.
+  App containers do not isolate here;
+- the translator's ordered loads and stores need aligned addresses before ARMv8.4, and are a signal where x64 code has others. Where
+  that happens often, `unaligned.cpp` puts a jump to a barrier and an ordinary access, in kept code too;
 - x64 programs may read and write at any address in an order that ARM64 only guarantees at aligned ones: such an access
   faults, and the kernel does it;
 - the drivers for graphics and sound are also built for x64 (`pntd3d64.dll`, `pntaudio64.dll`), and so are `pntsxs64.dll` and `pntui64.dll`.
@@ -208,7 +214,8 @@ GDI. It lives in `kernel/src/win32k`.
   System classes (Edit, Button, ...) are registered by the server; common controls are
   registered on first use by calling `comctl32`.
 - **Hooks** (`hook.cpp`, `events.cpp`). A hook for one thread is called in that thread, one for
-  all threads only in those of the program that set it: no DLL is carried into other programs.
+  all threads only in those of the program that set it: no DLL is carried into all other programs. A
+  hook for one thread of another process is: its DLL is loaded there, as on Windows.
   DirectUI, on which Explorer is built, also hooks the message loop itself to bring in work from
   other threads (`message.cpp`).
 - **Painting** (`paint.cpp`, `dc.cpp`, `draw.cpp`, `gdi.cpp`). Every top-level window has a

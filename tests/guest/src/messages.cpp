@@ -18,6 +18,7 @@ static LRESULT CALLBACK window_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SetEvent(reinterpret_cast<HANDLE>(wp));
         Sleep(9000);
     }
+    if (msg == WM_USER + 5) return Sleep(300), 7;
     return DefWindowProcW(w, msg, wp, lp);
 }
 
@@ -133,11 +134,16 @@ static DWORD WINAPI times_out(void*) {
     SendMessageTimeoutW(g_other, WM_USER, 11, 20, SMTO_NORMAL, 5000, &result);
     return static_cast<DWORD>(result);
 }
+static DWORD WINAPI no_limit(void*) {  // UI Automation sends so
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(g_other, WM_USER + 5, 0, 0, SMTO_NORMAL, 0, &result);
+    return static_cast<DWORD>(result);
+}
 static DWORD WINAPI looks(void*) { return (GetWindowLongW(g_other, GWL_STYLE) != 0) + 2 * (IsWindow(g_other) != 0); }
 
 static void fresh_threads() {
     printf("fresh threads:");
-    static const LPTHREAD_START_ROUTINE all[] = {sends, times_out, looks};
+    static const LPTHREAD_START_ROUTINE all[] = {sends, times_out, no_limit, looks};
     for (LPTHREAD_START_ROUTINE f : all) {
         HANDLE t = CreateThread(nullptr, 0, f, nullptr, 0, nullptr);
         DWORD code = 0;

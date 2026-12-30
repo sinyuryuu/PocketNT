@@ -39,6 +39,7 @@
 #include "mmcss.hpp"
 #include "sound.hpp"
 #include "token.hpp"
+#include "../unaligned.hpp"
 #include "volume.hpp"
 
 namespace pn {
@@ -251,6 +252,7 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         else if (d == u"LANMANREDIRECTOR") f = make_fd_file(-1, false, Device::Redirector);
         // The manager of file system filters, of which there are none. Scripts list them to find out whether they are run by an
         // administrator, since nobody else may.
+        else if (d == u"WFPDEV" || d == u"NXTIPSECDEVICE" || d == u"IPSECDOSPDEVICE" || d == u"MPSDEVICE" || d == u"WFPALE") attach_endpoint(*(f = make_fd_file(-1, false, Device::Packets)), -1);
         else if (d == u"FLTMGR") {
             if (effective_token()->limited) return st::ACCESS_DENIED;
             f = make_fd_file(-1, false, Device::Filters);
@@ -1289,7 +1291,10 @@ NTSYS(NtDeviceIoControlFile) {
         return afd_ioctl(c, f, c.arg(1), c.arg(2), c.arg(3), c.arg(4), c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9));
     if (f->dev == Device::Nsi) {
         // A wait for a table to change (NotifyAddrChange, NotifyRouteChange). To refuse it makes programs ask again and again (Steam).
-        if (c.arg32(5) == 0x12003F) return submit_io(c, f, 0, [](NTSTATUS& rs, u64&, NTSTATUS end) { return end && (rs = end, true); });
+        if (c.arg32(5) == 0x12003F) return submit_io(c, f, 0, [seen = networks_seen()](NTSTATUS& rs, u64&, NTSTATUS end) {
+            rs = end;
+            return end || networks_seen() != seen;
+        });
         if (c.arg32(5) == 0x120040 && c.arg32(7) >= (g_wow ? 4 : 8)) {  // no longer: {the waiting request's status block}
             u64 which = g_wow ? *gp<u32>(c.arg(6)) : *gp<u64>(c.arg(6));
             s = which && afd_cancel(f, which, nullptr) ? st::SUCCESS : st::NOT_FOUND;
@@ -1377,6 +1382,21 @@ NTSYS(NtDeviceIoControlFile) {
         complete_io(c, c.arg(1), c.arg(4), s, fits ? bytes + 2 : 4);
         return s;
     }
+    if (c.arg32(5) == 0x4D0000 && !f->host_path.empty()) {  // IOCTL_MOUNTDEV_QUERY_UNIQUE_ID {bytes, the disk's signature, where on it}
+        const std::u16string dos = host_to_dos(f->host_path);
+        if (dos.size() > 3) return st::INVALID_PARAMETER;
+        const std::string serial = disk_serial();
+        u16 id[7] = {12};
+        const u64 from = (1ull << 20) * (1 + ((dos[0] | 32) - u'a'));
+        std::memcpy(id + 1, serial.data(), 4), std::memcpy(id + 3, &from, 8);
+        const u32 len = c.arg32(9);
+        if (len < 4) return st::INVALID_PARAMETER;
+        const bool fits = len >= sizeof id;
+        std::memcpy(gp<void>(c.arg(8)), id, fits ? sizeof id : 2);
+        s = fits ? st::SUCCESS : st::BUFFER_OVERFLOW;
+        complete_io(c, c.arg(1), c.arg(4), s, fits ? sizeof id : 4);
+        return s;
+    }
     if (f->dev == Device::Disk && on_disc(f->host_path)) {
         const u32 code = c.arg32(5);
         u64 info = 0;
@@ -1393,6 +1413,18 @@ NTSYS(NtDeviceIoControlFile) {
             if (nt_success(s)) complete_io(c, c.arg(1), c.arg(4), s, info);
             return s;
         }
+    }
+    // What the packets go through in Windows, for its firewall. Android sends them here and nothing holds them up: rules are kept, and
+    // none has an effect.
+    if (f->dev == Device::Packets) {
+        PN_TRACE("    packets: 0x%x, %u bytes in, %u out", c.arg32(5), c.arg32(7), c.arg32(9));
+        if (c.arg32(5) == 0x7D008004)  // for the next event, which there is none of
+            return submit_io(c, f, 0, [](NTSTATUS& rs, u64&, NTSTATUS end) { return end && (rs = end, true); });
+        if (c.arg(8) && c.arg32(9)) std::memset(gp<void>(c.arg(8)), 0, c.arg32(9));
+        static std::atomic<u32> number{0x100};
+        if (c.arg(8) && c.arg32(9) == 4) *gp<u32>(c.arg(8)) = ++number;  // of what was added
+        complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, c.arg32(9));
+        return st::SUCCESS;
     }
     if (const Volume* v = whole_volume(*f)) {
         s = volume_ioctl(c, f, *v);
@@ -1794,16 +1826,8 @@ NTSYS(NtOpenSection) {
     return st::SUCCESS;
 }
 
-static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u64 offset_ptr, u64 size_ptr,
-                         u32 type, u32 prot) {
-    if (ph != kCurrentProcess) {
-        auto o = handles().get(ph);
-        if (!o || o.get() != &process()) return st::NOT_SUPPORTED;
-    }
+NTSTATUS map_section(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits, u64& offset, u64& size, u32 type, u32 prot) {
     NTSTATUS s;
-    auto sec = ref_as<Section>(sh, ObjType::Section, s);
-    if (!sec) return s;
-    u64 base = base_ptr ? *gp<u64>(base_ptr) : 0;
     if (sec->image) {
         // The translator of 32-bit programs keeps the address of a page of its own in 32 bits. Above 4 GB they were also those of a page
         // that the program can have, and its code there was run as ARM64 code, untranslated. The end is out of the program's way.
@@ -1811,8 +1835,7 @@ static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u
             zero_bits = 0xFFFFFFFF, sec->last = true;
         s = map_image(sec, base, zero_bits);
         if (!nt_success(s)) return s;
-        *gp<u64>(base_ptr) = base;
-        if (size_ptr) *gp<u64>(size_ptr) = sec->img.size_of_image;
+        size = sec->img.size_of_image;
         PN_INFO("[image] %s at %llx", narrow(sec->nt_path).c_str(), (unsigned long long)base);
         if (g_ec && !g_translator && sec->nt_path.find(u"\\xtajit64") != std::u16string::npos)
             g_translator_end = base + sec->img.size_of_image, g_translator = base;
@@ -1829,14 +1852,14 @@ static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u
         }
         return st::SUCCESS;  // wherever it is: it has been relocated, and its header says so
     }
-    u64 offset = offset_ptr ? *gp<u64>(offset_ptr) : 0;
-    u64 size = size_ptr ? *gp<u64>(size_ptr) : 0;
     bool replace = type & MEM_REPLACE_PLACEHOLDER;  // which only have to be aligned to pages
     if (replace && offset & (kPage - 1)) return st::MAPPED_ALIGNMENT;
     u64 aligned_off = replace ? offset : align_down(offset, kAllocationGranularity);
     if (!size) size = sec->size - offset;
     size += offset - aligned_off;
     bool shared = !(prot & (PAGE_WRITECOPY | PAGE_EXECUTE_WRITECOPY));
+    // Code that the translator kept is changed here as the one that it makes now is (unaligned.cpp), but not in the file.
+    if (prot & 0xF0 && sec->host_path.find("/Windows/XtaCache/") != std::string::npos) sec->translated = true, shared = false;
     // A view may be longer than its section only when the rest is just reserved.
     u64 there = align_up(sec->size, kPage), committed = 0;
     if (aligned_off + size > there) {
@@ -1845,22 +1868,63 @@ static NTSTATUS map_view(Call& c, u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u
     }
     s = AddressSpace::get().map_view(base, size, MEM_MAPPED | (type & MEM_REPLACE_PLACEHOLDER), prot, sec->fd, sec->fd_base + aligned_off, shared, sec, zero_bits, committed);
     if (!nt_success(s)) return s;
-    *gp<u64>(base_ptr) = base;
-    if (size_ptr) *gp<u64>(size_ptr) = align_up(size, kPage);
-    if (offset_ptr) *gp<u64>(offset_ptr) = aligned_off;
-    (void)c;
+    size = align_up(size, kPage);
+    offset = aligned_off;
+    if (sec->translated) room_behind(base, size);
     return st::SUCCESS;
 }
 
+static NTSTATUS map_view(u64 sh, u64 ph, u64 base_ptr, u64 zero_bits, u64 offset_ptr, u64 size_ptr, u32 type, u32 prot) {
+    auto other = ph == kCurrentProcess ? nullptr : remote_process(ph);
+    if (ph != kCurrentProcess && !other) {
+        auto o = handles().get(ph);
+        if (!o || o.get() != &process()) return st::INVALID_HANDLE;
+    }
+    NTSTATUS s;
+    auto sec = ref_as<Section>(sh, ObjType::Section, s);
+    if (!sec) return s;
+    u64 base = base_ptr ? *gp<u64>(base_ptr) : 0, offset = offset_ptr ? *gp<u64>(offset_ptr) : 0, size = size_ptr ? *gp<u64>(size_ptr) : 0;
+    if (other) {
+        ke::Message q, a;
+        SpecHandle h;
+        h.access = 0xF001F;
+        if (!ke::encode_object(sec, h, q.fds)) return st::NOT_SUPPORTED;
+        q.op = RpcOp::MapView;
+        q.objects.push_back(h);
+        u64 i = 0;
+        for (u64 v : {base, offset, size, u64{type}, u64{prot}, zero_bits}) q.a[i++] = v;
+        if (!ke::call(other->host_pid, q, a)) return st::PROCESS_IS_TERMINATING;
+        s = a.status, base = a.a[0], offset = a.a[1], size = a.a[2];
+    } else {
+        s = map_section(sec, base, zero_bits, offset, size, type, prot);
+    }
+    if (!nt_success(s)) return s;
+    const bool image = sec->image;
+    if (base_ptr) *gp<u64>(base_ptr) = base;
+    if (size_ptr) *gp<u64>(size_ptr) = size;
+    if (offset_ptr && !image) *gp<u64>(offset_ptr) = offset;
+    return s;
+}
+
+static NTSTATUS unmap_view(u64 ph, u64 at, bool keep) {
+    if (auto other = ph == kCurrentProcess ? nullptr : remote_process(ph)) {
+        ke::Message q, a;
+        q.op = RpcOp::UnmapView;
+        q.a[0] = at, q.a[1] = keep;
+        return ke::call(other->host_pid, q, a) ? a.status : st::PROCESS_IS_TERMINATING;
+    }
+    return AddressSpace::get().unmap_view(at, keep);
+}
+
 NTSYS(NtMapViewOfSection) {
-    return map_view(c, c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(5), c.arg(6), c.arg32(8), c.arg32(9));
+    return map_view(c.arg(0), c.arg(1), c.arg(2), c.arg(3), c.arg(5), c.arg(6), c.arg32(8), c.arg32(9));
 }
 
 NTSYS(NtMapViewOfSectionEx) {
     u64 highest = 0;
     for (u32 i = 0; c.arg(7) && i < c.arg32(8); ++i)  // MEM_EXTENDED_PARAMETER, as for NtAllocateVirtualMemoryEx
         if (const u64 at = c.arg(7) + 16 * i, val = *gp<u64>(at + 8); (*gp<u64>(at) & 0xFF) == 1 && val) highest = *gp<u64>(val + 8);
-    return map_view(c, c.arg(0), c.arg(1), c.arg(2), highest, c.arg(3), c.arg(4), c.arg32(5), c.arg32(6));
+    return map_view(c.arg(0), c.arg(1), c.arg(2), highest, c.arg(3), c.arg(4), c.arg32(5), c.arg32(6));
 }
 
 NTSYS(NtExtendSection) {  // handle, size (in and out)
@@ -1877,8 +1941,8 @@ NTSYS(NtExtendSection) {  // handle, size (in and out)
     return st::SUCCESS;
 }
 
-NTSYS(NtUnmapViewOfSection) { return AddressSpace::get().unmap_view(c.arg(1)); }
-NTSYS(NtUnmapViewOfSectionEx) { return AddressSpace::get().unmap_view(c.arg(1), c.arg32(2) & MEM_PRESERVE_PLACEHOLDER); }
+NTSYS(NtUnmapViewOfSection) { return unmap_view(c.arg(0), c.arg(1), false); }
+NTSYS(NtUnmapViewOfSectionEx) { return unmap_view(c.arg(0), c.arg(1), c.arg32(2) & MEM_PRESERVE_PLACEHOLDER); }
 
 NTSYS(NtQuerySection) {
     NTSTATUS s;

@@ -78,4 +78,31 @@ int main(int argc, char** argv) {
         WaitForSingleObject(pi.hProcess, 10000);
         CloseHandle(p);
     }
+
+    // A client that comes while the server begins to wait: it was there before, or the server waits. Never both, or neither.
+    static const char* const other = R"(\\.\pipe\pipewhole.race)";
+    static HANDLE go = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE comes = CreateThread(nullptr, 0, [](void*) WINAPI -> DWORD {
+        for (int i = 0; i < 3000; ++i) {
+            WaitForSingleObject(go, INFINITE);
+            for (volatile int k = 0; k < i % 60 * 40; k = k + 1) {}
+            CloseHandle(CreateFileA(other, GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr));
+        }
+        return 0;
+    }, nullptr, 0, nullptr);
+    int came = 0, odd = 0;
+    OVERLAPPED o{};
+    o.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    for (int i = 0; i < 3000; ++i) {
+        HANDLE p = CreateNamedPipeA(other, PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED, 0, 1, 4096, 4096, 0, nullptr);
+        SetEvent(go);
+        const BOOL at_once = ConnectNamedPipe(p, &o);
+        const DWORD error = GetLastError();
+        if (!at_once && error == ERROR_IO_PENDING) came += WaitForSingleObject(o.hEvent, 10000) == WAIT_OBJECT_0;
+        else if (!at_once && (error == ERROR_PIPE_CONNECTED || error == ERROR_NO_DATA)) ++came;
+        else ++odd;
+        CloseHandle(p);
+    }
+    WaitForSingleObject(comes, 10000);
+    printf("clients that came: %d, connected at once: %d\n", came, odd);
 }

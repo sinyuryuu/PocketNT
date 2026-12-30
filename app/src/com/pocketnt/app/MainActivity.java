@@ -4,8 +4,11 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
+import android.content.IntentFilter;
 import android.content.pm.ActivityInfo;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -13,6 +16,7 @@ import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.usb.UsbManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -175,6 +179,13 @@ public final class MainActivity extends PanelActivity {
         super.onDestroy();
         main.removeCallbacks(tooLong);
         if (setup != null) setup.cancel();
+        if (usbReceiverRegistered) {
+            try {
+                unregisterReceiver(usbReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            usbReceiverRegistered = false;
+        }
         session.detach(this);
     }
 
@@ -208,6 +219,7 @@ public final class MainActivity extends PanelActivity {
 
     private void showDesktop() {
         showPanel();
+        panel.typingHeight(typingHeight());
         makeBar();
         ProgramActivity.offerApps(this);
         if (session.external().isActive()) {
@@ -276,6 +288,7 @@ public final class MainActivity extends PanelActivity {
         storage.setVisibility(Older.mayUseFiles(this) ? View.GONE : View.VISIBLE);
         barButton(R.string.bar_features, R.drawable.ic_menu_features, () -> Services.show(this));
         if (Programs32.missing(session.kernel)) barButton(R.string.bar_32, R.drawable.ic_menu_chip, () -> Programs32.show(this));
+        usbLine = barButton(R.string.bar_usb_optical, R.drawable.ic_menu_features, this::connectUsbOptical);
         addCaptureButton();
         if (Language.canChoose()) barButton(R.string.language_app, R.drawable.ic_menu_language, () -> Language.choose(this));
         barButton(R.string.bar_clean, R.drawable.ic_menu_clean, () -> Cleanup.show(this));
@@ -292,6 +305,7 @@ public final class MainActivity extends PanelActivity {
     @Override
     protected void showBar(boolean on) {
         if (on) matchUpdate();
+        if (on && usbLine != null) usbLine.setVisibility(UsbOptical.findDrives(this).isEmpty() ? View.GONE : View.VISIBLE);
         super.showBar(on);
     }
 
@@ -533,6 +547,7 @@ public final class MainActivity extends PanelActivity {
     /** Back hides the bar; without it, and unless it is for the keyboard, it leaves the app with Windows still running. */
     @Override
     public void onBackPressed() {
+        if (session.running() && backIsEscape()) return;
         if (bar != null && bar.getVisibility() == View.VISIBLE) bar.setVisibility(View.GONE);
         else if (setup != null && setup.goBack()) return;
         else if (backForKeyboard()) return;
@@ -621,6 +636,74 @@ public final class MainActivity extends PanelActivity {
         }, "pocketnt-files").start();
     }
 
+    private boolean usbReceiverRegistered;
+    private View usbLine;  // only while a drive is there
+    private UsbOptical.Drive pendingUsbDrive;
+
+    private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (!UsbOptical.ACTION_PERMISSION.equals(intent.getAction())) return;
+            UsbOptical.Drive drive = pendingUsbDrive;
+            pendingUsbDrive = null;
+            if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) && drive != null) {
+                openUsbOptical(drive);
+            } else {
+                Toast.makeText(MainActivity.this, R.string.usb_denied, Toast.LENGTH_SHORT).show();
+            }
+        }
+    };
+
+    private void connectUsbOptical() {
+        List<UsbOptical.Drive> drives = UsbOptical.findDrives(this);
+        if (drives.isEmpty()) {
+            Toast.makeText(this, R.string.usb_none, Toast.LENGTH_LONG).show();
+            return;
+        }
+        UsbOptical.Drive drive = drives.get(0);
+        if (UsbOptical.hasPermission(this, drive)) {
+            openUsbOptical(drive);
+            return;
+        }
+        if (!usbReceiverRegistered) {
+            IntentFilter filter = new IntentFilter(UsbOptical.ACTION_PERMISSION);
+            if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else registerReceiver(usbReceiver, filter);
+            usbReceiverRegistered = true;
+        }
+        pendingUsbDrive = drive;
+        UsbOptical.requestPermission(this, drive);
+    }
+
+    private void openUsbOptical(UsbOptical.Drive drive) {
+        new Thread(() -> {
+            UsbOptical.OpenDrive opened = UsbOptical.open(this, drive);
+            if (opened == null) {
+                main.post(() -> Toast.makeText(this, R.string.usb_failed, Toast.LENGTH_LONG).show());
+                return;
+            }
+            UsbOpticalBridge bridge = new UsbOpticalBridge(opened);
+            try {
+                boolean ready = bridge.start();
+                session.kernel.setUsbBridge(bridge);
+                main.post(() -> {
+                    Toast.makeText(this,
+                            getString(ready ? R.string.usb_connected : R.string.usb_no_disc, bridge.label()),
+                            Toast.LENGTH_LONG).show();
+                    if (panel == null || !session.running() || isFinishing()) return;
+                    new AlertDialog.Builder(this).setTitle(R.string.bar_usb_optical).setMessage(R.string.usb_again)
+                            .setPositiveButton(R.string.drive_restart, (d, w) -> {
+                                session.stop();
+                                launch(null);
+                            }).setNegativeButton(R.string.later, null).show();
+                });
+            } catch (IOException e) {
+                bridge.close();
+                main.post(() -> Toast.makeText(this, R.string.usb_failed, Toast.LENGTH_LONG).show());
+            }
+        }, "pocketnt-usb-open").start();
+    }
+
     private boolean askedForStorage;
 
     private void askForStorage() {
@@ -647,7 +730,7 @@ public final class MainActivity extends PanelActivity {
 
     /** The shape of the desktop: an index into SHAPES, of which the first is the screen's own. */
     private int shape() {
-        int i = getSharedPreferences("app", MODE_PRIVATE).getInt(PREF_SHAPE, 0);
+        int i = displayValue(PREF_SHAPE, 0);
         return i > 0 && i < SHAPES.length ? i : 0;
     }
 
@@ -660,11 +743,14 @@ public final class MainActivity extends PanelActivity {
         }
         int[] all = super.desktopSize(), shape = SHAPES[shape()];
         if (all[0] <= 0 || all[1] <= 0) return all;
+        // With a fixed height and the screen's own shape keep the full width and text size.
+        // Opening an IME never changes the resolution of Windows.
+        if (shape[0] == 0 && panel != null && panel.getHeight() > 0)
+            all[1] = Math.round(all[1] * (panel.desktopHeight(typingHeight()) / (float) panel.getHeight()));
         int[] out = shaped(all[0], all[1], shape[0], shape[1]);
         return new int[] {Math.max(320, out[0]), Math.max(240, out[1])};
     }
 
-    /** Whether the desktop turns with the phone. Otherwise it lies on its side, as wide as a PC's. */
     /** How the desktop lies: 0 on its side, 1 upright, 2 as the phone is held. */
     private int lies() {
         SharedPreferences p = getSharedPreferences("app", MODE_PRIVATE);
@@ -685,7 +771,25 @@ public final class MainActivity extends PanelActivity {
         return t;
     }
 
+    private static final String TYPING_HEIGHT = "typing height";
+
+    private int typingHeight() {
+        return displayValue(TYPING_HEIGHT, 0);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration c) {
+        super.onConfigurationChanged(c);
+        if (panel == null) return;
+        panel.typingHeight(typingHeight());
+        panel.post(this::onSize);
+    }
+
     private void showDisplaySettings() {
+        // A sensor turn while the dialog is open must not overwrite the other orientation.
+        String profile = displayProfile();
+        String orientation = getString(portrait() ? R.string.display_upright : R.string.display_landscape);
+        int[] heightChoice = {typingHeight()};
         final int[] chosen = {savedDisplayScale()};
         final int autoDpi = autoDpi();
         final int autoPct = Math.round(autoDpi * 100f / 96f);
@@ -879,6 +983,8 @@ public final class MainActivity extends PanelActivity {
                 rw = Math.max(320, Math.min(3840, Math.round(pw / each * resChosen[0] / 100f)));
                 rh = Math.max(240, Math.min(3840, Math.round(ph / each * resChosen[0] / 100f)));
                 int shIdx = shapes.getCheckedRadioButtonId() - 1;
+                if (!ext && shIdx == 0 && panel != null && panel.getHeight() > 0)
+                    rh = Math.max(240, Math.round(rh * (panel.desktopHeight(heightChoice[0]) / (float) ph)));
                 if (shIdx > 0 && shIdx < SHAPES.length) {
                     int[] sh = shaped(rw, rh, SHAPES[shIdx][0], SHAPES[shIdx][1]);
                     rw = Math.max(320, Math.min(3840, sh[0]));
@@ -951,6 +1057,17 @@ public final class MainActivity extends PanelActivity {
         nlp.topMargin = dp(4);
         root.addView(smoothNote, nlp);
 
+        CheckBox stretchBox = new CheckBox(dlgCtx);
+        stretchBox.setText(R.string.display_stretch);
+        stretchBox.setChecked(savedStretch());
+        root.addView(stretchBox, blp);
+
+        TextView stretchNote = new TextView(dlgCtx);
+        stretchNote.setText(R.string.display_stretch_about);
+        stretchNote.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        stretchNote.setAlpha(0.75f);
+        root.addView(stretchNote, nlp);
+
         CheckBox zoomBox = new CheckBox(dlgCtx);
         zoomBox.setText(R.string.display_zoom);
         zoomBox.setChecked(savedZoom());
@@ -964,6 +1081,36 @@ public final class MainActivity extends PanelActivity {
         clearBox.setText(R.string.display_clear);
         clearBox.setChecked(staysClear());
         root.addView(clearBox, tlp);
+
+        CheckBox fit = new CheckBox(dlgCtx);
+        fit.setText(R.string.typing_fit);
+        fit.setChecked(typingHeight() > 0);
+        root.addView(fit, 0, tlp);
+        TextView heightLabel = caption(dlgCtx, R.string.typing_auto);
+        root.addView(heightLabel, 1);
+        SeekBar height = new SeekBar(dlgCtx);
+        height.setMin(20);
+        height.setMax(100);
+        height.setProgress(fit.isChecked() ? typingHeight() : 100);
+        height.setContentDescription(getString(R.string.typing_fit));
+        root.addView(height, 2, slp);
+        Runnable heightChanged = () -> {
+            heightChoice[0] = fit.isChecked() ? height.getProgress() : 0;
+            refreshRes.run();
+            height.setEnabled(fit.isChecked());
+            heightLabel.setText(!portrait() && heightChoice[0] == 100
+                    ? getString(R.string.typing_overlay)
+                    : !fit.isChecked() ? getString(R.string.typing_pan)
+                    : height.getProgress() == 100 ? getString(R.string.typing_auto)
+                    : getString(R.string.typing_percent, height.getProgress()));
+        };
+        height.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onProgressChanged(SeekBar b, int value, boolean user) { heightChanged.run(); }
+            public void onStartTrackingTouch(SeekBar b) {}
+            public void onStopTrackingTouch(SeekBar b) {}
+        });
+        fit.setOnCheckedChangeListener((button, on) -> heightChanged.run());
+        heightChanged.run();
 
         CheckBox autoExternalBox = new CheckBox(dlgCtx);
         autoExternalBox.setText(R.string.display_external_auto);
@@ -995,7 +1142,7 @@ public final class MainActivity extends PanelActivity {
         refresh.run();
 
         builder
-                .setTitle(R.string.bar_display)
+                .setTitle(getString(R.string.bar_display) + " · " + orientation)
                 .setView(scroll)
                 .setPositiveButton(R.string.display_apply, (d, w) -> {
                     boolean smooth = smoothBox.isChecked();
@@ -1005,22 +1152,26 @@ public final class MainActivity extends PanelActivity {
                     int mode = modes[themes.getCheckedRadioButtonId() - 1];
                     getSharedPreferences("app", MODE_PRIVATE).edit()
                             .putInt(PREF_DISPLAY_SCALE, chosen[0])
-                            .putInt(PREF_RES_SCALE, resChosen[0])
-                            .putInt(PREF_RES_W, cw)
-                            .putInt(PREF_RES_H, ch)
+                            .putInt(profile + PREF_RES_SCALE, resChosen[0])
+                            .putInt(profile + PREF_RES_W, cw)
+                            .putInt(profile + PREF_RES_H, ch)
                             .putBoolean(PREF_SMOOTH_ZOOM, smooth)
+                            .putBoolean("display_stretch", stretchBox.isChecked())
                             .putInt(PREF_THEME, mode)
-                            .putInt(PREF_SHAPE, shapes.getCheckedRadioButtonId() - 1)
+                            .putInt(profile + PREF_SHAPE, shapes.getCheckedRadioButtonId() - 1)
                             .putBoolean(PREF_ZOOM, zoomBox.isChecked())
                             .putInt("lies", ways.getCheckedRadioButtonId() - 1)
+                            .putInt(profile + TYPING_HEIGHT, heightChoice[0])
                             .putBoolean("stay clear", clearBox.isChecked())
                             .apply();
                     boolean autoExt = autoExternalBox.isChecked();
                     ExternalOutput.setAutoEnabled(this, autoExt);
                     ExternalOutput.setFillEnabled(this, fillExternalBox.isChecked());
                     Older.theme(MainActivity.this, mode);
+                    if (panel != null) panel.typingHeight(typingHeight());
                     if (panel != null) panel.setSmoothWhenZoomed(smooth);
                     if (panel != null) panel.setZoomable(savedZoom());
+                    if (panel != null) panel.setStretched(savedStretch());
                     session.external().syncSettings();
                     turn();
                     if (panel != null) keepClear(panel.getRootWindowInsets());
