@@ -186,6 +186,7 @@ if command -v zig >/dev/null; then
     guest scrolling -luser32
     guest themedbars -luxtheme -lgdi32 -luser32 -lntdll
     guest repaint -luser32
+    guest scrollover -lgdi32 -luser32
     guest siblings -luser32 -lgdi32
     guest counters -lpdh -luser32
     guest scaling -ld3d11 -ldxgi -ldxguid -luser32 -lgdi32

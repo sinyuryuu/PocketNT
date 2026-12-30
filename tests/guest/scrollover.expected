@@ -1,0 +1,9 @@
+the child stays: it is at 0
+  at 25: ffffff, to be drawn
+  at 40: ffffff, to be drawn
+  at 60: ffffff
+the child moves too: it is at 30
+  at 25: ffffff, to be drawn
+  at 40: 0000ff
+  at 60: ffffff
+[exit 0]
