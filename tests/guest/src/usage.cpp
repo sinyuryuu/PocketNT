@@ -1,5 +1,5 @@
 // What a process has read and written, its working set, and the room in the registry: what JavaScript runtimes and
-// Windows Installer ask before they go on.
+// Windows Installer ask before they go on. And how many processes, threads and handles there are.
 #include <windows.h>
 #include <psapi.h>
 
@@ -42,4 +42,12 @@ int main() {
     DWORD allowed = 0, used = 0;
     const BOOL ok = GetSystemRegistryQuota(&allowed, &used);
     printf("registry: %d, room for 8 MB: %d\n", ok, allowed > used && allowed - used > 8096 * 1024);
+
+    PERFORMANCE_INFORMATION all{};
+    const BOOL counted = GetPerformanceInfo(&all, sizeof all);
+    DWORD list[1024], bytes = 0;
+    EnumProcesses(list, sizeof list, &bytes);
+    const int more = static_cast<int>(all.ProcessCount) - static_cast<int>(bytes / sizeof(DWORD));
+    printf("everything: %d, as many processes as in the list: %d, more threads: %d, more handles: %d\n", counted, more >= -1 && more <= 1,
+           all.ThreadCount > all.ProcessCount, all.HandleCount > all.ThreadCount);
 }

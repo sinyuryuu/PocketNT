@@ -191,6 +191,28 @@ static NTSTATUS process_list(u64 buf, u32 len, u32* ret, ProcessList kind) {
     return st::SUCCESS;
 }
 
+// SystemHandleCountInformation (0xFD), what GetPerformanceInfo asks: how many processes, threads and handles there are.
+static NTSTATUS handle_count(u64 buf, u32 len, u32* ret) {
+    struct {
+        u32 processes = 0, threads = 0, handles = 0;
+    } all;
+    all.processes = 1 + static_cast<u32>(std::size(ke::stand_ins));  // the idle process and those with one thread each
+    all.threads = static_cast<u32>(cpu_times().size() + std::size(ke::stand_ins));
+    std::vector<int> host;
+    {
+        ke::Guard g;
+        for (ke::Cell* c : ke::processes()) host.push_back(c->host_pid);
+    }
+    for (int pid : host) {
+        const size_t threads = host_thread_ids(pid).size();
+        if (!threads) continue;  // has ended
+        ++all.processes;
+        all.threads += static_cast<u32>(threads);
+        all.handles += host_usage(pid, HP_FDS).handles;
+    }
+    return put_fixed(buf, len, ret, all);
+}
+
 static u64 cpu_mask(u32 n) { return n >= 64 ? ~0ull : (1ull << n) - 1; }
 
 // The processors' caches. Programs ask for the length of a line, and Java does not start without it.
@@ -506,6 +528,8 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
             std::memset(gp<void>(buf), 0, 0x20);
             if (ret) *ret = 0x20;
             return st::SUCCESS;
+        case 0xFD:
+            return handle_count(buf, len, ret);
         case 0x46:   // SystemObjectSecurityMode
             return put_fixed<u32>(buf, len, ret, 0);
         case 0x49: {  // SystemLogicalProcessorInformation {mask, relation, ...}: the phone's cores, one package, one NUMA node, caches
