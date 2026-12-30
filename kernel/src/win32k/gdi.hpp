@@ -121,6 +121,8 @@ struct Dc : GdiObject {
     bool has_region = false;
     Rect paint;  // BeginPaint: the update area, relative to the device origin
     bool has_paint = false;
+    std::vector<Rect> within;  // GetDCEx: the region it was asked for, relative to the device origin
+    bool has_within = false;
     bool whole = false, clip_children = false, clip_siblings = true;
     u64 layout = ~0ull;  // layout_generation the above was computed for
     i32 top_x = 0, top_y = 0;  // surface origin on the screen

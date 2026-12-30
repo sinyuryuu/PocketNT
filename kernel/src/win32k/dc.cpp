@@ -143,6 +143,7 @@ std::shared_ptr<Dc> dc_get(u64 hdc) {
         base.push_back(Rect{0, 0, d->surface->width, d->surface->height});
     }
     if (d->has_paint) base = intersect_with(base, offset(d->paint, d->base_x, d->base_y));
+    if (d->has_within) base = intersect_all(base, shifted(d->within, d->base_x, d->base_y));
     if (d->has_region) base = intersect_all(base, shifted(d->region, d->base_x, d->base_y));
     d->clips = std::move(base);
     d->layout = gen;
@@ -198,13 +199,14 @@ NTSYS(NtUserGetDCEx) {
     if (!w) return 0;
     u32 fl = c.arg32(2);
     u64 h = window_dc(w, (fl & 1) != 0, nullptr, fl);
-    // DCX_INTERSECTRGN 0x80: draw within the region (screen coordinates for a window DC).
+    // DCX_INTERSECTRGN 0x80: draw within the region (screen coordinates for a window DC). It is not the clip region the program
+    // selects: uxtheme sets that one back, and then draws an old edge where the region leaves out a control's own.
     if ((fl & 0x80) && c.arg(1) > 1)
         if (auto rg = get_region(c.arg(1))) {
             auto d = gdi_get_as<Dc>(h, GDI_DC);
             const Rect& r = (fl & 1) ? w->rect() : w->client();
-            d->region = shifted(rg->rects, -r.left, -r.top);
-            d->has_region = true;
+            d->within = shifted(rg->rects, -r.left, -r.top);
+            d->has_within = true;
             d->layout = ~0ull;
         }
     return h;

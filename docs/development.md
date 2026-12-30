@@ -214,8 +214,10 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `packet` | Characters that no key stands for |
 | `typing` | What Android's keyboard types reaches a program with a low-level keyboard hook, as Remote Desktop is, as keys with scan codes |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
+| `themedbars` | The same with the visual style, where uxtheme and the common controls take the mouse on the bars; the thumb is drawn where the position is |
 | `repaint` | `WM_PAINT` without anything to paint, for programs that ask for the next frame |
 | `scrollpaint` | A window that scrolls is not seen before the program has painted what came free; what moves is right |
+| `regiondc` | A device context for a region draws within it, whatever the program selects as its clip region later |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
 | `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |
 | `iconplaces` | The desktop's icons are where they were after it starts again, also those that the shell itself has moved, and none lies on another one |

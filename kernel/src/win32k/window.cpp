@@ -349,9 +349,9 @@ Rect default_client_rect(Window* w, const Rect& r) {
     c.left += b; c.right -= b; c.bottom -= b; c.top += b;
     if ((s & WS_CAPTION) == WS_CAPTION) c.top += dp(23);
     if (!w->child() && w->f<u64>(wnd::spmenu)) c.top += menu_bar_height(w);
-    // Bits 2 and 4 of the state, a scroll bar down and one across, stay unset: with them uxtheme draws the bars, and does not
-    // learn of a new position. All are drawn here (paint_frame).
     if (s & (WS_VSCROLL | WS_HSCROLL)) scroll_share(w, false);
+    // Where there is a visual style, the common controls take the mouse on the bars, and need to know which there are.
+    w->f<u8>(wnd::state) = static_cast<u8>((w->f<u8>(wnd::state) & ~6) | (s & WS_VSCROLL ? 2 : 0) | (s & WS_HSCROLL ? 4 : 0));
     if (s & WS_VSCROLL) {  // on the left where WS_EX_LEFTSCROLLBAR or the layout says so, if not both; r may be mirrored already
         const bool turned = w->child() && w->parent() && w->parent() != state().desktop && mirrored(w->parent());
         if (bar_on_left(w) != turned) c.left += dp(17);
@@ -1466,7 +1466,7 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         send_struct(c, w, 0x7D, u64(-20), ss);
         break;
     }
-    case -2: break;  // the common controls set it with every message; nothing here depends on it
+    case -2: old = w->f<u64>(wnd::theme); w->f<u64>(wnd::theme) = v; break;  // without it uxtheme starts anew with every message
     case -21: old = w->f<u64>(wnd::dwUserData); w->f<u64>(wnd::dwUserData) = v; break;
     default:
         if (index >= 0 && index + (ptr ? 8 : 4) <= w->cls->cbwnd) {

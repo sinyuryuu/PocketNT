@@ -184,6 +184,7 @@ if command -v zig >/dev/null; then
     guest packet -luser32
     guest typing -luser32
     guest scrolling -luser32
+    guest themedbars -luxtheme -lgdi32 -luser32 -lntdll
     guest repaint -luser32
     guest siblings -luser32 -lgdi32
     guest counters -lpdh -luser32
@@ -191,6 +192,7 @@ if command -v zig >/dev/null; then
     guest disc
     guest masks
     guest scrolldc -lgdi32 -luser32
+    guest regiondc -lgdi32 -luser32
     guest scrollpaint -lgdi32 -luser32
     guest rawinput -luser32
     guest gamepad -lsetupapi -lcfgmgr32 -lhid -ldinput8 -ldxguid -lxinput1_4 -luser32

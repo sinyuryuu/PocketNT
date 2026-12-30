@@ -1,0 +1,5 @@
+a clip region of its own: 0
+red, at 5, 45 and 95: ffffff 0000ff ffffff
+green, with everything left out: ffffff 0000ff ffffff
+blue, with that taken back: ffffff ff0000 ffffff
+[exit 0]
