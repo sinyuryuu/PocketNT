@@ -164,7 +164,7 @@ Environment variables for debugging:
 | `POCKETNT_GPU_MEMORY=imported` | this way of sharing memory with the GPU and no other: `exported`, `plain`, `dmabuf` or `imported` |
 | `POCKETNT_GPU_CACHE=FILE` | where the pipelines that the GPU's driver has made are kept; without it `rootfs.pipelines`, beside the root |
 | `POCKETNT_GPU_SPIRV=DIR` | the SPIR-V of every shader is written there, for `spirv-dis` and `spirv-val` of the NDK |
-| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), draws of as many vertices as were streamed out (`streamed`: Mali), clip distances (`clip`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
+| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), texels of alpha alone (`a8`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), draws of as many vertices as were streamed out (`streamed`: Mali), clip distances (`clip`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
 
 `--system` runs a program as the system account, as services run.
 
@@ -182,7 +182,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | Test | What it checks |
 | --- | --- |
 | `graphics` | Windows with Direct3D (both present models, whole frames and parts), Direct2D and DirectWrite, DirectComposition and Windows.UI.Composition: pixels on the screen, with WARP and with the GPU |
-| `gpu` | 45 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
+| `gpu` | 46 scenes, drawn with WARP and with the GPU and compared. `gpu.exe SCENE -v` runs one, `gpu.exe -b` measures frame times |
 | `direct3d` | Direct3D 12 (30 frames) and Direct3D 9 in a window, by WARP |
 | `display` | The display through `QueryDisplayConfig` and DXGI and the pace of `WaitForVBlank` |
 | `pace`, `pace_gpu` | Programs that present with a sync interval, in a window and to DirectComposition, draw as many frames as the display shows, and slower ones no fewer than they can: with WARP, and with the GPU |
@@ -210,11 +210,13 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `owners` | Whose the folders of Windows are, and what users may do there |
 | `folders` | The folders every Windows has are there: the common files, the public ones, the user's |
 | `packet` | Characters that no key stands for |
+| `typing` | What Android's keyboard types reaches a program with a low-level keyboard hook, as Remote Desktop is, as keys with scan codes |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
 | `repaint` | `WM_PAINT` without anything to paint, for programs that ask for the next frame |
 | `scrollpaint` | A window that scrolls is not seen before the program has painted what came free; what moves is right |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
 | `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |
+| `iconplaces` | The desktop's icons are where they were after it starts again, also those that the shell itself has moved, and none lies on another one |
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
@@ -236,7 +238,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `focus` | The focus and the keys go to a child window of another thread, as WebView2's page is |
 | `hotkeys` | Hot keys and the shell hook |
 | `hung` | Programs that no longer answer do not stop the taskbar, nor who asks for their windows without waiting |
-| `tray` | An icon and a message in the notification area, and what the taskbar tells of its place |
+| `tray` | An icon and a message in the notification area, what the taskbar tells of its place, and the icons behind the arrow |
 | `idle` | How long the user has been away: every kind of input counts |
 | `clip` | A program keeps the mouse in a part of the screen, until it lets go or another one comes to the front |
 | `guards` | Several threads come to one guard page at once: one gets the exception, the others go on |

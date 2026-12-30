@@ -436,28 +436,64 @@ static u64 pages_bytes(int key) {
 }
 
 HostMemory host_memory() {
-    u64 total = pages_bytes(_SC_PHYS_PAGES), available = 0, swap = 0, unused = 0;
+    u64 total = pages_bytes(_SC_PHYS_PAGES), available = 0, swap = 0, unused = 0, mem_free = 0, dirty = 0;
     bool have_available = false;
     if (FILE* f = std::fopen("/proc/meminfo", "re")) {
         char line[128];
         unsigned long long kb;
         while (std::fgets(line, sizeof line, f)) {
             if (std::sscanf(line, "MemTotal: %llu", &kb) == 1) total = kb * 1024;
-            if (std::sscanf(line, "MemAvailable: %llu", &kb) == 1) {
+            else if (std::sscanf(line, "MemFree: %llu", &kb) == 1) mem_free = kb * 1024;
+            else if (std::sscanf(line, "MemAvailable: %llu", &kb) == 1) {
                 available = kb * 1024;
                 have_available = true;
-            }
-            if (std::sscanf(line, "SwapTotal: %llu", &kb) == 1) swap = kb * 1024;
-            if (std::sscanf(line, "SwapFree: %llu", &kb) == 1) unused = kb * 1024;
+            } else if (std::sscanf(line, "Dirty: %llu", &kb) == 1) dirty = kb * 1024;
+            else if (std::sscanf(line, "SwapTotal: %llu", &kb) == 1) swap = kb * 1024;
+            else if (std::sscanf(line, "SwapFree: %llu", &kb) == 1) unused = kb * 1024;
         }
         std::fclose(f);
     }
     if (!have_available) available = pages_bytes(_SC_AVPHYS_PAGES);
     available = std::min(total, available);
+    mem_free = std::min(available, mem_free);
     // Approximate Windows commit by memory in use plus occupied swap, not Linux overcommit reservations.
-    return {total, available, total - available + (swap - std::min(swap, unused)), total + swap};
+    return {total, available, total - available + (swap - std::min(swap, unused)), total + swap, mem_free, dirty};
 }
 
 u64 available_memory() { return host_memory().available; }
+
+u32 host_gpu_temp_deci_c() {
+    static const std::string zone_temp = [] {
+        std::string found;
+        if (DIR* d = opendir("/sys/class/thermal")) {
+            while (dirent* e = readdir(d)) {
+                if (std::strncmp(e->d_name, "thermal_zone", 12) != 0) continue;
+                std::string dir = std::string("/sys/class/thermal/") + e->d_name;
+                std::string type = slurp((dir + "/type").c_str());
+                for (char& ch : type)
+                    if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+                if (type.find("gpu") != std::string::npos || type.find("adreno") != std::string::npos ||
+                    type.find("mali") != std::string::npos) {
+                    std::string p = dir + "/temp";
+                    char buf[32];
+                    if (slurp_buf(p.c_str(), buf, sizeof buf) > 0) {
+                        found = std::move(p);
+                        if (type == "gpu\n" || type == "gpu") break;  // prefer exact "gpu" zone over sub-zones
+                    }
+                }
+            }
+            closedir(d);
+        }
+        return found;
+    }();
+    if (zone_temp.empty()) return 0;
+    char buf[32];
+    if (slurp_buf(zone_temp.c_str(), buf, sizeof buf) <= 0) return 0;
+    long raw = std::strtol(buf, nullptr, 10);
+    if (raw <= 0) return 0;
+    // Linux thermal_zone temp is in millidegrees Celsius (e.g. 43400 = 43.4 C -> 434 deci-C).
+    u32 deci = raw >= 1000 ? static_cast<u32>(raw / 100) : static_cast<u32>(raw * 10);
+    return deci < 1500 ? deci : 0;
+}
 
 }  // namespace pn

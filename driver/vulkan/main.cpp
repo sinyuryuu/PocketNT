@@ -131,6 +131,32 @@ struct CommandBufferState {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
 };
 
+struct SamplerState {
+    u64 owner_device = 0;
+    VkDevice device = VK_NULL_HANDLE;
+    VkSampler sampler = VK_NULL_HANDLE;
+};
+
+struct DescriptorSetLayoutState {
+    u64 owner_device = 0;
+    VkDevice device = VK_NULL_HANDLE;
+    VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+};
+
+struct DescriptorPoolState {
+    u64 owner_device = 0;
+    VkDevice device = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+};
+
+struct DescriptorSetState {
+    u64 owner_device = 0;
+    u64 owner_pool = 0;
+    VkDevice device = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+};
+
 struct VulkanDaemon final : ControlHandler, Backend {
     Header* header = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
@@ -152,11 +178,16 @@ struct VulkanDaemon final : ControlHandler, Backend {
     HandleTable<PipelineLayoutState> pipeline_layouts;
     HandleTable<PipelineState> pipelines;
     HandleTable<CommandBufferState> command_buffers;
+    HandleTable<SamplerState> samplers;
+    HandleTable<DescriptorSetLayoutState> descriptor_set_layouts;
+    HandleTable<DescriptorPoolState> descriptor_pools;
+    HandleTable<DescriptorSetState> descriptor_sets;
     u32 next_mem_id = 1;
 
     bool init(bool probe) {
-        if (vkEnumerateInstanceVersion) {
-            if (vkEnumerateInstanceVersion(&api_version) != VK_SUCCESS) api_version = VK_API_VERSION_1_0;
+        if (auto enum_ver = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+                vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"))) {
+            if (enum_ver(&api_version) != VK_SUCCESS) api_version = VK_API_VERSION_1_0;
         }
         u32 ext_count = 0;
         if (vkEnumerateInstanceExtensionProperties(nullptr, &ext_count, nullptr) == VK_SUCCESS && ext_count) {
@@ -278,6 +309,8 @@ struct VulkanDaemon final : ControlHandler, Backend {
             p.min_storage_buffer_offset_alignment = st->props.limits.minStorageBufferOffsetAlignment;
             std::strncpy(p.device_name, st->props.deviceName, sizeof(p.device_name) - 1);
             std::memcpy(p.pipeline_cache_uuid, st->props.pipelineCacheUUID, sizeof(p.pipeline_cache_uuid));
+            static_assert(sizeof(st->props.limits) == sizeof(p.limits));
+            std::memcpy(p.limits, &st->props.limits, sizeof(p.limits));
             out.resize(sizeof(p));
             std::memcpy(out.data(), &p, sizeof(p));
             return 0;
@@ -375,6 +408,11 @@ struct VulkanDaemon final : ControlHandler, Backend {
                 vkDeviceWaitIdle(st->device);
                 auto owned = [dh](const auto& o) { return o.owner_device == dh; };
                 (void)command_buffers.take_if(owned);
+                (void)descriptor_sets.take_if(owned);
+                for (auto& dp : descriptor_pools.take_if(owned)) vkDestroyDescriptorPool(dp->device, dp->pool, nullptr);
+                for (auto& dsl : descriptor_set_layouts.take_if(owned))
+                    vkDestroyDescriptorSetLayout(dsl->device, dsl->layout, nullptr);
+                for (auto& smp : samplers.take_if(owned)) vkDestroySampler(smp->device, smp->sampler, nullptr);
                 for (auto& p : command_pools.take_if(owned)) vkDestroyCommandPool(p->device, p->pool, nullptr);
                 for (auto& pl : pipelines.take_if(owned)) vkDestroyPipeline(pl->device, pl->pipeline, nullptr);
                 for (auto& lo : pipeline_layouts.take_if(owned)) vkDestroyPipelineLayout(lo->device, lo->layout, nullptr);
@@ -883,11 +921,28 @@ struct VulkanDaemon final : ControlHandler, Backend {
             return 0;
         }
         case Op::CreatePipelineLayout: {
-            const u64 dh = read_handle(in, in_size);
+            u64 dh = 0;
+            std::vector<VkDescriptorSetLayout> set_layouts;
+            if (in_size >= sizeof(CreatePipelineLayoutReq)) {
+                CreatePipelineLayoutReq req{};
+                std::memcpy(&req, in, sizeof(req));
+                if (req.set_layout_count > kMaxPipelineDescriptorSetLayouts) return -1;
+                dh = req.device;
+                set_layouts.reserve(req.set_layout_count);
+                for (u32 i = 0; i < req.set_layout_count; ++i) {
+                    auto ls = descriptor_set_layouts.get(req.set_layouts[i]);
+                    if (!ls || ls->owner_device != dh) return -1;
+                    set_layouts.push_back(ls->layout);
+                }
+            } else {
+                dh = read_handle(in, in_size);
+            }
             auto dev = devices.get(dh);
             if (!dev) return -1;
             VkPipelineLayoutCreateInfo lci{};
             lci.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+            lci.setLayoutCount = static_cast<u32>(set_layouts.size());
+            lci.pSetLayouts = set_layouts.empty() ? nullptr : set_layouts.data();
             VkPipelineLayout lo = VK_NULL_HANDLE;
             if (vkCreatePipelineLayout(dev->device, &lci, nullptr, &lo) != VK_SUCCESS || lo == VK_NULL_HANDLE) return -1;
             auto st = std::make_shared<PipelineLayoutState>();
@@ -1246,6 +1301,303 @@ struct VulkanDaemon final : ControlHandler, Backend {
             if (!cs || cs->owner_device != req.device) return -1;
             VkRect2D sc{{req.x, req.y}, {req.width, req.height}};
             vkCmdSetScissor(cs->cmd, 0, 1, &sc);
+            return 0;
+        }
+        case Op::CreateSampler: {
+            if (in_size < sizeof(CreateSamplerReq)) return -1;
+            CreateSamplerReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto dev = devices.get(req.device);
+            if (!dev) return -1;
+            VkSamplerCreateInfo sci{};
+            sci.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+            sci.magFilter = static_cast<VkFilter>(req.mag_filter);
+            sci.minFilter = static_cast<VkFilter>(req.min_filter);
+            sci.mipmapMode = static_cast<VkSamplerMipmapMode>(req.mipmap_mode);
+            sci.addressModeU = static_cast<VkSamplerAddressMode>(req.address_mode_u);
+            sci.addressModeV = static_cast<VkSamplerAddressMode>(req.address_mode_v);
+            sci.addressModeW = static_cast<VkSamplerAddressMode>(req.address_mode_w);
+            sci.mipLodBias = req.mip_lod_bias;
+            sci.anisotropyEnable = req.anisotropy_enable ? VK_TRUE : VK_FALSE;
+            sci.maxAnisotropy = req.max_anisotropy;
+            sci.compareEnable = req.compare_enable ? VK_TRUE : VK_FALSE;
+            sci.compareOp = static_cast<VkCompareOp>(req.compare_op);
+            sci.minLod = req.min_lod;
+            sci.maxLod = req.max_lod;
+            sci.borderColor = static_cast<VkBorderColor>(req.border_color);
+            sci.unnormalizedCoordinates = req.unnormalized_coordinates ? VK_TRUE : VK_FALSE;
+            VkSampler smp = VK_NULL_HANDLE;
+            if (vkCreateSampler(dev->device, &sci, nullptr, &smp) != VK_SUCCESS || smp == VK_NULL_HANDLE) return -1;
+            auto st = std::make_shared<SamplerState>();
+            st->owner_device = req.device;
+            st->device = dev->device;
+            st->sampler = smp;
+            const u64 h = samplers.insert(std::move(st));
+            if (!h) { vkDestroySampler(dev->device, smp, nullptr); return -1; }
+            out.resize(sizeof(u64));
+            std::memcpy(out.data(), &h, sizeof(h));
+            return 0;
+        }
+        case Op::DestroySampler: {
+            if (in_size < sizeof(DestroyResourceReq)) return -1;
+            DestroyResourceReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto st = samplers.get(req.handle);
+            if (!st || st->owner_device != req.device) return -1;
+            samplers.erase(req.handle);
+            vkDestroySampler(st->device, st->sampler, nullptr);
+            return 0;
+        }
+        case Op::CreateDescriptorSetLayout: {
+            if (in_size < sizeof(CreateDescriptorSetLayoutReq)) return -1;
+            CreateDescriptorSetLayoutReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            if (req.binding_count > kMaxDescriptorSetBindings) return -1;
+            auto dev = devices.get(req.device);
+            if (!dev) return -1;
+            std::vector<VkDescriptorSetLayoutBinding> bindings(req.binding_count);
+            for (u32 i = 0; i < req.binding_count; ++i) {
+                bindings[i].binding = req.bindings[i].binding;
+                bindings[i].descriptorType = static_cast<VkDescriptorType>(req.bindings[i].descriptor_type);
+                bindings[i].descriptorCount = req.bindings[i].descriptor_count;
+                bindings[i].stageFlags = static_cast<VkShaderStageFlags>(req.bindings[i].stage_flags);
+                bindings[i].pImmutableSamplers = nullptr;
+            }
+            VkDescriptorSetLayoutCreateInfo dci{};
+            dci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+            dci.flags = req.flags;
+            dci.bindingCount = req.binding_count;
+            dci.pBindings = bindings.empty() ? nullptr : bindings.data();
+            VkDescriptorSetLayout dsl = VK_NULL_HANDLE;
+            if (vkCreateDescriptorSetLayout(dev->device, &dci, nullptr, &dsl) != VK_SUCCESS || dsl == VK_NULL_HANDLE) return -1;
+            auto st = std::make_shared<DescriptorSetLayoutState>();
+            st->owner_device = req.device;
+            st->device = dev->device;
+            st->layout = dsl;
+            const u64 h = descriptor_set_layouts.insert(std::move(st));
+            if (!h) { vkDestroyDescriptorSetLayout(dev->device, dsl, nullptr); return -1; }
+            out.resize(sizeof(u64));
+            std::memcpy(out.data(), &h, sizeof(h));
+            return 0;
+        }
+        case Op::DestroyDescriptorSetLayout: {
+            if (in_size < sizeof(DestroyResourceReq)) return -1;
+            DestroyResourceReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto st = descriptor_set_layouts.get(req.handle);
+            if (!st || st->owner_device != req.device) return -1;
+            descriptor_set_layouts.erase(req.handle);
+            vkDestroyDescriptorSetLayout(st->device, st->layout, nullptr);
+            return 0;
+        }
+        case Op::CreateDescriptorPool: {
+            if (in_size < sizeof(CreateDescriptorPoolReq)) return -1;
+            CreateDescriptorPoolReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            if (req.pool_size_count > kMaxDescriptorPoolSizes) return -1;
+            auto dev = devices.get(req.device);
+            if (!dev) return -1;
+            std::vector<VkDescriptorPoolSize> sizes(req.pool_size_count);
+            for (u32 i = 0; i < req.pool_size_count; ++i) {
+                sizes[i].type = static_cast<VkDescriptorType>(req.pool_sizes[i].type);
+                sizes[i].descriptorCount = req.pool_sizes[i].descriptor_count;
+            }
+            VkDescriptorPoolCreateInfo pci{};
+            pci.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+            pci.flags = req.flags;
+            pci.maxSets = req.max_sets;
+            pci.poolSizeCount = req.pool_size_count;
+            pci.pPoolSizes = sizes.empty() ? nullptr : sizes.data();
+            VkDescriptorPool pool = VK_NULL_HANDLE;
+            if (vkCreateDescriptorPool(dev->device, &pci, nullptr, &pool) != VK_SUCCESS || pool == VK_NULL_HANDLE) return -1;
+            auto st = std::make_shared<DescriptorPoolState>();
+            st->owner_device = req.device;
+            st->device = dev->device;
+            st->pool = pool;
+            const u64 h = descriptor_pools.insert(std::move(st));
+            if (!h) { vkDestroyDescriptorPool(dev->device, pool, nullptr); return -1; }
+            out.resize(sizeof(u64));
+            std::memcpy(out.data(), &h, sizeof(h));
+            return 0;
+        }
+        case Op::DestroyDescriptorPool: {
+            if (in_size < sizeof(DestroyResourceReq)) return -1;
+            DestroyResourceReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto st = descriptor_pools.get(req.handle);
+            if (!st || st->owner_device != req.device) return -1;
+            (void)descriptor_sets.take_if([&](const auto& o) {
+                return o.owner_device == req.device && o.owner_pool == req.handle;
+            });
+            descriptor_pools.erase(req.handle);
+            vkDestroyDescriptorPool(st->device, st->pool, nullptr);
+            return 0;
+        }
+        case Op::ResetDescriptorPool: {
+            if (in_size < sizeof(ResetDescriptorPoolReq)) return -1;
+            ResetDescriptorPoolReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto st = descriptor_pools.get(req.pool);
+            if (!st || st->owner_device != req.device) return -1;
+            const VkResult res = vkResetDescriptorPool(st->device, st->pool, req.flags);
+            if (res != VK_SUCCESS) return -1;
+            (void)descriptor_sets.take_if([&](const auto& o) {
+                return o.owner_device == req.device && o.owner_pool == req.pool;
+            });
+            return 0;
+        }
+        case Op::AllocateDescriptorSet: {
+            if (in_size < sizeof(AllocateDescriptorSetReq)) return -1;
+            AllocateDescriptorSetReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto ps = descriptor_pools.get(req.pool);
+            auto ls = descriptor_set_layouts.get(req.set_layout);
+            if (!ps || !ls || ps->owner_device != req.device || ls->owner_device != req.device) return -1;
+            VkDescriptorSetAllocateInfo ai{};
+            ai.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+            ai.descriptorPool = ps->pool;
+            ai.descriptorSetCount = 1;
+            ai.pSetLayouts = &ls->layout;
+            VkDescriptorSet ds = VK_NULL_HANDLE;
+            if (vkAllocateDescriptorSets(ps->device, &ai, &ds) != VK_SUCCESS || ds == VK_NULL_HANDLE) return -1;
+            auto st = std::make_shared<DescriptorSetState>();
+            st->owner_device = req.device;
+            st->owner_pool = req.pool;
+            st->device = ps->device;
+            st->pool = ps->pool;
+            st->set = ds;
+            const u64 h = descriptor_sets.insert(std::move(st));
+            if (!h) {
+                (void)vkFreeDescriptorSets(ps->device, ps->pool, 1, &ds);
+                return -1;
+            }
+            out.resize(sizeof(u64));
+            std::memcpy(out.data(), &h, sizeof(h));
+            return 0;
+        }
+        case Op::FreeDescriptorSet: {
+            if (in_size < sizeof(FreeDescriptorSetReq)) return -1;
+            FreeDescriptorSetReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto st = descriptor_sets.get(req.set);
+            if (!st || st->owner_device != req.device || st->owner_pool != req.pool) return -1;
+            descriptor_sets.erase(req.set);
+            return vkFreeDescriptorSets(st->device, st->pool, 1, &st->set) == VK_SUCCESS ? 0 : -1;
+        }
+        case Op::UpdateDescriptorSet: {
+            if (in_size < sizeof(UpdateDescriptorSetReq)) return -1;
+            UpdateDescriptorSetReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto ds = descriptor_sets.get(req.dst_set);
+            if (!ds || ds->owner_device != req.device) return -1;
+            VkWriteDescriptorSet w{};
+            w.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w.dstSet = ds->set;
+            w.dstBinding = req.dst_binding;
+            w.dstArrayElement = req.dst_array_element;
+            w.descriptorCount = 1;
+            w.descriptorType = static_cast<VkDescriptorType>(req.descriptor_type);
+            VkDescriptorBufferInfo bi{};
+            VkDescriptorImageInfo ii{};
+            if (!req.is_image) {
+                if (req.range == 0) return -1;
+                auto buf = buffers.get(req.buffer);
+                if (!buf || buf->owner_device != req.device) return -1;
+                bi.buffer = buf->buffer;
+                bi.offset = req.offset;
+                bi.range = req.range;
+                w.pBufferInfo = &bi;
+            } else {
+                if (!req.sampler && !req.image_view) return -1;
+                VkSampler smp = VK_NULL_HANDLE;
+                VkImageView iv = VK_NULL_HANDLE;
+                if (req.sampler) {
+                    auto ss = samplers.get(req.sampler);
+                    if (!ss || ss->owner_device != req.device) return -1;
+                    smp = ss->sampler;
+                }
+                if (req.image_view) {
+                    auto vs = image_views.get(req.image_view);
+                    if (!vs || vs->owner_device != req.device) return -1;
+                    iv = vs->view;
+                }
+                ii.sampler = smp;
+                ii.imageView = iv;
+                ii.imageLayout = static_cast<VkImageLayout>(req.image_layout);
+                w.pImageInfo = &ii;
+            }
+            vkUpdateDescriptorSets(ds->device, 1, &w, 0, nullptr);
+            return 0;
+        }
+        case Op::CmdBindDescriptorSets: {
+            if (in_size < sizeof(CmdBindDescriptorSetsReq)) return -1;
+            CmdBindDescriptorSetsReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            if (req.set_count > kMaxBoundDescriptorSets) return -1;
+            auto cs = command_buffers.get(req.cmd);
+            auto lo = pipeline_layouts.get(req.pipeline_layout);
+            if (!cs || !lo || cs->owner_device != req.device || lo->owner_device != req.device) return -1;
+            std::vector<VkDescriptorSet> sets;
+            sets.reserve(req.set_count);
+            for (u32 i = 0; i < req.set_count; ++i) {
+                auto ds = descriptor_sets.get(req.sets[i]);
+                if (!ds || ds->owner_device != req.device) return -1;
+                sets.push_back(ds->set);
+            }
+            vkCmdBindDescriptorSets(cs->cmd, static_cast<VkPipelineBindPoint>(req.pipeline_bind_point),
+                                    lo->layout, req.first_set, req.set_count,
+                                    sets.empty() ? nullptr : sets.data(), 0, nullptr);
+            return 0;
+        }
+        case Op::CmdCopyBufferToImage: {
+            if (in_size < sizeof(CmdCopyBufferToImageReq)) return -1;
+            CmdCopyBufferToImageReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto cs = command_buffers.get(req.cmd);
+            auto buf = buffers.get(req.src_buffer);
+            auto img = images.get(req.dst_image);
+            if (!cs || !buf || !img || cs->owner_device != req.device ||
+                buf->owner_device != req.device || img->owner_device != req.device ||
+                req.extent_w == 0 || req.extent_h == 0 || req.extent_d == 0 || req.layer_count == 0) return -1;
+            VkBufferImageCopy region{};
+            region.bufferOffset = req.buffer_offset;
+            region.bufferRowLength = req.buffer_row_length;
+            region.bufferImageHeight = req.buffer_image_height;
+            region.imageSubresource.aspectMask = static_cast<VkImageAspectFlags>(req.aspect_mask);
+            region.imageSubresource.mipLevel = req.mip_level;
+            region.imageSubresource.baseArrayLayer = req.base_array_layer;
+            region.imageSubresource.layerCount = req.layer_count;
+            region.imageOffset = {req.offset_x, req.offset_y, req.offset_z};
+            region.imageExtent = {req.extent_w, req.extent_h, req.extent_d};
+            vkCmdCopyBufferToImage(cs->cmd, buf->buffer, img->image,
+                                   static_cast<VkImageLayout>(req.dst_image_layout), 1, &region);
+            return 0;
+        }
+        case Op::CmdImageMemoryBarrier: {
+            if (in_size < sizeof(CmdImageMemoryBarrierReq)) return -1;
+            CmdImageMemoryBarrierReq req{};
+            std::memcpy(&req, in, sizeof(req));
+            auto cs = command_buffers.get(req.cmd);
+            auto img = images.get(req.image);
+            if (!cs || !img || cs->owner_device != req.device || img->owner_device != req.device ||
+                req.level_count == 0 || req.layer_count == 0) return -1;
+            VkImageMemoryBarrier barrier{};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            barrier.srcAccessMask = static_cast<VkAccessFlags>(req.src_access_mask);
+            barrier.dstAccessMask = static_cast<VkAccessFlags>(req.dst_access_mask);
+            barrier.oldLayout = static_cast<VkImageLayout>(req.old_layout);
+            barrier.newLayout = static_cast<VkImageLayout>(req.new_layout);
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = img->image;
+            barrier.subresourceRange.aspectMask = static_cast<VkImageAspectFlags>(req.aspect_mask);
+            barrier.subresourceRange.baseMipLevel = req.base_mip_level;
+            barrier.subresourceRange.levelCount = req.level_count;
+            barrier.subresourceRange.baseArrayLayer = req.base_array_layer;
+            barrier.subresourceRange.layerCount = req.layer_count;
+            vkCmdPipelineBarrier(cs->cmd, static_cast<VkPipelineStageFlags>(req.src_stage_mask),
+                                 static_cast<VkPipelineStageFlags>(req.dst_stage_mask), 0,
+                                 0, nullptr, 0, nullptr, 1, &barrier);
             return 0;
         }
         default:

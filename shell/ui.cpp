@@ -124,6 +124,7 @@ const wchar_t *word(Word w) {
         {L"Taskbar.dll", 602, L"Power"},
         {L"Taskbar.dll", 11100, L"Task Switching"},
         {L"sendmail.dll", 21, L"Desktop (create shortcut)"},
+        {L"Taskbar.dll", 543, L"Show hidden icons"},
         {L"", 0, L"PocketNT menu"},
     };
     static std::wstring have[static_cast<int>(Word::Count)];

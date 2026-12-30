@@ -686,6 +686,19 @@ static void passed(Dev& v, Out&) {  // the second colour straight from the verti
     v.c->OMSetBlendState(o, 0, ~0u);
     sample(v, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_WRAP, "two", 1, 0);
 }
+static void alpha_only(Dev& v, Out&) {  // a texture of glyphs, one of which came later
+    static u8 p[64 * 64];
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x) p[y * 64 + x] = u8(x * 3 + y);
+    D3D11_SUBRESOURCE_DATA d = {p, 64, 0};
+    ID3D11Texture2D* t = texture(v, 64, 64, DXGI_FORMAT_A8_UNORM, 1, 1, D3D11_BIND_SHADER_RESOURCE, &d);
+    if (!t) return;
+    D3D11_BOX box = {5, 9, 0, 22, 40, 1};
+    v.c->UpdateSubresource(t, 0, &box, p + 64 * 20 + 30, 64, 0);
+    srv(v, t);
+    shaders(v, "Texture2D<float4> t : register(t0); float4 x(V i) : SV_Target { float4 c = t.Load(int3(i.t * 64, 0)); return float4(c.a, 1 - c.r, 1 - c.g - c.b, 1); }", "full", "x");
+    v.c->Draw(3, 0);
+}
 static void deferred(Dev& v, Out&) {
     ID3D11DeviceContext* c = 0;
     CK(v.d->CreateDeferredContext(0, &c));
@@ -713,7 +726,7 @@ static const struct {
     {"multisample", multisample, 6, 200}, {"instances", instances, 1, 0}, {"raster", raster, 2, 60}, {"strip", strip, 2, 60}, {"geometry", geometry, 1, 60}, {"tessellation", tessellation, 4, 200},
     {"compute", compute, 1, 0}, {"append", append, 1, 0}, {"indirect", indirect, 2, 60}, {"stream output", stream, 2, 60}, {"queries", queries, 1, 0}, {"dynamic", dynamic, 1, 60}, {"copies", copies, 1, 0},
     {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60}, {"again", again, 1, 0},
-    {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0},
+    {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0}, {"alpha only", alpha_only, 1, 0},
 };
 
 static void run(Dev& v, void (*draw)(Dev&, Out&), Out& o) {

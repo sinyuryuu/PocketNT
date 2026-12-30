@@ -9,6 +9,7 @@
 #include "../nls.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "gpu.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -128,6 +129,7 @@ std::vector<u32> gui_processes() {
 }
 
 void process_gone(u32 pid) {
+    gpu_stats_process_gone(pid);
     if (!session_has(SLOT_QUEUES)) return;
     UserGuard g;
     std::vector<u32> threads;

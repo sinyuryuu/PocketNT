@@ -223,6 +223,25 @@ std::string soc_marketing_model(const std::string& part) {
     return part;
 }
 
+std::string soc_marketing_manufacturer(const std::string& mfr) {
+    const std::string lo = lower(mfr);
+    if (lo == "qti" || lo == "qcom") return "Qualcomm";
+    if (!mfr.empty() && mfr[0] >= 'a' && mfr[0] <= 'z') {
+        std::string out = mfr;
+        out[0] = static_cast<char>(out[0] - 'a' + 'A');
+        return out;
+    }
+    return mfr;
+}
+
+bool useful_soc_family(const std::string& family) {
+    if (family.empty() || lower(family) == "unknown") return false;
+    bool has_alpha = false;
+    for (unsigned char c : family)
+        if (std::isalpha(c)) has_alpha = true;
+    return has_alpha;
+}
+
 bool rank_values(const std::vector<u32>& values, std::vector<u8>& ranks) {
     if (values.empty()) return false;
     for (u32 v : values)
@@ -257,13 +276,16 @@ HostCpuInfo build_cpu() {
     out.soc_model = soc_marketing_model(out.soc_model);
     std::string soc;
     if (!out.soc_model.empty()) {
-        const std::string lower_model = lower(out.soc_model);
-        if (!out.soc_manufacturer.empty() && lower_model.find(lower(out.soc_manufacturer)) == std::string::npos) {
-            std::string mfr = out.soc_manufacturer;
-            if (mfr[0] >= 'a' && mfr[0] <= 'z') mfr[0] = static_cast<char>(mfr[0] - 'a' + 'A');
-            soc = mfr + " " + out.soc_model;
+        std::string model = out.soc_model;
+        // Linux soc_device sysfs often exposes the SoC family (e.g. "Snapdragon") without needing per-SoC tables.
+        const std::string family = read_file("/sys/devices/soc0/family");
+        if (useful_soc_family(family) && lower(model).find(lower(family)) == std::string::npos)
+            model = family + " " + model;
+        const std::string mfr = soc_marketing_manufacturer(out.soc_manufacturer);
+        if (!mfr.empty() && lower(model).find(lower(mfr)) == std::string::npos) {
+            soc = mfr + " " + model;
         } else {
-            soc = out.soc_model;
+            soc = model;
         }
     }
     if (soc.empty()) soc = first_file({"/proc/device-tree/model", "/sys/firmware/devicetree/base/model", "/sys/devices/soc0/machine"});

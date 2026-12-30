@@ -29,7 +29,7 @@ struct PropertyKey {
     Guid set;
     u32 pid;
 };
-enum PropertyType : u32 { kUint32 = 0x7, kGuid = 0xD, kBoolean = 0x11, kString = 0x12, kIndirect = 0x19, kStrings = 0x2012 };  // DEVPROP_TYPE_*
+enum PropertyType : u32 { kUint32 = 0x7, kUint64 = 0x9, kGuid = 0xD, kFileTime = 0x10, kBoolean = 0x11, kString = 0x12, kIndirect = 0x19, kStrings = 0x2012 };  // DEVPROP_TYPE_*
 struct DeviceProperty {
     NTSTATUS status = st::SUCCESS;
     u32 type = 0;

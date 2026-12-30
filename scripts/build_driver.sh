@@ -11,7 +11,7 @@ build() {
 cpu=$1 to=$2
 zig c++ -target $cpu-windows-gnu -O2 -s -fno-exceptions -fno-rtti -shared \
     -Wall -Wno-unused-parameter -Wno-missing-field-initializers -Wno-cast-function-type -Wno-pragma-pack \
-    -o build/guest/pntd3d$to.dll driver/umd/*.cpp driver/umd/pntd3d.def -luser32 -lntdll
+    -o build/guest/pntd3d$to.dll driver/umd/*.cpp driver/umd/pntd3d.rc driver/umd/pntd3d.def -luser32 -lntdll
 rm -f build/guest/pntd3d$to.lib build/guest/pntd3d$to.pdb
 echo "[driver] build/guest/pntd3d$to.dll"
 # pntaudio.dll, the audio library programs find where Windows' own would need a sound card's driver.

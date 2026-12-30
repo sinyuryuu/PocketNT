@@ -172,6 +172,19 @@ enum class Op : u32 {
     CmdCopyBuffer = 70,
     CmdSetViewport = 71,
     CmdSetScissor = 72,
+    CreateSampler = 73,
+    DestroySampler = 74,
+    CreateDescriptorSetLayout = 75,
+    DestroyDescriptorSetLayout = 76,
+    CreateDescriptorPool = 77,
+    DestroyDescriptorPool = 78,
+    ResetDescriptorPool = 79,
+    AllocateDescriptorSet = 80,
+    FreeDescriptorSet = 81,
+    UpdateDescriptorSet = 82,
+    CmdBindDescriptorSets = 83,
+    CmdCopyBufferToImage = 84,
+    CmdImageMemoryBarrier = 85,
 };
 
 // Common header for every ring command; `size` includes this header and must be a multiple of 8.
@@ -609,6 +622,167 @@ struct CmdSetScissorReq {
 };
 static_assert(sizeof(CmdSetScissorReq) == 32);
 
+constexpr u32 kMaxPipelineDescriptorSetLayouts = 8;
+constexpr u32 kMaxDescriptorSetBindings = 16;
+constexpr u32 kMaxDescriptorPoolSizes = 16;
+constexpr u32 kMaxBoundDescriptorSets = 8;
+
+struct CreatePipelineLayoutReq {
+    u64 device;
+    u32 set_layout_count;
+    u32 reserved;
+    u64 set_layouts[kMaxPipelineDescriptorSetLayouts];
+};
+static_assert(sizeof(CreatePipelineLayoutReq) == 80);
+
+struct CreateSamplerReq {
+    u64 device;
+    u32 mag_filter;
+    u32 min_filter;
+    u32 mipmap_mode;
+    u32 address_mode_u;
+    u32 address_mode_v;
+    u32 address_mode_w;
+    float mip_lod_bias;
+    u32 anisotropy_enable;
+    float max_anisotropy;
+    u32 compare_enable;
+    u32 compare_op;
+    float min_lod;
+    float max_lod;
+    u32 border_color;
+    u32 unnormalized_coordinates;
+    u32 reserved;
+};
+static_assert(sizeof(CreateSamplerReq) == 72);
+
+struct DescriptorSetLayoutBindingPayload {
+    u32 binding;
+    u32 descriptor_type;
+    u32 descriptor_count;
+    u32 stage_flags;
+};
+static_assert(sizeof(DescriptorSetLayoutBindingPayload) == 16);
+
+struct CreateDescriptorSetLayoutReq {
+    u64 device;
+    u32 flags;
+    u32 binding_count;
+    DescriptorSetLayoutBindingPayload bindings[kMaxDescriptorSetBindings];
+};
+static_assert(sizeof(CreateDescriptorSetLayoutReq) == 16 + 16 * kMaxDescriptorSetBindings);
+
+struct DescriptorPoolSizePayload {
+    u32 type;
+    u32 descriptor_count;
+};
+static_assert(sizeof(DescriptorPoolSizePayload) == 8);
+
+struct CreateDescriptorPoolReq {
+    u64 device;
+    u32 flags;
+    u32 max_sets;
+    u32 pool_size_count;
+    u32 reserved;
+    DescriptorPoolSizePayload pool_sizes[kMaxDescriptorPoolSizes];
+};
+static_assert(sizeof(CreateDescriptorPoolReq) == 24 + 8 * kMaxDescriptorPoolSizes);
+
+struct ResetDescriptorPoolReq {
+    u64 device;
+    u64 pool;
+    u32 flags;
+    u32 reserved;
+};
+static_assert(sizeof(ResetDescriptorPoolReq) == 24);
+
+struct AllocateDescriptorSetReq {
+    u64 device;
+    u64 pool;
+    u64 set_layout;
+};
+static_assert(sizeof(AllocateDescriptorSetReq) == 24);
+
+struct FreeDescriptorSetReq {
+    u64 device;
+    u64 pool;
+    u64 set;
+};
+static_assert(sizeof(FreeDescriptorSetReq) == 24);
+
+struct UpdateDescriptorSetReq {
+    u64 device;
+    u64 dst_set;
+    u32 dst_binding;
+    u32 dst_array_element;
+    u32 descriptor_type;
+    u32 is_image;  // 0 = buffer, 1 = image/sampler
+    // Buffer info (when is_image == 0)
+    u64 buffer;
+    u64 offset;
+    u64 range;
+    // Image info (when is_image != 0)
+    u64 sampler;
+    u64 image_view;
+    u32 image_layout;
+    u32 reserved;
+};
+static_assert(sizeof(UpdateDescriptorSetReq) == 80);
+
+struct CmdBindDescriptorSetsReq {
+    u64 device;
+    u64 cmd;
+    u64 pipeline_layout;
+    u32 pipeline_bind_point;
+    u32 first_set;
+    u32 set_count;
+    u32 reserved;
+    u64 sets[kMaxBoundDescriptorSets];
+};
+static_assert(sizeof(CmdBindDescriptorSetsReq) == 104);
+
+struct CmdCopyBufferToImageReq {
+    u64 device;
+    u64 cmd;
+    u64 src_buffer;
+    u64 dst_image;
+    u32 dst_image_layout;
+    u32 aspect_mask;
+    u64 buffer_offset;
+    u32 buffer_row_length;
+    u32 buffer_image_height;
+    u32 mip_level;
+    u32 base_array_layer;
+    u32 layer_count;
+    i32 offset_x;
+    i32 offset_y;
+    i32 offset_z;
+    u32 extent_w;
+    u32 extent_h;
+    u32 extent_d;
+    u32 reserved;
+};
+static_assert(sizeof(CmdCopyBufferToImageReq) == 96);
+
+struct CmdImageMemoryBarrierReq {
+    u64 device;
+    u64 cmd;
+    u64 image;
+    u32 src_stage_mask;
+    u32 dst_stage_mask;
+    u32 src_access_mask;
+    u32 dst_access_mask;
+    u32 old_layout;
+    u32 new_layout;
+    u32 aspect_mask;
+    u32 base_mip_level;
+    u32 level_count;
+    u32 base_array_layer;
+    u32 layer_count;
+    u32 reserved;
+};
+static_assert(sizeof(CmdImageMemoryBarrierReq) == 72);
+
 struct SyncObjCmd : Command {
     u64 device;
     u64 guest_handle;
@@ -680,7 +854,20 @@ inline constexpr u32 min_command_size(Op op) {
     case Op::CmdBindIndexBuffer:
     case Op::CmdCopyBuffer:
     case Op::CmdSetViewport:
-    case Op::CmdSetScissor: return sizeof(HandleCmd);
+    case Op::CmdSetScissor:
+    case Op::CreateSampler:
+    case Op::DestroySampler:
+    case Op::CreateDescriptorSetLayout:
+    case Op::DestroyDescriptorSetLayout:
+    case Op::CreateDescriptorPool:
+    case Op::DestroyDescriptorPool:
+    case Op::ResetDescriptorPool:
+    case Op::AllocateDescriptorSet:
+    case Op::FreeDescriptorSet:
+    case Op::UpdateDescriptorSet:
+    case Op::CmdBindDescriptorSets:
+    case Op::CmdCopyBufferToImage:
+    case Op::CmdImageMemoryBarrier: return sizeof(HandleCmd);
     case Op::AllocateMemory: return sizeof(AllocateMemoryCmd);
     case Op::CreateBuffer: return sizeof(CreateBufferCmd);
     case Op::CreateImage: return sizeof(CreateImageCmd);
@@ -729,8 +916,9 @@ struct PhysicalDevicePropsPayload {
     u64 min_storage_buffer_offset_alignment;
     char device_name[kMaxNameBytes];
     u8 pipeline_cache_uuid[16];
+    u8 limits[504];  // exact Khronos VkPhysicalDeviceLimits ABI layout (Vulkan 1.0–1.4)
 };
-static_assert(sizeof(PhysicalDevicePropsPayload) == 320);
+static_assert(sizeof(PhysicalDevicePropsPayload) == 824);
 
 struct QueueFamilyPropsPayload {
     u32 queue_flags;

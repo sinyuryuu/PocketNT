@@ -17,10 +17,12 @@
 #include "../boot.hpp"
 #include "../file.hpp"
 #include "../hardware.hpp"
+#include "../hostgpu.hpp"
 #include "../image.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "../win32k/dxgk.hpp"
+#include "../win32k/gpu.hpp"
 #include "../win32k/session.hpp"
 #include "drivers.hpp"
 #include "nsi.hpp"
@@ -81,7 +83,25 @@ std::vector<ListedDevice> find_devices() {
     for (u32 i = 0; i < g_config.cpus; ++i) add({u"PROCESSOR", kProcessor, u"Processor", u"ARM64 Processor", widen(cpu.name), widen(cpu.vendor)});
     // The names that Direct3D has for the adapter, and EnumDisplayDevices.
     const auto [adapter, id] = win32k::dxgk::shown_adapter();
-    add({id, kDisplay, u"Display", adapter, u"", u""}).values[0].second += u'\0' + std::u16string(u"ROOT\\DISPLAY");
+    ListedDevice& disp = add({id, kDisplay, u"Display", adapter, u"", u"PocketNT"});
+    disp.values[0].second += u'\0' + std::u16string(u"ROOT\\DISPLAY");
+    const std::u16string drv_ver = u"10." + widen(std::to_string(g_config.build)) + u".1.0";
+    disp.driver.push_back({u"DriverVersion", drv_ver});
+    disp.driver.push_back({u"DriverDate", u"1-1-2026"});
+    if (win32k::gpu_enabled()) {
+        const HostGpuInfo& hw = host_gpu_info();
+        char id_buf[96];
+        std::snprintf(id_buf, sizeof id_buf, "PCI\\VEN_%04X&DEV_%04X&SUBSYS_00000000&REV_00",
+                      hw.valid ? hw.vendor_id : 0x1010u, hw.valid ? hw.device_id : 0x4E54u);
+        const std::u16string bios = hw.valid ? u"PocketNT Vulkan " + widen(hw.driver_name + (hw.driver_info.empty() ? "" : " " + hw.driver_info))
+                                             : std::u16string(u"PocketNT");
+        disp.values.push_back({u"LocationInformation", u"PCI bus 0, device 0, function 0"});
+        disp.driver.push_back({u"MatchingDeviceId", widen(id_buf)});
+        disp.driver.push_back({u"HardwareInformation.AdapterString", adapter});
+        disp.driver.push_back({u"HardwareInformation.ChipType", adapter});
+        disp.driver.push_back({u"HardwareInformation.DacType", u"Integrated"});
+        disp.driver.push_back({u"HardwareInformation.BiosString", bios});
+    }
     add({u"DISK", kDisk, u"DiskDrive", u"Disk drive", u"Android Storage"});  // as nt/volume.cpp says
     for (const Interface& i : interfaces())
         if (i.type == 6 || i.type == 71 || i.type == 243)
@@ -232,6 +252,7 @@ constexpr Guid kIdProps = {0x78c34fc8, 0x4aca104a, 0x4d52a49e, 0x576e9952};  // 
 constexpr Guid kPresentProps = {0x540b947e, 0x45bc8b40, 0x0b6aa2a8, 0xa2bd4c89};  // 540b947e-8b40-45bc-a8a2-6a0b894cbda2
 constexpr Guid kDriverProps = {0xa8b865dd, 0x40942e3d, 0x93e597ad, 0xd6750ca7};  // a8b865dd-2e3d-4094-ad97-e593a70c75d6
 constexpr Guid kClassProps = {0x259abffc, 0x47ce50a7, 0xc96808af, 0x6633d7a7};  // 259abffc-50a7-47ce-af08-68c9a7d73366
+constexpr Guid kDisplayProps = {0x60b193cb, 0x4d0f5276, 0x73f1fc96, 0xc63eadab};  // 60b193cb-5276-4d0f-96fc-f173abad3ec6
 constexpr Guid kName = {0xb725f130, 0x101a47ef, 0x6002f1a5, 0xaceb9e8c};  // b725f130-47ef-101a-a5f1-02608c9eebac
 constexpr Property kOfDevice[] = {{2, u"DeviceDesc", kString}, {3, u"HardwareID", kStrings}, {4, u"CompatibleIDs", kStrings}, {6, u"Service", kString},
                                   {9, u"Class", kString}, {10, u"ClassGUID", kGuid}, {11, u"Driver", kString}, {12, u"ConfigFlags", kUint32},
@@ -265,7 +286,17 @@ Answer device_property(const ListedDevice& d, const Guid& set, u32 pid) {
     }
     if (set == kDeviceProps && pid == kEnumerator) return text(enumerator(d));
     if (set == kDeviceProps) return known(kOfDevice, pid, key);
-    if (set == kDriverProps) return d.driver_key.empty() ? failed(st::NOT_FOUND) : known(kOfDriver, pid, u"Control\\Class\\" + d.driver_key);
+    if (set == kDriverProps) {
+        if (pid == 2 && d.cls == kDisplay) return value<u64>(kFileTime, 134117088000000000ull);  // 2026-01-01 00:00:00 UTC
+        return d.driver_key.empty() ? failed(st::NOT_FOUND) : known(kOfDriver, pid, u"Control\\Class\\" + d.driver_key);
+    }
+    if (set == kDisplayProps && d.cls == kDisplay) {
+        if (pid == 2) {  // DEVPKEY_Display_AdapterLuid
+            const u64 luid = win32k::gpu_enabled() ? (static_cast<u64>(win32k::gpu_luid_high()) << 32) | win32k::gpu_luid_low() : 0x9A5Eull;
+            return value<u64>(kUint64, luid);
+        }
+        if (pid == 3) return value<u32>(kUint32, 0u);  // DEVPKEY_Display_PhysicalAdapterIndex
+    }
     if (set == kIdProps && pid == 256) return text(d.id);
     if (set == kPresentProps && pid == 5) return value<u8>(kBoolean, 0xFF);  // IsPresent
     if (set == kPresentProps && pid == 6) return value<u8>(kBoolean, 0);     // HasProblem
@@ -295,6 +326,7 @@ std::vector<PropertyKey> properties_of(const ListedDevice& d) {
     for (u32 pid : {2, 3, 8, 9}) add(kStateProps, pid);
     for (const Property& p : kOfDevice) add(kDeviceProps, p.pid);
     for (const Property& p : kOfDriver) add(kDriverProps, p.pid);
+    if (d.cls == kDisplay) add(kDriverProps, 2), add(kDisplayProps, 2), add(kDisplayProps, 3);
     return all;
 }
 

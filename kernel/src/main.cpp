@@ -145,13 +145,13 @@ int main(int argc, char** argv) {
         setenv("POCKETNT_SCREEN", (root + "/../screen.bmp").c_str(), 1);
     // Where the GPU's process keeps the pipelines it has made: an app's own directory is /, where nothing can be written.
     if (!child) setenv("POCKETNT_GPU_CACHE", (root + ".pipelines").c_str(), 0);
+    fs_init(root);  // first: what serves a desktop reads the keyboard's layout from Windows' files, too
     // The desktop this program shares with others. Serving a socket, this does not return.
     win32k::session_init(g_config.screen_w, g_config.screen_h, session_socket, kernel_args);
     // Before any thread exists and before the seccomp filter: the zygote that starts children.
     spawn_init(kernel_args);
     disc_init(root);
     journal_init(root);
-    fs_init(root);
     if (!iso.empty() && !child)
         if (const NTSTATUS s = disc_mount(iso); !nt_success(s)) {
             std::fprintf(stderr, "pocketnt: %s cannot be mounted (0x%08x)\n", iso.c_str(), s);

@@ -5,6 +5,7 @@
 #include "pcw.hpp"
 
 #include <atomic>
+#include <cstdio>
 #include <mutex>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "../ke.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
+#include "../win32k/gpu.hpp"
 #include "afd.hpp"
 
 namespace pn {
@@ -116,12 +118,41 @@ std::string collect(Query& q) {
     std::string out;
     auto put = [&](size_t at, u32 v) { std::memcpy(out.data() + at, &v, 4); };
     auto align = [&] { out.resize((out.size() + 7) & ~size_t{7}); };
+    auto append_gpu_instance = [&](const Item& item, u32& count, u32& id, const std::u16string& name, u32 max_id, const u64* vals) {
+        ++id;
+        if (!matches(name, item.instance.empty() ? u"*" : std::u16string_view(item.instance))) return;
+        size_t at = out.size();
+        out.resize(at + 0x10);
+        out.append(reinterpret_cast<const char*>(name.c_str()), (name.size() + 1) * 2);
+        align();
+        put(at + 4, id - 1);
+        put(at + 8, static_cast<u32>(out.size() - at));
+        u32 counters = 0;
+        for (u32 k = 1; k <= max_id; ++k) {
+            if (!(item.mask >> k & 1)) continue;
+            size_t c = out.size();
+            out.resize(c + 0x10);
+            put(c, 0x10);
+            put(c + 4, static_cast<u32>(8) << 16 | k);
+            std::memcpy(out.data() + c + 8, &vals[k], 8);
+            ++counters;
+        }
+        put(at + 0xC, counters);
+        put(at, static_cast<u32>(out.size() - at));
+        ++count;
+    };
+    auto luid_tag = [] {
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "luid_0x%08X_0x%08X_phys_0", win32k::gpu_luid_high(), win32k::gpu_luid_low());
+        return widen(buf);
+    };
     out.resize(8);
     std::lock_guard lk(q.mu);
     for (const Item& item : q.items) {
         size_t block = out.size();
         out.resize(block + 0x20);
         u32 count = 0;
+        u64 valid_mask = (1ull << 35) - 1;
         if (same(item.set, u"Processor Information")) {
             u32 id = 0;
             for (const Processor& p : processors()) {
@@ -149,11 +180,68 @@ std::string collect(Query& q) {
                 put(at, static_cast<u32>(out.size() - at));
                 ++count;
             }
+        } else if (win32k::gpu_enabled() && same(item.set, u"GPU Engine")) {
+            valid_mask = (1ull << 1) | (1ull << 2);
+            const std::u16string luid = luid_tag();
+            static constexpr const char16_t* kEngTypes[3] = {u"3D", u"Copy", u"Compute"};
+            auto procs = win32k::gpu_stats_snapshot();
+            // Always emit System (pid 4) baseline instances so Task Manager discovers all GPU engines when idle.
+            bool has_sys = false;
+            for (const auto& p : procs) has_sys |= p.pid == 4;
+            if (!has_sys) procs.insert(procs.begin(), win32k::GpuProcessStats{4});
+            u32 id = 0;
+            for (const auto& p : procs) {
+                for (u32 e = 0; e < 3; ++e) {
+                    std::u16string name = u"pid_" + widen(std::to_string(p.pid)) + u"_" + luid +
+                                          u"_eng_" + widen(std::to_string(e)) + u"_engtype_" + kEngTypes[e];
+                    u64 vals[4] = {};
+                    vals[1] = p.engine_100ns[e];  // Running Time (100ns)
+                    vals[2] = p.engine_100ns[e];  // Utilization Percentage (PERF_100NSEC_TIMER)
+                    append_gpu_instance(item, count, id, name, 2, vals);
+                }
+            }
+        } else if (win32k::gpu_enabled() && same(item.set, u"GPU Adapter Memory")) {
+            valid_mask = (1ull << 1) | (1ull << 2) | (1ull << 3);
+            u64 vals[4] = {};
+            for (const auto& p : win32k::gpu_stats_snapshot()) {
+                vals[1] += p.dedicated_bytes;
+                vals[2] += p.shared_bytes;
+                vals[3] += p.committed_bytes;
+            }
+            u32 id = 0;
+            append_gpu_instance(item, count, id, luid_tag(), 3, vals);
+        } else if (win32k::gpu_enabled() && same(item.set, u"GPU Local Adapter Memory")) {
+            valid_mask = 1ull << 1;
+            u64 vals[2] = {};
+            for (const auto& p : win32k::gpu_stats_snapshot()) vals[1] += p.dedicated_bytes + p.shared_bytes;
+            u32 id = 0;
+            append_gpu_instance(item, count, id, luid_tag() + u"_part_0", 1, vals);
+        } else if (win32k::gpu_enabled() && same(item.set, u"GPU Non Local Adapter Memory")) {
+            valid_mask = 1ull << 1;
+            u64 vals[2] = {};
+            u32 id = 0;
+            append_gpu_instance(item, count, id, luid_tag() + u"_part_0", 1, vals);
+        } else if (win32k::gpu_enabled() && same(item.set, u"GPU Process Memory")) {
+            valid_mask = (1ull << 1) | (1ull << 2) | (1ull << 3) | (1ull << 4) | (1ull << 5);
+            const std::u16string luid = luid_tag();
+            auto procs = win32k::gpu_stats_snapshot();
+            if (procs.empty()) procs.push_back(win32k::GpuProcessStats{4});
+            u32 id = 0;
+            for (const auto& p : procs) {
+                std::u16string name = u"pid_" + widen(std::to_string(p.pid)) + u"_" + luid;
+                u64 vals[6] = {};
+                vals[1] = p.dedicated_bytes;
+                vals[2] = p.shared_bytes;
+                vals[3] = p.committed_bytes;
+                vals[4] = p.dedicated_bytes;
+                vals[5] = p.shared_bytes;
+                append_gpu_instance(item, count, id, name, 5, vals);
+            }
         }
         put(block, static_cast<u32>(out.size() - block));
         put(block + 4, 0x20);
         put(block + 8, count);
-        const u64 there = item.mask & ((1ull << 35) - 1);
+        const u64 there = item.mask & valid_mask;
         std::memcpy(out.data() + block + 0x10, &there, 8);
         std::memcpy(out.data() + block + 0x18, &item.user, 8);
     }
@@ -196,7 +284,6 @@ NTSTATUS pcw_ioctl(Call& c, const std::shared_ptr<File>& f, u32 code, u64 in, u3
                 return p ? std::u16string(gp<char16_t>(p), *gp<u16>(in + bytes) / 2) : std::u16string();
             };
             Item item{next++, text(2, 0x18), text(4, 0x20), *gp<u64>(in + 0x28), *gp<u64>(in + 0x30)};
-            PN_TRACE("    counters %llx of '%s' '%s'", (unsigned long long)item.mask, narrow(item.set).c_str(), narrow(item.instance).c_str());
             *gp<u32>(out) = item.id;
             std::lock_guard lk(q->mu);
             q->items.push_back(std::move(item));

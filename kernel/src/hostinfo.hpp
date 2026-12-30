@@ -52,7 +52,11 @@ std::vector<int> host_thread_ids(int host_pid);
 
 struct HostMemory {
     u64 total, available, committed, limit;
+    u64 free = 0, dirty = 0;  // MemFree and Dirty from /proc/meminfo, for memory list counters
 };
 HostMemory host_memory();
+
+// GPU temperature in tenths of a degree Celsius from Linux thermal_zone sysfs, or 0 if unavailable.
+u32 host_gpu_temp_deci_c();
 
 }  // namespace pn

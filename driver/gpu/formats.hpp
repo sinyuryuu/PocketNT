@@ -12,6 +12,7 @@ namespace gpu {
 inline bool g_decode_bptc = false;  // the GPU has no BC6H and BC7: their images are of plain texels
 inline bool g_decode_bc = false;    // the same for BC1, BC2 and BC3 (Mali)
 inline bool g_decode_rgtc = false;  // and for BC4 and BC5 (Mali, Xclipse)
+inline bool g_no_a8 = false;        // the GPU has no texels of alpha alone: they are of red alone (Vulkan before maintenance5)
 inline bool g_no_d24 = false;       // the GPU has no 24 bits of depth with a stencil: they are 32 (Xclipse)
 
 struct Format {
@@ -20,7 +21,7 @@ struct Format {
     uint8_t bytes = 0;                     // of a texel or block
     uint8_t type = 0;                      // to shaders: 0 float, 1 unsigned, 2 signed
     uint8_t block = 1;
-    uint8_t view = 0;                      // 1: alpha reads as one; 2: the depth, 3: the stencil of a depth buffer
+    uint8_t view = 0;                      // 1: alpha reads as one; 2: the depth, 3: the stencil of a depth buffer, 4: red is the alpha
     uint8_t decode = 0;                    // 1 to 7: from BC1 to BC7, unpacked on their way
 };
 
@@ -49,7 +50,7 @@ inline Format format_of(uint32_t dxgi) {
     D(53, R16_UNORM, D16_UNORM, 2, 0, 0) F(54, R16_SFLOAT, 2, 0) D(55, R16_UNORM, D16_UNORM, 2, 0, 0) D(56, R16_UNORM, D16_UNORM, 2, 0, 0)
     F(57, R16_UINT, 2, 1) F(58, R16_SNORM, 2, 0) F(59, R16_SINT, 2, 2)
     F(60, R8_UNORM, 1, 0) F(61, R8_UNORM, 1, 0) F(62, R8_UINT, 1, 1) F(63, R8_SNORM, 1, 0) F(64, R8_SINT, 1, 2)
-    F(65, A8_UNORM_KHR, 1, 0)
+    case 65: return g_no_a8 ? Format{VK_FORMAT_R8_UNORM, VK_FORMAT_UNDEFINED, 1, 0, 1, 4} : Format{VK_FORMAT_A8_UNORM_KHR, VK_FORMAT_UNDEFINED, 1};
     F(67, E5B9G9R9_UFLOAT_PACK32, 4, 0)
 #define P(id, name, bytes, plain, which) \
     case id: return (which > 3 ? g_decode_rgtc : g_decode_bc) ? Format{VK_FORMAT_##plain, VK_FORMAT_UNDEFINED, bytes, 0, 4, 0, which} : Format{VK_FORMAT_##name, VK_FORMAT_UNDEFINED, bytes, 0, 4};

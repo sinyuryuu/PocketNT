@@ -20,9 +20,12 @@
 #include <mutex>
 #include <vector>
 
+#include "../boot.hpp"
 #include "../log.hpp"
 #include "../spawn.hpp"
 #include "../vm.hpp"
+#include "gpu.hpp"
+#include "window.hpp"
 
 namespace pn::win32k {
 
@@ -161,6 +164,7 @@ NTSTATUS vk_map_memory_fd(Escape& e) {
     if (!nt_success(s)) return s;
     e.b = id;
     e.p = base;
+    gpu_stats_add_memory(current_pid(), size, 0, size);
     return st::SUCCESS;
 }
 

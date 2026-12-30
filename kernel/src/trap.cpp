@@ -1094,9 +1094,21 @@ static void install_seccomp() {
     }
     std::fclose(f);
 
+    // Merge adjacent executable mappings and check the range containing pocketnt itself first,
+    // since the vast majority of host Linux syscalls originate from our own binary or libc.
+    std::sort(g_host_text.begin(), g_host_text.end());
+    std::vector<std::pair<u64, u64>> merged;
+    for (auto [a, b] : g_host_text) {
+        if (!merged.empty() && merged.back().second >= a) merged.back().second = std::max(merged.back().second, b);
+        else merged.emplace_back(a, b);
+    }
+    const u64 self_ip = reinterpret_cast<u64>(&install_seccomp);
+    auto self_it = std::find_if(merged.begin(), merged.end(), [&](auto& r) { return self_ip >= r.first && self_ip < r.second; });
+    if (self_it != merged.end() && self_it != merged.begin()) std::rotate(merged.begin(), self_it, self_it + 1);
+
     // Split ranges so each lies within one 4 GiB window; BPF compares 32 bits at a time.
     std::vector<std::pair<u64, u64>> parts;
-    for (auto [a, b] : g_host_text) {
+    for (auto [a, b] : merged) {
         while (a < b) {
             u64 win_end = (a | 0xFFFFFFFFull) + 1;
             u64 e = std::min(b, win_end);

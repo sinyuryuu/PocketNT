@@ -314,6 +314,19 @@ bool system_key(u8 vk, bool down, u32 mods, bool win_tap) {
     return ctrl_esc;
 }
 
+// The hooks see a key before the window does, and who has them passes it on (deliver_legacy_key) or keeps it. False: nobody is there.
+bool to_ll_hooks(u32 owner, const LlKey& k, Call* call) {
+    if (call && call->th && static_cast<u32>(call->th->tid) == owner) {
+        if (!call_ll_key_hooks(*call, k)) deliver_legacy_key(k);
+        return true;
+    }
+    Queue* q = find_queue(owner);
+    if (!q) return false;
+    q->ll_keys.push_back(k);
+    q->notify(0x40 /*QS_SENDMESSAGE*/);
+    return true;
+}
+
 void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injected = false, u64 extra = 0,
          Call* call = nullptr, u32 override_scan = 0) {
     Input& in = input_state();
@@ -359,30 +372,35 @@ void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injec
         lk.key = vk;
         lk.mods = static_cast<u8>(mods);
         lk.win_tap = win_tap;
-        if (call && call->th && static_cast<u32>(call->th->tid) == ll_owner) {
-            if (!call_ll_key_hooks(*call, lk)) deliver_legacy_key(lk);
-            return;
-        }
-        if (Queue* oq = find_queue(ll_owner)) {
-            oq->ll_keys.push_back(lk);
-            oq->notify(0x40 /*QS_SENDMESSAGE*/);
-            return;
-        }
+        if (to_ll_hooks(ll_owner, lk, call)) return;
     }
     if (quiet) return;
     post_input(keyboard_target(), msg, legacy_vk, lp);
 }
 
 // A character that no key stands for comes as the key VK_PACKET, of which TranslateMessage makes WM_CHAR. WM_CHAR alone would do for
-// most programs, but some take only text that belongs to a key.
-void packet(Window* w, char16_t ch, bool down) {
-    post_input(w, down ? 0x100 : 0x101, 0xE7 | u64(ch) << 16, down ? 1 : 0xC0000001);
+// most programs, but some take only text that belongs to a key. Low-level hooks find the character in the place of the scan code.
+void packet(Window* w, char16_t ch, bool down, u64 extra = 0, Call* call = nullptr) {
+    LlKey k;
+    k.msg = down ? 0x100 : 0x101;
+    k.vk = k.key = 0xE7;
+    k.scan = ch;
+    k.flags = 0x10u /*LLKHF_INJECTED*/ | (down ? 0u : 0x80u);
+    k.time = static_cast<u32>(now_ms());
+    k.extra = extra;
+    k.target = w ? w->hwnd : 0;
+    k.legacy_vk = 0xE7 | u64(ch) << 16;
+    k.legacy_lp = down ? 1 : 0xC0000001;
+    if (const u32 owner = ll_key_hook_owner(); owner && to_ll_hooks(owner, k, call)) return;
+    post_input(w, k.msg, k.legacy_vk, k.legacy_lp);
 }
 
 void character(u32 ch) {
     // When a low-level keyboard hook is active, synthesize real keystrokes for characters that map
     // to a key in the active layout so on-screen keyboards and Android IME commitText reach the hook.
-    if (ch <= 0xFFFF && has_ll_key_hook()) {
+    // Not for Remote Desktop: the input method of the other computer would compose the letters again that Android's is done with.
+    // The space bar stays a key, as it does more than to type.
+    if (ch <= 0xFFFF && (ll_key_hook_wants_keys() || (ch == ' ' && ll_key_hook_owner()))) {
         const u32 mapped = key_for(static_cast<char16_t>(ch));
         if (mapped != ~0u && !(mapped & 0x600)) {
             const u8 vk = static_cast<u8>(mapped & 0xFF);
@@ -636,7 +654,7 @@ NTSYS(NtUserSendInput) {
             u64 extra = *gp<u64>(in + 16);
             bool up = flags & 2 /*KEYEVENTF_KEYUP*/;
             if (flags & 4 /*KEYEVENTF_UNICODE*/) {
-                packet(keyboard_target(), static_cast<char16_t>(scan), !up);
+                packet(keyboard_target(), static_cast<char16_t>(scan), !up, extra, &c);
             } else {
                 const bool extended = flags & 1;
                 if (flags & 8 /*KEYEVENTF_SCANCODE*/) vk = static_cast<u16>(vk_of_scan(scan | (extended ? 0xE000 : 0)));

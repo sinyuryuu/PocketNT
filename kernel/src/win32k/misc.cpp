@@ -12,6 +12,8 @@
 #include "draw.hpp"
 #include "window.hpp"
 #include "../boot.hpp"
+#include "../hostgpu.hpp"
+#include "gpu.hpp"
 
 namespace pn::win32k {
 
@@ -774,10 +776,22 @@ NTSYS(NtUserEnumDisplayDevices) {
     bool monitor = c.arg(0) && *gp<u16>(c.arg(0)) != 0;
     u32 cb = *gp<u32>(out);
     put_text(out + 4, monitor ? u"\\\\.\\DISPLAY1\\Monitor0" : u"\\\\.\\DISPLAY1", 32);
-    if (cb >= 0x144) put_text(out + 0x44, monitor ? u"Generic PnP Monitor" : u"PocketNT Display", 128);
+    std::u16string adapter = u"PocketNT Display";
+    std::u16string device_id = u"ROOT\\DISPLAY";
+    std::u16string device_key;
+    if (!monitor && gpu_enabled()) {
+        if (const std::u16string name = host_gpu_name(); !name.empty()) adapter = name;
+        const HostGpuInfo& hw = host_gpu_info();
+        char id_buf[96];
+        std::snprintf(id_buf, sizeof id_buf, "PCI\\VEN_%04X&DEV_%04X&SUBSYS_00000000&REV_00",
+                      hw.valid ? hw.vendor_id : 0x1010u, hw.valid ? hw.device_id : 0x4E54u);
+        device_id = widen(id_buf);
+        device_key = u"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Video\\{504E5400-0001-4000-8000-000000000002}\\0000";
+    }
+    if (cb >= 0x144) put_text(out + 0x44, monitor ? u"Generic PnP Monitor" : adapter, 128);
     if (cb >= 0x148) *gp<u32>(out + 0x144) = monitor ? 3 : 5;  // active, attached / attached, primary
-    if (cb >= 0x248) put_text(out + 0x148, monitor ? u"MONITOR\\Default_Monitor" : u"ROOT\\DISPLAY", 128);
-    if (cb >= 0x348) put_text(out + 0x248, u"", 128);
+    if (cb >= 0x248) put_text(out + 0x148, monitor ? u"MONITOR\\Default_Monitor" : device_id, 128);
+    if (cb >= 0x348) put_text(out + 0x248, monitor ? u"" : device_key, 128);
     return 0;
 }
 
