@@ -97,6 +97,7 @@ private:
         u32 type;   // MEM_PRIVATE, MEM_MAPPED, MEM_IMAGE
         bool shared = false;  // a view: what is written to it goes to the section
         bool reset_hint = false;  // advised reclaimable via MEM_RESET
+        bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
     };
     struct Alloc {
         u64 size;
@@ -120,6 +121,10 @@ private:
     void split_at(u64 addr);
     bool make_private(u64 start, u64 end);
     void apply(u64 start, u64 end, u32 state, u32 prot);
+    bool open_pages(u64 start, u64 end, u32 prot);
+    bool close_in_place(u64 start, u64 end);
+    void set_marked(u64 start, u64 end);
+    Region* region_at(u64 addr, u64 alloc_base);
     u64 discard_range(u64 start, u64 end);
     bool undo_reset_range(u64 start, u64 end);
     void reload_host_ranges();

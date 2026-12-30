@@ -188,11 +188,92 @@ void AddressSpace::apply(u64 start, u64 end, u32 state, u32 prot) {
         it->second.state = state;
         it->second.prot = prot;
         it->second.reset_hint = false;
+        it->second.marked = false;
     }
     if (cleans_) {
         clean_.erase(clean_.lower_bound(start), clean_.lower_bound(end));
         cleans_ = clean_.size();
     }
+}
+
+// A process can have 65,530 mappings (vm.max_map_count), and a piece of memory that is open takes two of them, with the closed gap
+// behind it. Browsers have tens of thousands of such pieces at a time, 40 KB in every 48 KB. Linux 6.13, and Android's 6.12, can
+// close single pages without a mapping of their own; what comes to them is stopped as before. So where a program has many regions,
+// small gaps stay in the mapping around them. On other phones the limit is as it was.
+static constexpr int kMark = 102, kUnmark = 103;  // MADV_GUARD_INSTALL, MADV_GUARD_REMOVE
+static constexpr u64 kSmallGap = 64 << 10;
+static constexpr size_t kManyRegions = 4096;
+
+static bool has_marks() {
+    static const bool has = [] {
+        if (pretend_old_linux()) return false;
+        void* p = mmap(nullptr, kPage, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (p == MAP_FAILED) return false;
+        const bool done = madvise(p, kPage, kMark) == 0;
+        munmap(p, kPage);
+        return done;
+    }();
+    return has;
+}
+
+static bool plain(u32 state, u32 prot) { return state == MEM_COMMIT && host_prot(prot) == (PROT_READ | PROT_WRITE); }
+
+AddressSpace::Region* AddressSpace::region_at(u64 addr, u64 alloc_base) {
+    auto it = regions_.upper_bound(addr);
+    if (it == regions_.begin()) return nullptr;
+    --it;
+    return it->second.end > addr && it->second.alloc_base == alloc_base ? &it->second : nullptr;
+}
+
+// What was in the pages is gone, and they are closed.
+static bool mark_pages(u64 start, u64 end) { return madvise(reinterpret_cast<void*>(start), end - start, kMark) == 0; }
+
+void AddressSpace::set_marked(u64 start, u64 end) {
+    split_at(start);
+    split_at(end);
+    for (auto it = regions_.lower_bound(start); it != regions_.end() && it->first < end; ++it) it->second.marked = true;
+}
+
+// Linux' part of a commit in a reservation. The caller has seen that all of it is in one.
+bool AddressSpace::open_pages(u64 start, u64 end, u32 prot) {
+    auto it = std::prev(regions_.upper_bound(start));
+    const u64 ab = it->second.alloc_base;
+    bool marked = false;
+    for (; it != regions_.end() && it->first < end; ++it) marked |= it->second.marked;
+    u64 from = start, to = end;
+    if (plain(MEM_COMMIT, prot) && regions_.size() > kManyRegions && allocs_.at(ab).type == MEM_PRIVATE && has_marks()) {
+        for (u64 at = start; start - at <= kSmallGap;) {
+            const Region* r = region_at(at - 1, ab);
+            if (r && plain(r->state, r->prot)) from = at;
+            if (!r || r->state != MEM_RESERVE) break;
+            at = std::prev(regions_.upper_bound(at - 1))->first;
+        }
+        for (u64 at = end; at - end <= kSmallGap;) {
+            const Region* r = region_at(at, ab);
+            if (r && plain(r->state, r->prot)) to = at;
+            if (!r || r->state != MEM_RESERVE) break;
+            at = r->end;
+        }
+        if (from < start && mark_pages(from, start)) set_marked(from, start);
+        else from = start;
+        if (to > end && mark_pages(end, to)) set_marked(end, to);
+        else to = end;
+    }
+    if (mprotect(reinterpret_cast<void*>(from), to - from, host_prot(prot)) == 0 &&
+        (!marked || madvise(reinterpret_cast<void*>(start), end - start, kUnmark) == 0))
+        return true;
+    static bool said = false;
+    if (!said) logf("[vm] %llx bytes cannot be committed, with %zu regions: %s", (unsigned long long)(end - start), regions_.size(), strerror(errno));
+    said = true;
+    return false;
+}
+
+// Gives back a small piece between others, and leaves the mapping whole.
+bool AddressSpace::close_in_place(u64 start, u64 end) {
+    if (end - start > kSmallGap || regions_.size() <= kManyRegions || !has_marks()) return false;
+    const Region* here = region_at(start, std::prev(regions_.upper_bound(start))->second.alloc_base);
+    const auto joined = [](const Region* r) { return r && (r->marked || plain(r->state, r->prot)); };
+    return here && joined(here) && joined(region_at(start - 1, here->alloc_base)) && joined(region_at(end, here->alloc_base)) && mark_pages(start, end);
 }
 
 // Hints to Linux/Android that committed private anonymous pages may be reclaimed under memory pressure.
@@ -415,7 +496,7 @@ NTSTATUS AddressSpace::allocate(u64& base, u64& size, u32 type, u32 prot, const 
             view.section->size = std::max(view.section->size, file_end);
         }
     }
-    if (mprotect(reinterpret_cast<void*>(start), end - start, host_prot(prot)) != 0) return st::NO_MEMORY;
+    if (!open_pages(start, end, prot)) return st::NO_MEMORY;
     apply(start, end, MEM_COMMIT, prot);
     base = start;
     size = end - start;
@@ -459,11 +540,14 @@ NTSTATUS AddressSpace::free(u64& base, u64& size, u32 type) {
         void* p = reinterpret_cast<void*>(start);
         // As it was before the commit, and not only without access: Linux never joins pages that were written to with the
         // reserved ones around them again. Each piece would leave mappings behind, and a process can have 65,530 of them.
-        if (alloc.type != MEM_PRIVATE || mmap(p, end - start, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED) {
+        const bool marked = alloc.type == MEM_PRIVATE && close_in_place(start, end);
+        if (!marked && (alloc.type != MEM_PRIVATE || mmap(p, end - start, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)) {
             madvise(p, end - start, MADV_DONTNEED);
             mprotect(p, end - start, PROT_NONE);
+            if (has_marks()) madvise(p, end - start, kUnmark);  // apply() forgets them
         }
         apply(start, end, MEM_RESERVE, 0);
+        if (marked) set_marked(start, end);
         base = start;
         size = end - start;
         return st::SUCCESS;
