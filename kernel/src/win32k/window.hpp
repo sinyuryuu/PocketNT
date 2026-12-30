@@ -115,6 +115,7 @@ struct Window {
     // What DirectComposition puts over the client area, colours multiplied by alpha (dcomp.cpp).
     u32* over = nullptr;
     i32 over_w = 0, over_h = 0;
+    u64 over_by = 0;  // the channel that drew it (dcomp.cpp)
     bool overlays = false;     // of a top-level window: it or a child has that
     svector<Rect> shape;       // SetWindowRgn, relative to the window; empty: a rectangle
     bool has_shape = false;

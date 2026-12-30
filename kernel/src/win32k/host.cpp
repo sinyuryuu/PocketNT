@@ -132,7 +132,7 @@ struct Client {
     u64 view = 0;
     i32 w = 0, h = 0;  // what it asks for
     std::atomic<u32> new_dpi{0};
-    bool hidden = false;
+    std::atomic<bool> hidden{false};
     std::string pending;     // an icon asked for
     std::atomic<u32> told{1}, copied{0};  // how many d it was sent, and how many g came, both with the first one
     std::atomic<bool> held{false};        // a part changed that it has not been sent, as it still copies
@@ -141,6 +141,7 @@ struct Client {
     u8* frame = nullptr;
     i32 frame_w = 0, frame_h = 0;
     Rect caret, caret_in;
+    bool away = false;  // a view that was not drawn, since nobody saw it
     DrawnCaret drawn;
     bool closed = false, minimized = false;
     i32 touch_x = -1, touch_y = -1;
@@ -883,8 +884,13 @@ i64 now_us() {
                 if (!c->known) continue;
                 Rect part;
                 if (c->view) {
-                    c->unseen = unite(c->unseen, dirty);
-                    if (hold(*c, c->unseen)) held = true;
+                    const bool hidden = c->hidden;  // once: it can change at any time
+                    // All of it when it is seen again: the screen can be smaller meanwhile, and what changes beyond it is not told.
+                    if (c->away && !hidden) c->unseen = Rect{0, 0, c->frame_w, c->frame_h};
+                    else c->unseen = unite(c->unseen, dirty);
+                    c->away = hidden;
+                    if (hidden) hold(*c, Rect{});
+                    else if (hold(*c, c->unseen)) held = true;
                     else if (!blank) part = intersect(std::exchange(c->unseen, Rect{}), Rect{0, 0, c->frame_w, c->frame_h});
                 } else if (hold(*c, unite(unseen, dirty))) {
                     held = desktop_held = true;
@@ -975,7 +981,7 @@ i64 now_us() {
             unwritten = false;
         }
         if (!dirty.empty()) last_drawn = t;
-        const bool asleep = !all.empty() && std::all_of(all.begin(), all.end(), [](auto& c) { return c->hidden; }) && !sounds.playing() &&
+        const bool asleep = !all.empty() && std::all_of(all.begin(), all.end(), [](auto& c) { return c->hidden.load(); }) && !sounds.playing() &&
                             display().services == 3 && t - last_drawn >= 2000;
         g_time_step = asleep ? kTimeUnseen : t - last_drawn < 2000 ? kTimeBusy : kTimeIdle;
         if (t - last_reap >= (asleep ? 2000 : 500)) {
