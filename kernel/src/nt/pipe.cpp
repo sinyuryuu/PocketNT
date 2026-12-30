@@ -70,17 +70,21 @@ std::atomic<u32> g_serial{0};
 std::mutex g_anonymous_mu;
 std::map<std::u16string, std::weak_ptr<PipeInstance>> g_anonymous;
 
+// Other names of the pipe of lsass, as the registry has them for the driver (Services\Npfs\Aliases).
+std::u16string folded(const std::u16string& name) {
+    std::u16string up = fold(name);
+    for (const char16_t* alias : {u"LSARPC", u"SAMR", u"NETLOGON"})
+        if (up == alias) up = u"LSASS";
+    return up;
+}
+
 std::string address_base(const std::u16string& name) {
     static const u64 session = [] {
         struct stat sb;
         return fstat(win32k::kSessionFd, &sb) == 0 ? static_cast<u64>(sb.st_ino) : static_cast<u64>(getpid());
     }();
-    std::u16string upper = fold(name);
-    // Other names of the pipe of lsass, as the registry has them for the driver (Services\Npfs\Aliases).
-    for (const char16_t* alias : {u"LSARPC", u"SAMR", u"NETLOGON"})
-        if (upper == alias) upper = u"LSASS";
     u64 h = 0xCBF29CE484222325;
-    for (char16_t ch : upper) h = (h ^ ch) * 0x100000001B3;
+    for (char16_t ch : folded(name)) h = (h ^ ch) * 0x100000001B3;
     char buf[80];
     std::snprintf(buf, sizeof buf, "pocketnt-pipe.%llx.%016llx.", static_cast<unsigned long long>(session),
                   static_cast<unsigned long long>(h));
@@ -119,36 +123,59 @@ struct PipeNames {
     u32 count = 0;
     struct Name {
         u16 length;
+        u16 top;  // one more than the highest number that an instance has had
         char16_t text[256];
+        std::u16string str() const { return std::u16string(text, length); }
     } names[512];
+
+    u32 find(const std::u16string& name) const {  // count if it is not there
+        const std::u16string up = folded(name);
+        u32 at = 0;
+        while (at < count && folded(names[at].str()) != up) ++at;
+        return at;
+    }
 };
 
-u32 instances(const std::u16string& name) {
+u32 instances(const std::u16string& name, u32 top) {
     const std::string base = address_base(name);
     u32 n = 0;
-    for (u32 i = 0, missing = 0; i < kMaxInstances && missing < 4; ++i) address_taken(base + std::to_string(i)) ? (++n, missing = 0) : ++missing;
+    for (u32 i = 0; i < top; ++i) n += address_taken(base + std::to_string(i));
     return n;
 }
 
-void remember_name(const std::u16string& name) {
+// How many numbers a client has to look at. The one that listens can be behind many that are free: they were of clients that have gone.
+u32 numbers(const std::u16string& name) {
+    PipeNames& all = win32k::shared_state<PipeNames>(win32k::SLOT_PIPES);
+    all.lock.lock();
+    const u32 at = all.find(name);
+    // The list has an end, so a pipe can be there without being in it. If there is room, it is one that is only being made.
+    const u32 top = at < all.count ? all.names[at].top : name.size() > 256 || all.count == std::size(all.names) ? kMaxInstances : 4;
+    all.lock.unlock();
+    return top;
+}
+
+void remember_name(const std::u16string& name, u32 number) {
     if (name.empty() || name.size() > 256) return;
     PipeNames& all = win32k::shared_state<PipeNames>(win32k::SLOT_PIPES);
-    const std::u16string up = fold(name);
     all.lock.lock();
-    const auto text = [&](u32 i) { return std::u16string(all.names[i].text, all.names[i].length); };
-    u32 at = 0;
-    while (at < all.count && (all.names[at].length != name.size() || fold(text(at)) != up)) ++at;
-    if (at < all.count && instances(name) > 1) {  // it stays as its first instance has it
-        all.lock.unlock();
-        return;
+    u32 at = all.find(name);
+    if (at < all.count) {
+        PipeNames::Name& n = all.names[at];
+        const u32 top = std::max<u32>(n.top, number + 1);
+        if (instances(name, top) > 1) {  // it stays as its first instance has it
+            n.top = static_cast<u16>(top);
+            all.lock.unlock();
+            return;
+        }
     }
     if (at == std::size(all.names)) {
         at = 0;
-        while (at < all.count && instances(text(at))) ++at;
+        while (at < all.count && instances(all.names[at].str(), all.names[at].top)) ++at;
     }
     if (at < std::size(all.names)) {
         std::memcpy(all.names[at].text, name.data(), name.size() * 2);
         all.names[at].length = static_cast<u16>(name.size());
+        all.names[at].top = static_cast<u16>(number + 1);
         all.count = std::max(all.count, at + 1);
     }
     all.lock.unlock();
@@ -202,6 +229,7 @@ bool own_address(PipeInstance& p, const std::u16string& name) {
         }
         p.marker = s;
         p.address = address;
+        remember_name(name, i);
         return true;
     }
     return false;
@@ -452,9 +480,9 @@ std::vector<std::pair<std::u16string, u32>> pipe_list() {
     PipeNames& all = win32k::shared_state<PipeNames>(win32k::SLOT_PIPES);
     std::vector<std::pair<std::u16string, u32>> found;
     all.lock.lock();
-    for (u32 i = 0; i < all.count; ++i) found.push_back({std::u16string(all.names[i].text, all.names[i].length), 0});
+    for (u32 i = 0; i < all.count; ++i) found.push_back({all.names[i].str(), all.names[i].top});
     all.lock.unlock();
-    for (auto& [name, n] : found) n = instances(name);
+    for (auto& [name, n] : found) n = instances(name, n);
     std::erase_if(found, [](const auto& p) { return !p.second; });
     return found;
 }
@@ -481,8 +509,7 @@ NTSTATUS pipe_open(const std::u16string& name, u32 access, u32 options, std::sha
     }
     std::string base = address_base(name);
     bool any = false;
-    u32 missing = 0;
-    for (u32 i = 0; i < kMaxInstances && missing < 4; ++i) {
+    for (u32 i = 0, top = numbers(name); i < top; ++i) {
         std::string address = base + std::to_string(i);
         for (int type : {SOCK_STREAM, SOCK_SEQPACKET}) {
             int s = ::socket(AF_UNIX, type | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
@@ -498,8 +525,7 @@ NTSTATUS pipe_open(const std::u16string& name, u32 access, u32 options, std::sha
             }
             ::close(s);
         }
-        if (address_taken(address)) any = true, missing = 0;
-        else ++missing;
+        any = any || address_taken(address);
     }
     if (!any && upcase(name) == u"WKSSVC" && win32k::want_services()) {  // it starts when it is asked for
         static std::atomic<bool> gave_up{false};
@@ -550,7 +576,9 @@ NTSYS(NtCreateNamedPipeFile) {
         std::string base = address_base(name);
         bool only = c.arg32(5) == 2;  // FILE_CREATE: the first instance or none
         u32 limit = only ? 1 : std::min(inst->max_instances, kMaxInstances);
+        u32 number = 0;
         for (u32 i = 0; i < limit && inst->marker < 0; ++i) {
+            number = i;
             inst->address = base + std::to_string(i);
             inst->marker = bound_socket(SOCK_DGRAM, inst->address);
             if (inst->marker < 0 && errno != EADDRINUSE) return st::INSUFFICIENT_RESOURCES;
@@ -566,7 +594,7 @@ NTSYS(NtCreateNamedPipeFile) {
             inst->state = PipeState::Disconnected;
         }
         if (fd < 0) return st::INSUFFICIENT_RESOURCES;
-        remember_name(name);
+        remember_name(name, number);
         pipe_writes();  // made here, before anybody needs it under a lock
     }
     auto f = pipe_file(fd, name, c.arg32(6), messages);
@@ -760,12 +788,9 @@ NTSTATUS wait_for_instance(u64 in, u32 in_len) {
     std::string base = address_base(name);
     for (;;) {
         bool any = false;
-        for (u32 i = 0, missing = 0; i < kMaxInstances && missing < 4; ++i) {
+        for (u32 i = 0, top = numbers(name); i < top; ++i) {
             std::string address = base + std::to_string(i);
-            if (!address_taken(address)) {
-                ++missing;
-                continue;
-            }
+            if (!address_taken(address)) continue;
             any = true;
             // Not one with somebody at the door already; there is no asking, so the client tries.
             int s = bound_socket(SOCK_STREAM, address + "+");

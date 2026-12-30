@@ -1,0 +1,11 @@
+2 gone, the first stays: waited 1 (0), a client 1 (0)
+only one that is busy: waited 0 (121), a client 0 (231)
+3 gone, the first stays: waited 1 (0), a client 1 (0)
+only one that is busy: waited 0 (121), a client 0 (231)
+4 gone, the first stays: waited 1 (0), a client 1 (0)
+only one that is busy: waited 0 (121), a client 0 (231)
+40 gone, the first stays: waited 1 (0), a client 1 (0)
+only one that is busy: waited 0 (121), a client 0 (231)
+5 gone, the first too: waited 1 (0), a client 1 (0)
+none left: waited 0 (2), a client 0 (2)
+[exit 0]
