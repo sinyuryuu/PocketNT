@@ -22,6 +22,7 @@
 #include "../syscall.hpp"
 #include "../win32k/dxgk.hpp"
 #include "../win32k/session.hpp"
+#include "drivers.hpp"
 #include "nsi.hpp"
 #include "pad.hpp"
 
@@ -355,6 +356,7 @@ Devices listed_devices() {
 
 NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info) {
     if (!out || out_len < 8) return st::INVALID_PARAMETER;
+    if (driver_database(code, in, in_len, out, out_len)) return info = out_len, st::SUCCESS;
     // An answer without data behind it: its size, the status, and up to three more.
     auto words = [&](std::initializer_list<u32> all) {
         info = std::min<u64>(all.size() * 4, out_len);

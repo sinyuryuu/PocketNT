@@ -155,6 +155,7 @@ if command -v zig >/dev/null; then
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
     guest devices -lsetupapi -lcfgmgr32 -ladvapi32 -luser32
     guest devquery -lcfgmgr32 -ladvapi32
+    guest drivers -lsetupapi -lntdll
     guest opening -lshlwapi -luser32 -ladvapi32
     guest resources
     guest labels -ladvapi32

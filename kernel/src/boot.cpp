@@ -682,6 +682,8 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
                           "AppData/Roaming/Microsoft/Windows/Recent", "AppData/Roaming/Microsoft/Windows/SendTo",
                           "AppData/Roaming/Microsoft/Windows/Start Menu/Programs", "AppData/Local/Microsoft/Windows/INetCache"})
         make_folders(u"\\??\\C:\\Users\\user\\" + widen(d));
+    // Where Windows keeps packages of drivers. Installers that bring one give up when it cannot be registered.
+    make_folders(u"\\??\\C:\\Windows\\System32\\DriverStore");
     registry_init(fs_root(), u"S-1-5-21-1385281523-3014575127-2380912836-1000");
     if (const u32 build = installed_build()) {
         g_config.build = build;
