@@ -12,5 +12,6 @@ storage: present
 smbios: consistent
 system identity: consistent
 dxgi adapter: present
+sessions: consistent
 exit code 0
 [exit 0]

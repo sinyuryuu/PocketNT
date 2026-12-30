@@ -44,7 +44,7 @@ namespace kusd {
 constexpr u32 TickCountMultiplier = 0x004, InterruptTime = 0x008, SystemTime = 0x014,
               TimeZoneBias = 0x020, TimeZoneId = 0x240, ImageNumberLow = 0x02C, ImageNumberHigh = 0x02E, NtSystemRoot = 0x030, NtBuildNumber = 0x260,
               NtProductType = 0x264, ProductTypeIsValid = 0x268, NativeProcessorArchitecture = 0x26A,
-              NtMajorVersion = 0x26C, NtMinorVersion = 0x270, ProcessorFeatures = 0x274, SuiteMask = 0x2D0,
+              NtMajorVersion = 0x26C, NtMinorVersion = 0x270, ProcessorFeatures = 0x274, SuiteMask = 0x2D0, SharedDataFlags = 0x2F0,
               ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
               Cookie = 0x330, UnparkedProcessorCount = 0x36A, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
               QpcBypassEnabled = 0x3C6, QpcShift = 0x3C7;
@@ -179,6 +179,8 @@ static void setup_kusd() {
     feature(68, has2 & HWCAP2_BF16);
     feature(69, has2 & HWCAP2_EBF16);
     *reinterpret_cast<u32*>(k + kusd::SuiteMask) = 0x110;  // single user terminal server
+    // DbgMultiSessionSku. Without it the User Manager service waits for something that never comes, and after 300 s it ends itself.
+    *reinterpret_cast<u32*>(k + kusd::SharedDataFlags) = 0x100;
     *reinterpret_cast<u32*>(k + kusd::ActiveConsoleId) = 1;
     // Spin-wait backoff divides by this; Windows measures it at boot.
     *reinterpret_cast<u16*>(k + kusd::CyclesPerYield) = 10;
