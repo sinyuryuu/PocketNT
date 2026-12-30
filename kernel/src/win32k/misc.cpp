@@ -737,7 +737,7 @@ NTSYS(NtUserDragDetect) {
     split_point(c.arg(1), x, y);
     Queue& q = queue_of(w32(c).tid);
     u64 h = w->hwnd;
-    set_capture(q, h);
+    change_capture(c, q, h);
     bool drag = false;
     while (window(h) && q.capture == h) {
         Msg m;
@@ -756,7 +756,7 @@ NTSYS(NtUserDragDetect) {
             break;
         }
     }
-    if (q.capture == h) set_capture(q, 0);
+    if (q.capture == h) change_capture(c, q, 0);
     return drag;
 }
 

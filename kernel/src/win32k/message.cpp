@@ -1251,18 +1251,24 @@ void set_capture(Queue& q, u64 hwnd) {
     if (hwnd) in.capture = hwnd;
 }
 
-static u64 change_capture(Call& c, u64 hwnd) {
-    Queue& q = queue_of(w32(c).tid);
-    Window* w = hwnd ? window(hwnd) : nullptr;
-    if (hwnd && (!w || w->tid != q.tid)) return 0;
-    u64 old = q.capture;
-    set_capture(q, w ? w->hwnd : 0);
+// Windows tells the window that loses the mouse, also when Windows itself takes it: to move the window, for a menu, or because the
+// window is disabled. A program that does not hear of it believes that it still has the mouse. Edge gave none of it to its pages then.
+void change_capture(Call& c, Queue& q, u64 hwnd) {
+    const u64 old = q.capture;
+    set_capture(q, hwnd);
     if (Window* o = window(old); o && old != q.capture) send_message(c, o, 0x215 /*WM_CAPTURECHANGED*/, 0, q.capture);
+}
+
+NTSYS(NtUserSetCapture) {
+    Queue& q = queue_of(w32(c).tid);
+    Window* w = c.arg(0) ? window(c.arg(0)) : nullptr;
+    if (c.arg(0) && (!w || w->tid != q.tid)) return 0;
+    const u64 old = q.capture;
+    change_capture(c, q, w ? w->hwnd : 0);
     return old;
 }
-NTSYS(NtUserSetCapture) { return change_capture(c, c.arg(0)); }
 NTSYS(NtUserReleaseCapture) {
-    change_capture(c, 0);
+    change_capture(c, queue_of(w32(c).tid), 0);
     return 1;
 }
 

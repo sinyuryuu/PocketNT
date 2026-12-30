@@ -185,7 +185,8 @@ void track_scroll_bar(Call& c, Window* w, u32 bar, i32 x, i32 y) {
     Part part = part_at(g, along(x, y));
     if (part == NONE || !g.thumb) return;
     i32 grab = along(x, y) - dp(kArrow) - g.thumb_at;
-    set_capture(q, h);
+    change_capture(c, q, h);
+    if (!window(h)) return;
     auto send = [&](u32 code, i32 pos) {
         if (Window* t = window(hto)) send_message(c, t, msg, code | (u64(u32(pos) & 0xFFFF) << 16), ctl);
         return window(h) != nullptr;
@@ -230,9 +231,9 @@ void track_scroll_bar(Call& c, Window* w, u32 bar, i32 x, i32 y) {
         }
         if (m.message == 0x202) break;
     }
+    if (q.capture == h) change_capture(c, q, 0);
     Window* again = window(h);
     if (!again) return;
-    if (q.capture == h) set_capture(q, 0);
     ScrollState& s = scroll_state(h, bar);
     i32 pos = s.track;
     s.tracking = false;

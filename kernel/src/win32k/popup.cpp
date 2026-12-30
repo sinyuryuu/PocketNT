@@ -639,7 +639,7 @@ struct Tracker {
         }
         close_to(0);
         if (bar) bar_unselect(own());
-        if (q.capture == owner) set_capture(q, 0);
+        if (q.capture == owner) change_capture(c, q, 0);
         q.menu_owner = 0;
     }
 };
@@ -674,7 +674,7 @@ u64 track_popup(Call& c, u64 hmenu, u32 flags, i32 x, i32 y, Window* owner, cons
     t.system = menu_of(hmenu)->system != 0;
     t.rtl = (flags & TPM_LAYOUTRTL) || mirrored(owner);
     q.menu_owner = t.owner;
-    set_capture(q, t.owner);
+    change_capture(c, q, t.owner);
     if (t.notify()) {
         t.tell(0x211 /*WM_ENTERMENULOOP*/, 1, 0);
         t.tell(0x116 /*WM_INITMENU*/, hmenu, 0);
@@ -685,7 +685,7 @@ u64 track_popup(Call& c, u64 hmenu, u32 flags, i32 x, i32 y, Window* owner, cons
     bool shown = t.open(hmenu, at, true, flags, 0);
     if (shown) t.run();
     else {
-        if (q.capture == t.owner) set_capture(q, 0);
+        if (q.capture == t.owner) change_capture(c, q, 0);
         q.menu_owner = 0;
     }
     if (t.notify()) {
@@ -712,8 +712,8 @@ void track_menu_bar(Call& c, Window* w, bool mouse, i32 x, i32 y, u32 key) {
     t.bar = true;
     t.rtl = mirrored(w);
     q.menu_owner = t.owner;
-    set_capture(q, t.owner);
     u64 root = m->h;
+    change_capture(c, q, t.owner);
     t.tell(0x211, 0, 0);
     t.tell(0x116, root, 0);
     if (t.own() && menu_of(w->menu)) {

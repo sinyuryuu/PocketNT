@@ -95,7 +95,8 @@ void track_button(Call& c, Window* w, u32 hit) {
     u32 s = w->style();
     if (hit == 9 && !(s & WS_MAXIMIZEBOX) && !(s & WS_MINIMIZE)) return;
     if (hit == 8 && !(s & WS_MINIMIZEBOX)) return;
-    set_capture(q, h);
+    change_capture(c, q, h);
+    if (w->dead) return;
     bool over = true, done = false;
     auto show = [&] {
         w->pressed = over ? static_cast<u8>(hit) : 0;
@@ -119,8 +120,8 @@ void track_button(Call& c, Window* w, u32 hit) {
             break;
         }
     }
+    if (q.capture == h) change_capture(c, q, 0);
     if (!window(h)) return;
-    if (q.capture == h) set_capture(q, 0);
     w->pressed = 0;
     draw_frame(w);
     if (!done) return;
@@ -253,8 +254,8 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         return forward(c, w, msg, wp, lp);
     case 0x1f:  // WM_CANCELMODE
         if (Queue& q = queue_of(w->tid); q.capture == w->hwnd) {
-            set_capture(q, 0);
             if (q.menu_owner == w->hwnd) cancel_menu(c, w);
+            if (q.capture == w->hwnd) change_capture(c, q, 0);
         }
         return 0;
     case 0x0c: {  // WM_SETTEXT
