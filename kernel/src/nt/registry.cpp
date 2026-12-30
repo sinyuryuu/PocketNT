@@ -349,6 +349,12 @@ static bool starts_later(const std::u16string& name, RegNode& key) { return upca
 // manager gives up after two minutes. On Windows the session manager runs long before, so here they need it.
 static bool needs_sessions(const std::u16string& name, RegNode& key, const RegValue* v, RegValue& needs) {
     if (upcase(name) != u"DEPENDONSERVICE" || (v && v->type != reg::REG_MULTI_SZ) || !asks_of_programs(key)) return false;
+    // It can say so itself, also because a program wrote back what the service manager told it.
+    const auto has = v ? std::u16string_view(reinterpret_cast<const char16_t*>(v->data.data()), v->data.size() / 2) : std::u16string_view();
+    for (size_t i = 0, e; i < has.size() && has[i]; i = e + 1) {
+        e = std::min(has.find(u'\0', i), has.size());
+        if (upcase(std::u16string(has.substr(i, e - i))) == u"LSM") return false;
+    }
     static const bool there = [] {
         ResolvedPath lsm;
         return nt_success(resolve_nt_path(u"\\SystemRoot\\System32\\lsm.dll", lsm)) && lsm.exists;
