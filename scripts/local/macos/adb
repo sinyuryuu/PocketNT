@@ -1,0 +1,21 @@
+#!/bin/sh
+# Stands in for adb where PocketNT runs on a Mac (scripts/test_macos.sh). The device is the Linux with the disk
+# $POCKETNT_DISK, whose /data has BusyBox in bin/.
+what=$1
+shift
+there() { exec "$MACOS_DIR/pocketnt" --linux /data/bin/busybox sh -c "export PATH=/data/bin POCKETNT_NO_COUNTER=1; $1"; }
+case $what in
+    shell) there "$*" </dev/null ;;
+    push)
+        [ "$1" = -q ] && shift
+        for to; do :; done
+        names=
+        while [ $# -gt 1 ]; do
+            case $1 in /*) f=$1 ;; *) f=$PWD/$1 ;; esac
+            names="$names '$f'"
+            shift
+        done
+        there "cp $names '$to'" ;;
+esac
+echo "adb stand-in: $what?" >&2
+exit 2

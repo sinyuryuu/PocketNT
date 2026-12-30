@@ -245,8 +245,8 @@ Larger pieces, which would hold up the fixes:
 - **Devices**: other HID devices than controllers, and MIDI ([#379](https://github.com/everettjf/PocketNT/issues/379), [#372](https://github.com/everettjf/PocketNT/issues/372)). We have none of the MIDI ones to test with.
 - Nitro PDF ([#248](https://github.com/everettjf/PocketNT/issues/248)), and the [verification of developers](https://developer.android.com/developer-verification), which Android will ask for everywhere in 2027.
 
-Without a version yet: Resource Monitor ([#126](https://github.com/everettjf/PocketNT/issues/126)) needs the kernel's trace events, which PocketNT does not have. USB devices, a camera ([#282](https://github.com/everettjf/PocketNT/issues/282)) and the phone's SD card are asked for as well. PocketNT on
-Linux computers ([#247](https://github.com/everettjf/PocketNT/issues/247)) is asked for, too, and will be looked at after 0.3.
+Without a version yet: touches that reach programs as touches ([#698](https://github.com/everettjf/PocketNT/issues/698)), and several desktops ([#696](https://github.com/everettjf/PocketNT/issues/696)). Resource Monitor ([#126](https://github.com/everettjf/PocketNT/issues/126)) needs the kernel's trace events, which PocketNT does not have. USB devices, a camera ([#282](https://github.com/everettjf/PocketNT/issues/282)) and the phone's SD card are asked for as well. PocketNT on
+Linux computers ([#247](https://github.com/everettjf/PocketNT/issues/247)) is planned for 0.5.0.
 
 ## 0.3.0: Games (done)
 
@@ -288,6 +288,10 @@ A small one: in 0.3.2 File Explorer did not open ([#691](https://github.com/ever
 - QQ's field for the password ([#626](https://github.com/everettjf/PocketNT/issues/626)) stays as it is: it belongs to a protection of Tencent's, which gets the keys and turns them down.
   Signing in with the QR code works.
 
+- Blender 3.6 for x64, which ends while it starts ([#695](https://github.com/everettjf/PocketNT/issues/695)).
+
+**Desktop:** *This PC* on it ([#699](https://github.com/everettjf/PocketNT/issues/699)).
+
 **Input:** clicks of a mouse or touchpad that come several times ([#625](https://github.com/everettjf/PocketNT/issues/625)). They come once on our phones, with a simulated USB mouse and with
 the touchpad on the screen; the log now says which event of Android brought each click, and we need one from a phone where it happens.
 
@@ -308,6 +312,16 @@ out may not help there.
 **To be tried by those who have the hardware:** CD and DVD drives on USB ([#124](https://github.com/everettjf/PocketNT/issues/124)).
 
 **Done when** each point is fixed or has a reason in its issue, all tests pass on both phones, and an installation from nothing works.
+
+## 0.5.0: Computers
+
+The same kernel on computers with Linux ([#247](https://github.com/everettjf/PocketNT/issues/247)) and on Macs with an Apple chip. The phone versions go on meanwhile.
+
+- **The command line** for [ARM64 Linux](linux.md) and for the [Mac](macos.md) is written and tested, and in the source. There are no downloads of it yet.
+- **The Windows desktop in a window on the Mac**: a guided installation, input methods, paste, the Mac's keys. Explorer still ends there in most
+  starts, since it is faster than the services that it needs.
+- **x64 Linux**, first the command line.
+- **The desktop on Linux**, sound, and the GPU: on Linux through its Vulkan driver, on the Mac through Metal.
 
 ## 0.3.x: More games
 

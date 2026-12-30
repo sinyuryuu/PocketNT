@@ -2,11 +2,13 @@
 
 #include <sys/system_properties.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <string_view>
 
+#include "linux.hpp"
 #include "log.hpp"
 #include "registry.hpp"
 
@@ -164,6 +166,7 @@ constexpr Places kPlaces[] = {
 };
 
 std::string host_zone() {
+    if (on_linux()) return linux_zone();
     if (const char* tz = std::getenv("TZ"); tz && *tz) return tz[0] == ':' ? tz + 1 : tz;
     char value[PROP_VALUE_MAX] = "";
     __system_property_get("persist.sys.timezone", value);
@@ -184,6 +187,7 @@ const char* zone_of(const std::string& place) {
 }
 
 i32 minutes_east(time_t t) {
+    if (on_linux()) return linux_seconds_east(t) / 60;  // the C library in here knows Android's zones only
     tm local{};
     localtime_r(&t, &local);
     return static_cast<i32>(local.tm_gmtoff / 60);
@@ -248,24 +252,20 @@ void timezone_init() {
     std::shared_ptr<RegNode> all, current;
     if (!nt_success(reg_open(u"\\REGISTRY\\MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Time Zones", false, all))) return;
     time_t now = time(nullptr);
-    tm t{};
-    localtime_r(&now, &t);
-    tm jan{}, jul{};
-    jan.tm_year = jul.tm_year = t.tm_year;
-    jan.tm_mday = jul.tm_mday = 1;
-    jul.tm_mon = 6;
-    i32 january = minutes_east(timegm(&jan)), july = minutes_east(timegm(&jul));
+    using namespace std::chrono;
+    const year y = year_month_day{floor<days>(sys_seconds{seconds{now} + minutes{minutes_east(now)}})}.year();
+    auto first_of = [&](month m) { return static_cast<time_t>(sys_seconds{sys_days{y / m / 1}}.time_since_epoch().count()); };
+    i32 january = minutes_east(first_of(January)), july = minutes_east(first_of(July));
     std::string place = host_zone();
-    int year = t.tm_year + 1900;
     TimeZone z;
     bool found = false;
     if (const char* name = zone_of(place))
-        if (RegNode* n = reg_child(*all, widen(name))) found = load(*n, z, year) && fits(z, january, july);
+        if (RegNode* n = reg_child(*all, widen(name))) found = load(*n, z, int(y)) && fits(z, january, july);
     // A place that is not in the table, or whose rules have changed: any zone with the same time.
     if (!found) {
         reg_load(*all);
         for (auto& k : reg_kids(*all))
-            if ((found = load(*k, z, year) && fits(z, january, july))) break;
+            if ((found = load(*k, z, int(y)) && fits(z, january, july))) break;
     }
     if (!found) {
         z = {};

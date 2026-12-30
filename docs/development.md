@@ -151,6 +151,7 @@ Environment variables for debugging:
 | `POCKETNT_HRTRACE=a.dll,b.dll` | every failing result these modules' status checks see |
 | `POCKETNT_BREAK=a.dll+rva,...` | the registers whenever this code is reached |
 | `POCKETNT_BREAKMEM=1` | with `POCKETNT_BREAK`, also the memory around what `x2` points to |
+| `POCKETNT_NO_COUNTER=1` | on Linux: a read of the processor's cycle counter that the kernel has not replaced ends the program, as it ends some virtual machines |
 | `POCKETNT_WATCH=x,y` | who draws on this point of the screen |
 | `POCKETNT_SCREEN_SIZE=1600x1000` | the size of the screen |
 | `POCKETNT_DPI=168` | the DPI of the session, 96 to 480; 96 if not set |
@@ -298,6 +299,23 @@ All but `test_gpu.sh` run in the Android emulator too, on a Mac with an Apple ch
 Without a phone, `PNT_DIR=… ./scripts/test_local.sh` runs the guest tests on an ARM64 computer with Linux, but for those of the
 GPU, sound and the network. GitHub does that for every pull request, with a Windows that `scripts/get_windows.py` and `pntsetup`
 get from Microsoft and install for the run; nothing of it is kept ([build.yml](../.github/workflows/build.yml) has the steps).
+
+`./scripts/pack_linux.sh` makes the archive for ARM64 Linux ([linux.md](linux.md)) of the kernel, the drivers and the shell that were built before.
+GitHub takes each one through what that document says.
+
+On a Mac with an Apple chip, PocketNT runs in a virtual machine of its own ([macos.md](macos.md)). `macos/protocol.h` is what its two sides say to
+each other, `macos/host` the command, `macos/guest` the only program that is always there. To build the archive, after the kernel, the drivers and
+the shell:
+
+```bash
+./macos/build_linux.sh   # the Linux; needs Docker on a Mac
+./macos/build_guest.sh   # what it starts with; needs mke2fs
+./macos/build_host.sh    # the command, libkrun and gvproxy; needs Rust and Go
+./scripts/pack_macos.sh
+```
+
+GitHub does nothing of this: its Macs offer no virtual machines. Build and test it on yours: `./scripts/test_macos.sh DIR` those of the command, and
+`BUSYBOX=FILE ./scripts/test_macos.sh DIR guest` the guest tests, where DIR is the unpacked archive after `setup.sh`.
 
 `OLD_LINUX=1 ./scripts/test_device.sh` runs the tests without what Linux got after 4.14, as on many phones with Android 10 to 12
 (`kernel/src/oldlinux.hpp`).

@@ -10,6 +10,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "linux.hpp"
+
 namespace pn {
 
 namespace {
@@ -44,10 +46,11 @@ std::string sha1_hex(const std::string& in) {
     return out;
 }
 
-// The first certificate of a PEM file.
-std::string certificate_in(const std::string& pem) {
+// The next certificate of a PEM file; `at` moves behind it.
+std::string certificate_in(const std::string& pem, size_t& at) {
     static const char kBegin[] = "-----BEGIN CERTIFICATE-----";
-    size_t at = pem.find(kBegin), end = pem.find("-----END", at);
+    at = pem.find(kBegin, at);
+    const size_t end = pem.find("-----END", at);
     std::string der;
     if (at == std::string::npos || end == std::string::npos) return der;
     u32 have = 0, bits = 0;
@@ -66,6 +69,21 @@ std::string certificate_in(const std::string& pem) {
 
 std::vector<Root> host_roots() {
     std::vector<Root> roots;
+    auto add = [&](const std::string& der) {
+        // A serialized store element: {property id, encoding, size, data}; 32 is the certificate
+        u32 head[3] = {32, 1, static_cast<u32>(der.size())};
+        Root r;
+        r.name = sha1_hex(der);
+        r.blob.assign(reinterpret_cast<u8*>(head), reinterpret_cast<u8*>(head) + sizeof head);
+        r.blob.insert(r.blob.end(), der.begin(), der.end());
+        roots.push_back(std::move(r));
+    };
+    if (on_linux()) {
+        const std::string all = linux_authorities();
+        size_t at = 0;
+        for (std::string der; !(der = certificate_in(all, at)).empty();) add(der);
+        return roots;
+    }
     for (const char* dir : {"/apex/com.android.conscrypt/cacerts", "/system/etc/security/cacerts"}) {
         DIR* d = opendir(dir);
         if (!d) continue;
@@ -74,15 +92,8 @@ std::vector<Root> host_roots() {
             std::ifstream f(std::string(dir) + "/" + e->d_name);
             std::stringstream text;
             text << f.rdbuf();
-            std::string der = certificate_in(text.str());
-            if (der.empty()) continue;
-            // A serialized store element: {property id, encoding, size, data}; 32 is the certificate
-            u32 head[3] = {32, 1, static_cast<u32>(der.size())};
-            Root r;
-            r.name = sha1_hex(der);
-            r.blob.assign(reinterpret_cast<u8*>(head), reinterpret_cast<u8*>(head) + sizeof head);
-            r.blob.insert(r.blob.end(), der.begin(), der.end());
-            roots.push_back(std::move(r));
+            size_t at = 0;
+            if (const std::string der = certificate_in(text.str(), at); !der.empty()) add(der);
         }
         closedir(d);
         if (!roots.empty()) break;

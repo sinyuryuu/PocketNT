@@ -6,6 +6,7 @@
 #   windows  installs Windows as the app does, from Microsoft's server, and runs the guest tests (tests/guest) on it, on
 #            an ARM64 computer with Linux (scripts/test_local.sh). Windows is gone with the computer when the run ends:
 #            it is never kept, neither as an artifact nor in a cache.
+#   linux    takes the archive for ARM64 Linux as somebody who has just downloaded it, and follows docs/linux.md
 #
 # What needs Android itself is left for a phone: the GPU, sound, the app (docs/development.md).
 # Code of pull requests runs here, so the token can only read, and there are no secrets.
@@ -34,7 +35,7 @@ jobs:
           fetch-depth: 2  # a pull request is checked out as merged: the first parent is what it goes into
       - run: python3 scripts/check_tree.py
       - run: python3 scripts/issue_title.py --test
-      - run: for f in scripts/*.sh; do bash -n "$f" || exit 1; done
+      - run: for f in scripts/*.sh linux/*.sh macos/*.sh scripts/local/macos/adb; do bash -n "$f" || exit 1; done
       - run: python3 -m compileall -q scripts
       - name: What has to run
         id: plan
@@ -43,7 +44,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             files=$(git diff --name-only HEAD^1 HEAD)
             echo "$files"
-            grep -qE '^(kernel|setup|shell|driver|tests|scripts|\.github/workflows)/|/WindowsImage\.java$' <<< "$files" || windows=false
+            grep -qE '^(kernel|setup|shell|driver|tests|scripts|linux|\.github/workflows)/|^docs/linux\.md$|/WindowsImage\.java$' <<< "$files" || windows=false
             grep -qE '^(site|docs|\.github/workflows)/' <<< "$files" || site=false
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -97,6 +98,12 @@ jobs:
             build/android/pocketnt
             build/android/pntsetup
           retention-days: 3
+      - name: Pack it for Linux
+        run: ./scripts/pack_linux.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PocketNT-linux-arm64
+          path: build/PocketNT-linux-arm64.tar.gz
 
   site:
     needs: checks
@@ -168,3 +175,94 @@ jobs:
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority
           OLD_LINUX=1 ./scripts/test_local.sh
+
+  # No checkout, no root, no setting changed: only the archive and what docs/linux.md says.
+  linux:
+    needs: [checks, apk]
+    if: ${{ needs.checks.outputs.windows == 'true' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      POCKETNT_NO_COUNTER: 1  # a read of the cycle counter that was not replaced ends the program
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: PocketNT-linux-arm64
+      - name: What this computer is
+        run: |
+          uname -a; getconf PAGESIZE; id; ulimit -e
+          cat /proc/sys/kernel/yama/ptrace_scope
+          test ! -e /system
+      - name: Unpack it
+        run: |
+          tar -xzf PocketNT-linux-arm64.tar.gz
+          ls -l PocketNT-linux-arm64
+          ! find PocketNT-linux-arm64 -iname '*.esd' -o -iname 'ntdll.dll' | grep .
+      - name: It says what is missing
+        working-directory: PocketNT-linux-arm64
+        run: |
+          code=0; ./pocketnt cmd.exe /c ver 2> said || code=$?
+          cat said; [ $code = 2 ]; grep -q 'There is no Windows' said
+          code=0; ./setup.sh < /dev/null 2> said || code=$?
+          cat said; [ $code = 1 ]; grep -q -- --accept-license said
+      - name: Install Windows
+        working-directory: PocketNT-linux-arm64
+        run: |
+          ./setup.sh --accept-license
+          test ! -e windows-en.esd
+          du -sh rootfs
+      - name: Programs run
+        working-directory: PocketNT-linux-arm64
+        run: |
+          # is NAME EXPECTED-CODE EXPECTED-TEXT COMMAND...: what a command prints has the text (a regular expression), and its code is this.
+          bad=0
+          is() {
+            local name=$1 code=$2 text=$3 got=0 out
+            shift 3
+            out=$(timeout 180 "$@" 2>&1 < /dev/null) || got=$?
+            out=${out//$'\r'/}
+            if [ $got = $code ] && grep -qE -- "$text" <<< "$out"; then echo "ok    $name: $(head -c 200 <<< "$out" | tr '\n' ' ')"
+            else echo "WRONG $name: code $got, not $code, or no \"$text\" in:"; echo "$out"; bad=1; fi
+          }
+          is version 0 'Microsoft Windows \[Version 10\.0\.26300\.' ./pocketnt cmd.exe /c ver
+          is PowerShell 0 '^42 Win32NT$' ./pocketnt powershell.exe -NoProfile -Command '"$(6*7) $([Environment]::OSVersion.Platform)"'
+          is "a code" 7 '^$' ./pocketnt cmd.exe /c exit 7
+          is "a code with 0 in its lowest bits" 1 '^$' ./pocketnt cmd.exe /c exit 256
+          is "PowerShell's code" 3 '^$' ./pocketnt powershell.exe -NoProfile -Command 'exit 3'
+          is "a program that fails" 1 'no-such-file' ./pocketnt findstr.exe x no-such-file
+          is "a program that starts another" 5 '^inner$' ./pocketnt cmd.exe /c 'cmd /c echo inner& cmd /c exit 5'
+          mkdir -p "$RUNNER_TEMP/a folder"
+          cp rootfs/Windows/System32/where.exe "$RUNNER_TEMP/a folder/mine.exe"
+          is "a program of Linux" 0 'cmd\.exe' ./pocketnt "$RUNNER_TEMP/a folder/mine.exe" cmd.exe
+          is "a folder of Linux" 0 '^mine\.exe$' ./pocketnt --cwd "Z:${RUNNER_TEMP//\//\\}\\a folder" cmd.exe /c dir /b
+          (cd / && is "from elsewhere" 0 '^there$' "$OLDPWD/pocketnt" cmd.exe /c echo there; exit $bad) || bad=1
+          is "time zone" 0 '^W\. Europe Standard Time$' env TZ=Europe/Berlin ./pocketnt tzutil.exe /g
+          is "names and certificates" 0 '^HTTP/.* 200' ./pocketnt curl.exe -sSI https://github.com/
+          is "a name of /etc/hosts" 0 '127\.0\.0\.1|::1' ./pocketnt powershell.exe -NoProfile -Command '[Net.Dns]::GetHostAddresses("localhost").IPAddressToString'
+          out=$(printf 'b\r\na\r\n' | timeout 60 ./pocketnt sort.exe | tr -d '\r' | tr '\n' ' ')
+          [ "$out" = "a b " ] && echo "ok    standard input" || { echo "WRONG standard input: $out"; bad=1; }
+          sleep 5
+          if pgrep -a pocketnt; then echo "WRONG something still runs"; bad=1; fi
+          exit $bad
+      - uses: actions/checkout@v4  # only now: the steps before have what a new user has
+        with: {path: source}
+      - name: Ctrl+C, and an end from outside
+        working-directory: PocketNT-linux-arm64
+        run: |
+          python3 ../source/scripts/test_ctrl_c.py ./pocketnt
+          ./pocketnt ping.exe -n 50 127.0.0.1 > /dev/null & sleep 3
+          kill $!
+          sleep 5
+          if pgrep -a pocketnt; then echo "WRONG something still runs"; exit 1; fi
+      - name: On other distributions
+        working-directory: PocketNT-linux-arm64
+        run: |
+          bad=0
+          for image in debian:stable-slim fedora:latest alpine:latest; do
+            got=0
+            out=$(timeout 300 docker run --rm -e POCKETNT_NO_COUNTER --user "$(id -u):$(id -g)" -v "$PWD:/pnt" -w /pnt "$image" \
+              ./pocketnt cmd.exe /c 'ver& exit 7' 2>&1 < /dev/null) || got=$?
+            echo "$image: code $got: $out"
+            [ $got = 7 ] && grep -q 'Microsoft Windows' <<< "$out" || bad=1
+          done
+          exit $bad

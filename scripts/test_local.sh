@@ -21,5 +21,6 @@ if [ ${#names[@]} -eq 0 ]; then
         esac
     done
 fi
+export POCKETNT_NO_COUNTER=1  # nothing may read the cycle counter, which ends some virtual machines (kernel/src/linux.hpp)
 export PNT_DIR NO_BUILD=1 PATH="$PWD/scripts/local:$PATH"
 exec ./scripts/test_device.sh "${names[@]}"

@@ -25,6 +25,7 @@
 #include "nt/power.hpp"
 #include "ke.hpp"
 #include "log.hpp"
+#include "linux.hpp"
 #include "oldcpu.hpp"
 #include "oldlinux.hpp"
 #include "unaligned.hpp"
@@ -327,6 +328,12 @@ static bool emulate_sysreg(ucontext_t* uc) {
     u64 pc = uc->uc_mcontext.pc;
     if (!AddressSpace::get().readable(pc, 4)) return false;
     u32 insn = *gp<u32>(pc);
+    if (on_linux()) {
+        const u32 real = linux_counter(insn);
+        if (real == insn && (insn & 0xFFDFF000) == 0xD51B9000 && linux_no_counter())
+            fatal("[trap] the instruction %08x at %llx was not replaced", insn, (unsigned long long)pc);
+        insn = real;
+    }
     const u32 op = insn & 0xFFF00000;
     const u32 sysreg = (insn >> 5) & 0x7FFF;  // o0:op1:CRn:CRm:op2
     const u32 rt = insn & 0x1F;
