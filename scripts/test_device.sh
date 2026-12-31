@@ -191,7 +191,7 @@ if command -v zig >/dev/null; then
     guest powersettings -lpowrprof
     guest fibers
     guest stackroom -lntdll
-    guest ownguard
+    guest ownguard -fms-extensions -Wno-infinite-recursion
     guest addresses
     guest pieces
     guest unanswered -lrpcrt4

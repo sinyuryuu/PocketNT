@@ -1,5 +1,6 @@
-// Guard pages that a program puts into its own stack, above the TEB's stack limit, as _resetstkoflw and Java do: the stack goes on from
-// there as from the first one, or has come to its end. Only another thread gets an exception for the guard page itself.
+// What a stack does at a guard page, page by page: at one of the program's own above the TEB's stack limit it goes on as from the first
+// one, or has come to its end. Only another thread gets an exception for the guard page itself. A program that asks for room to handle the
+// end has it (SetThreadStackGuarantee), and a fiber's stack comes to an end as a thread's does.
 #include <windows.h>
 #include <cstdio>
 #include <cstring>
@@ -74,10 +75,57 @@ static DWORD WINAPI of_another(void*) {
     printf("in the stack of another thread: %lx\n", code);
     return 0;
 }
+__attribute__((noinline)) static int down(int n) {
+    volatile char room[500];
+    room[n % 500] = (char)n;
+    return down(n + 1) + room[(n + 7) % 500];
+}
+static DWORD left(EXCEPTION_POINTERS* e, char* lowest, DWORD* bytes) {
+#ifdef __x86_64__
+    *bytes = (DWORD)((char*)e->ContextRecord->Rsp - lowest);
+#else
+    *bytes = (DWORD)((char*)e->ContextRecord->Sp - lowest);
+#endif
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+static DWORD overflow(DWORD* bytes) {
+    char* lowest = low();
+    __try {
+        down(0);
+    } __except (left(GetExceptionInformation(), lowest, bytes)) {
+        return GetExceptionCode();
+    }
+    return 0;
+}
+static DWORD WINAPI guaranteed(void*) {
+    ULONG room = 0x10000;
+    DWORD bytes = 0;
+    const BOOL ok = SetThreadStackGuarantee(&room);
+    const DWORD code = overflow(&bytes);
+    printf("64 KB asked for %d: %lx, they are there %d\n", ok, code, bytes >= 0x10000);
+    return 0;
+}
+static void* g_back;
+static void CALLBACK fiber(void*) {
+    DWORD bytes;
+    const DWORD first = overflow(&bytes);
+    const int again = _resetstkoflw();
+    printf("in a fiber: %lx, made anew %d, again: %lx\n", first, again != 0, overflow(&bytes));
+    SwitchToFiber(g_back);
+}
+static DWORD WINAPI fibers(void*) {
+    g_back = ConvertThreadToFiber(nullptr);
+    char* const before = limit();
+    void* f = CreateFiberEx(0, 0x40000, 0, fiber, nullptr);
+    SwitchToFiber(f);
+    printf("back in the thread, its limit as before %d\n", limit() == before);
+    DeleteFiber(f);
+    return 0;
+}
 int main() {
-    AddVectoredExceptionHandler(1, handler);
-    LPTHREAD_START_ROUTINE all[] = {middle, end, reset, of_another};
+    LPTHREAD_START_ROUTINE all[] = {guaranteed, fibers, middle, end, reset, of_another};
     for (LPTHREAD_START_ROUTINE f : all) {
+        if (f == middle) AddVectoredExceptionHandler(1, handler);
         HANDLE t = CreateThread(0, 1 << 20, f, 0, STACK_SIZE_PARAM_IS_A_RESERVATION, 0);
         WaitForSingleObject(t, INFINITE);
         CloseHandle(t);
