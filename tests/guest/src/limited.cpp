@@ -1,5 +1,6 @@
 // A program started without an administrator's rights: what it is told about itself, and that its children are the same.
 #include <windows.h>
+#include <sddl.h>
 #include <winioctl.h>
 #include <winsafer.h>
 
@@ -63,6 +64,21 @@ static void start(HANDLE t, const wchar_t* what) {
     WaitForSingleObject(pi.hProcess, 20000);
 }
 
+// Nobody: what a thread is that hides who it is.
+static void anonymous() {
+    const BOOL ok = ImpersonateAnonymousToken(GetCurrentThread());
+    HANDLE t = nullptr;
+    const BOOL opened = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &t);
+    alignas(8) BYTE b[256];
+    DWORD n = 0, level = 9;
+    LPWSTR sid = nullptr;
+    if (GetTokenInformation(t, TokenUser, b, sizeof b, &n)) ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(b)->User.Sid, &sid);
+    GetTokenInformation(t, TokenImpersonationLevel, &level, sizeof level, &n);
+    RevertToSelf();
+    const BOOL again = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &t);
+    printf("nobody: %d, a token %d, %ls, level %lu; afterwards %d, error %lu\n", ok, opened, sid ? sid : L"?", level, again, GetLastError());
+}
+
 int main(int argc, char** argv) {
     setvbuf(stdout, nullptr, _IONBF, 0);
     HANDLE t = nullptr;
@@ -90,4 +106,5 @@ int main(int argc, char** argv) {
          SaferComputeTokenFromLevel(l, nullptr, &safer, 0, nullptr);
     printf("a level for normal users: %d\n", ok);
     who("safer", safer);
+    anonymous();
 }

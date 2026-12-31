@@ -1,8 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 800" width="1600" height="800" role="img" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><title>PocketNT from top to bottom: Windows programs, Windows&#x27; DLLs, PocketNT, Android</title><defs><linearGradient id="coral" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a76"/><stop offset="1" stop-color="#ffb3a7"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ffe48a"/></linearGradient><linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5cc8ff"/><stop offset="1" stop-color="#8fe3ff"/></linearGradient><linearGradient id="lime" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a5e65a"/><stop offset="1" stop-color="#cdf28a"/></linearGradient></defs>
-<rect width="1600" height="800" rx="36" fill="#fff9ec"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 894" width="1600" height="894" role="img" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"><title>PocketNT from top to bottom: Windows programs, Windows&#x27; DLLs, PocketNT, and below it Android, Linux (beta) or macOS (beta)</title><defs><linearGradient id="coral" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff9a76"/><stop offset="1" stop-color="#ffb3a7"/></linearGradient><linearGradient id="sun" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ffd23f"/><stop offset="1" stop-color="#ffe48a"/></linearGradient><linearGradient id="sky" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#5cc8ff"/><stop offset="1" stop-color="#8fe3ff"/></linearGradient><linearGradient id="lime" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#a5e65a"/><stop offset="1" stop-color="#cdf28a"/></linearGradient></defs>
+<rect width="1600" height="894" rx="36" fill="#fff9ec"/>
 <rect x="40" y="36" width="1520" height="112" rx="28" fill="url(#coral)"/>
 <text x="72" y="86.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Programs</text>
-<text x="72" y="120.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">unmodified, ARM64 or x64</text>
+<text x="72" y="120.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">ARM64, x64 and x86</text>
 <rect x="390.0" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
 <text x="497.8" y="101.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">File Explorer</text>
 <rect x="621.6" y="54" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
@@ -32,7 +32,7 @@
 <text x="1424.2" y="213.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">shell32</text>
 <text x="1424.2" y="244.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">desktop</text>
 <rect x="470.0" y="286" width="660" height="40" rx="20" fill="#fff" stroke="#ffd9a8" stroke-width="2"/>
-<text x="800.0" y="314" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">System calls (svc), caught with seccomp</text>
+<text x="800.0" y="314" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">System calls, caught with seccomp</text>
 <path d="M380.0 285v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 <path d="M1220.0 285v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
 <rect x="40" y="338" width="1520" height="250" rx="28" fill="url(#sky)"/>
@@ -69,25 +69,39 @@
 <rect x="1316.4" y="471" width="215.6" height="97" rx="18" fill="#fff" fill-opacity=".88"/>
 <text x="1424.2" y="514.5" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Shell</text>
 <text x="1424.2" y="545.5" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">Start, taskbar</text>
-<rect x="470.0" y="600" width="660" height="40" rx="20" fill="#fff" stroke="#ffd9a8" stroke-width="2"/>
-<text x="800.0" y="628" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">An ordinary app: no root, no virtual machine</text>
-<path d="M380.0 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M1220.0 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="40" y="652" width="1520" height="112" rx="28" fill="url(#lime)"/>
-<text x="72" y="702.0" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Android</text>
-<text x="72" y="736.0" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">on the phone&#x27;s own CPU</text>
-<rect x="390.0" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
-<text x="497.8" y="717.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Linux kernel</text>
-<rect x="621.6" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
-<text x="729.4" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Vulkan</text>
-<text x="729.4" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">GPU driver</text>
-<rect x="853.2" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
-<text x="961.0" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">AAudio</text>
-<text x="961.0" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">sound</text>
-<rect x="1084.8" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
-<text x="1192.6" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Touch</text>
-<text x="1192.6" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">and keyboard</text>
-<rect x="1316.4" y="670" width="215.6" height="76" rx="18" fill="#fff" fill-opacity=".88"/>
-<text x="1424.2" y="703.0" font-size="26" font-weight="600" text-anchor="middle" fill="#33302b">Storage</text>
-<text x="1424.2" y="734.0" font-size="21" font-weight="400" text-anchor="middle" fill="#33302b">phone&#x27;s files</text>
+<rect x="330" y="600" width="940" height="40" rx="20" fill="#fff" stroke="#ffd9a8" stroke-width="2"/>
+<text x="800" y="628" font-size="23" font-weight="600" text-anchor="middle" fill="#33302b">Ordinary processes, no root. No virtual machine on Android and Linux</text>
+<path d="M260 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M1340 599v42m-9 -10l9 10l9 -10m-18 -22l9 -10l9 10" fill="none" stroke="#ff9f43" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="40" y="652" width="496" height="206" rx="28" fill="url(#lime)"/>
+<text x="68" y="702" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Android</text>
+<text x="68" y="736" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">Phones and tablets, ARM64</text>
+<rect x="60" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="133" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Linux</text>
+<rect x="214" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="287" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Vulkan</text>
+<rect x="368" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="441" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">AAudio</text>
+<rect x="552" y="652" width="496" height="206" rx="28" fill="url(#lime)"/>
+<text x="580" y="702" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">Linux</text>
+<rect x="730" y="672" width="92" height="40" rx="20" fill="url(#sun)"/>
+<text x="776" y="700" font-size="24" font-weight="700" text-anchor="middle" fill="#33302b">Beta</text>
+<text x="580" y="736" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">Computers, ARM64 and x64</text>
+<rect x="572" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="645" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Linux</text>
+<rect x="726" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="799" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Vulkan</text>
+<rect x="880" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="953" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">PipeWire</text>
+<rect x="1064" y="652" width="496" height="206" rx="28" fill="url(#lime)"/>
+<text x="1092" y="702" font-size="36" font-weight="700" text-anchor="start" fill="#33302b">macOS</text>
+<rect x="1242" y="672" width="92" height="40" rx="20" fill="url(#sun)"/>
+<text x="1288" y="700" font-size="24" font-weight="700" text-anchor="middle" fill="#33302b">Beta</text>
+<text x="1092" y="736" font-size="23" font-weight="400" text-anchor="start" fill="#33302b">Macs with an Apple chip</text>
+<rect x="1084" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1157" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Linux VM</text>
+<rect x="1238" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1311" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Metal</text>
+<rect x="1392" y="756" width="146" height="80" rx="18" fill="#fff" fill-opacity=".88"/>
+<text x="1465" y="804" font-size="25" font-weight="600" text-anchor="middle" fill="#33302b">Core Audio</text>
 </svg>

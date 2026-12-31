@@ -907,10 +907,40 @@ bool Channel::draw() {
         cv.part = all || first || w->over_by != id ? Rect{0, 0, cx, cy} : difference(before->second, cv.all);
         w->over_by = id;
         // Drawn aside first: only what is different from before goes to the screen.
-        for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
-        for (auto& p : cv.all) {
-            put(cv, p);
-            p.frame = nullptr;
+        size_t first_put = 0;
+        if (!cv.all.empty() && !cv.part.empty()) {
+            auto& p0 = cv.all[0];
+            if (!p0.inverts && p0.frame && p0.at.left <= cv.part.left && p0.at.top <= cv.part.top &&
+                p0.at.right >= cv.part.right && p0.at.bottom >= cv.part.bottom) {
+                const float pw = p0.to.r - p0.to.l, ph = p0.to.b - p0.to.t;
+                const u32 k = static_cast<u32>(std::lround(std::min(p0.opacity, 1.f) * 256));
+                const float sx = pw > 0 ? (p0.from.r - p0.from.l) / pw : 0, sy = ph > 0 ? (p0.from.b - p0.from.t) / ph : 0;
+                if (k == 256 && p0.m.a == 1 && p0.m.d == 1 && p0.m.b == 0 && p0.m.c == 0 &&
+                    std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f) {
+                    const i32 dx = i32(std::lround(p0.from.l - p0.to.l - p0.m.x));
+                    const i32 dy = i32(std::lround(p0.from.t - p0.to.t - p0.m.y));
+                    const Frame& f = *p0.frame;
+                    if (-dx <= cv.part.left && f.width - dx >= cv.part.right &&
+                        -dy <= cv.part.top && f.height - dy >= cv.part.bottom) {
+                        const i32 w = cv.part.width();
+                        const u32 solid = f.opaque ? 0xFF000000 : 0;
+                        for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
+                            const u32* s = f.row(y + dy) + (cv.part.left + dx);
+                            u32* d = cv.px + size_t(y) * cx + cv.part.left;
+                            if (solid) over_row(d, s, w, solid);
+                            else std::memcpy(d, s, size_t(w) * 4);
+                        }
+                        p0.frame = nullptr;
+                        first_put = 1;
+                    }
+                }
+            }
+        }
+        if (first_put == 0)
+            for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
+        for (size_t i = first_put; i < cv.all.size(); ++i) {
+            put(cv, cv.all[i]);
+            cv.all[i].frame = nullptr;
         }
         before->second = std::move(cv.all);
         Rect r{cx, cy, 0, 0};

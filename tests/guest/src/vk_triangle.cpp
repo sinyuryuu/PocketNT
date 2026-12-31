@@ -30,11 +30,11 @@ struct TriangleResult {
 using PFN_RunTriangle = VkResult(VKAPI_CALL*)(VkPhysicalDevice, TriangleResult*);
 
 int main() {
+    HMODULE icd = nullptr;
 #ifdef __x86_64__
-    HMODULE icd = LoadLibraryW(L"pntvk64.dll");
-#else
-    HMODULE icd = LoadLibraryW(L"pntvk.dll");
+    icd = LoadLibraryW(L"pntvk64.dll");  // beside the one for ARM64
 #endif
+    if (!icd) icd = LoadLibraryW(L"pntvk.dll");
     if (!icd) {
         std::printf("pntvk.dll not found (error %lu)\n", GetLastError());
         return 1;

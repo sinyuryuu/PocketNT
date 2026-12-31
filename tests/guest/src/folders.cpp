@@ -2,6 +2,19 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <cstdio>
+#include <string>
+
+// "." and ".." are in every folder, also in an empty one, but not in a drive's first.
+static void listed(const char* what, const wchar_t* pattern) {
+    WIN32_FIND_DATAW d;
+    const HANDLE h = FindFirstFileW(pattern, &d);
+    if (h == INVALID_HANDLE_VALUE) return void(printf("%s: error %lu\n", what, GetLastError()));
+    int dots = 0, others = 0;
+    do ++(wcscmp(d.cFileName, L".") && wcscmp(d.cFileName, L"..") ? others : dots);
+    while (FindNextFileW(h, &d));
+    FindClose(h);
+    printf("%s: %d and %s\n", what, dots, others ? "others" : "nothing else");
+}
 
 int main() {
     const struct { int id; const char* name; } folders[] = {
@@ -20,4 +33,12 @@ int main() {
     const HRESULT hr = SHGetKnownFolderPath(FOLDERID_PublicDownloads, 0, nullptr, &downloads);
     printf("public downloads: %s\n", SUCCEEDED(hr) ? "there" : "missing");
     CoTaskMemFree(downloads);
+    wchar_t path[MAX_PATH];
+    GetTempPathW(MAX_PATH, path);
+    wcscat(path, L"pnt-empty");
+    CreateDirectoryW(path, nullptr);
+    listed("an empty folder", (std::wstring(path) + L"\\*").c_str());
+    RemoveDirectoryW(path);
+    listed("C:", L"C:\\*");
+    listed("Windows", L"C:\\Windows\\*");
 }

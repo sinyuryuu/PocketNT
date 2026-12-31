@@ -15,7 +15,8 @@ case $what in
             names="$names '$f'"
             shift
         done
-        there "cp $names '$to'" ;;
+        # Another script may put a new one in the place of a file just now: the Linux does not find it for a moment.
+        there "cp $names '$to' 2>/dev/null || { sleep 1; cp $names '$to'; }" ;;
 esac
 echo "adb stand-in: $what?" >&2
 exit 2

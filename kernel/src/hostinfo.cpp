@@ -290,6 +290,17 @@ u32 host_cpu_max_mhz(u32 i) {
             at = static_cast<size_t>(end - list.c_str());
         }
     }
+#ifdef __x86_64__
+    // A virtual machine says nothing of that. BogoMIPS are twice the clock that the time is counted with, which is the nominal one.
+    if (!mhz) {
+        static const u32 nominal = [] {
+            const std::string info = slurp("/proc/cpuinfo");
+            const size_t at = info.find("bogomips"), colon = at == std::string::npos ? at : info.find(':', at);
+            return colon == std::string::npos ? 0u : static_cast<u32>(std::strtod(info.c_str() + colon + 1, nullptr) / 2 + 0.5);
+        }();
+        mhz = nominal;
+    }
+#endif
     return mhz;
 }
 

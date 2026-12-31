@@ -34,16 +34,18 @@ struct Header {
     u32 level_11_1;          // the GPU has what feature level 11.1 asks for
     u64 timestamp_frequency;
     u8 formats[192];         // Features of each DXGI format
+    volatile u32 answers, answer;  // Remote: how many arenas were asked for and answered, and the number of the last one or 0
 };
-enum Features : u8 { Sampled = 1, Target = 2, Blendable = 4, Depth = 8, Vertex = 16, Storage = 32, Decoded = 64, Filtered = 128 };
+enum Features : u8 { Sampled = 1, Target = 2, Blendable = 4, Depth = 8, Vertex = 16, Storage = 32, NoBuffers = 64, Filtered = 128 };
 
 // D3DKMTEscape on the GPU adapter: driver-private data for the kernel.
 struct Escape {
     static constexpr u32 kMagic = 0x47544E50;  // "PNTG"
-    enum : u32 { Connect = 1, AddArena, Wake, Wait, Known };
+    enum : u32 { Connect = 1, AddArena, Wake, Wait, Known, Shown };
     u32 magic, op;
     u32 a, b;   // AddArena: kind, and out its number. Wait: the submission, milliseconds. Known: a shared allocation, and out
-                // whether a device or a handle still holds it
+                // whether a device or a handle still holds it. Shown: waits up to a microseconds (~0: as long as it takes) until the
+                // kernel has read every frame presented, and out for how many microseconds the last one has been in its window
     u64 p;      // Connect: out the ring's address. AddArena: size, and out its address
 };
 
@@ -51,6 +53,15 @@ struct Escape {
 struct ArenaRequest {
     u32 kind, pad;
     u64 size;
+};
+// Where the Vulkan process is outside of the virtual machine that Windows is in (macos/): the shared memory is in files that
+// both have mapped, and this goes through a stream. Info is answered with the DeviceInfo. Otherwise what comes back are single
+// bytes, each of which only says that something in the header has changed.
+struct Remote {
+    enum : u32 { Ring, Wake, Arena, Info };
+    u32 what, kind;
+    u64 size;
+    char file[48];
 };
 enum ArenaKind : u32 {
     Upload,    // write-combined: fast to write, slow to read

@@ -646,10 +646,10 @@ NTSYS(NtUserUpdateLayeredWindow) {
         const i32 fx = c.arg(5) ? gp<i32>(c.arg(5))[0] : 0, fy = c.arg(5) ? gp<i32>(c.arg(5))[1] : 0;
         const Rect part = on_surface(*src, Rect{fx, fy, fx + cx, fy + cy});
         const i32 sx = part.left, sy = part.top;
-        for (i32 j = 0; j < std::min(cy, w->surf_h); ++j)
-            for (i32 i = 0; i < std::min(cx, w->surf_w); ++i)
-                if (sx + i >= 0 && sx + i < src->surface->width && sy + j >= 0 && sy + j < src->surface->height)
-                    w->surf[size_t(j) * w->surf_w + i] = src->surface->row(sy + j)[sx + i];
+        Bitmap& from = *src->surface;
+        const Rect to = intersect(Rect{0, 0, std::min(cx, w->surf_w), std::min(cy, w->surf_h)}, Rect{-sx, -sy, from.width - sx, from.height - sy});
+        for (i32 j = to.top; j < to.bottom; ++j)
+            std::memmove(w->surf + size_t(j) * w->surf_w + to.left, from.row(sy + j) + sx + to.left, size_t(to.width()) * 4);
     }
     if (!w->own_picture) w->own_picture = true, ++layout_generation();  // its DCs draw no more
     u32 fl = c.arg32(8);
@@ -1022,6 +1022,12 @@ NTSYS(NtUserCreateActivationObject) {
     return 1;
 }
 NTSYS(NtUserEnableMouseInPointerForWindow) { return 1; }
+NTSYS(NtUserDisableThreadIme) { return 1; }
+NTSYS(NtUserGetWindowDisplayAffinity) {
+    if (!window(c.arg(0)) || !c.arg(1)) return 0;
+    *gp<u32>(c.arg(1)) = 0;  // WDA_NONE
+    return 1;
+}
 
 // NtUserGetCurrentInputMessageSource(INPUT_MESSAGE_SOURCE*): what the message came from that the thread took last. A finger
 // is a mouse here, as in the messages themselves.

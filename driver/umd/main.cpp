@@ -37,6 +37,7 @@ struct Surface {  // of a resource that is shown: a copy the kernel can read
     Slice memory;
     UINT allocation = 0;
     u32 pitch = 0;
+    u32 serial = 0;  // the submission that has the frame written there
 };
 struct Resource {
     u32 id;
@@ -48,6 +49,7 @@ struct Resource {
     Slice written;    // how many bytes stream output has put in this buffer
     Slice memory;     // a buffer's, a staging or dynamic texture's
     Slice shown;      // of a swap chain's last buffer: the frame that is on the screen, as the present has copied it
+    u32 shown_busy;   // the submission that copies it there
     u32 busy;         // the last submission that uses a staging resource
     u32 mapped;       // which part of a dynamic texture
     Surface* surface;
@@ -132,6 +134,9 @@ struct Device {
     Resource* streams[4];
     Resource* vertices;      // in slot 0, for DrawAuto
     UINT vertex_stride, vertex_offset;
+    UINT kept;               // how long the last present kept the program once its frame was sent, in microseconds
+    int spare[4];            // of the last frames: how much longer it could have, before the GPU had to wait for the next frame
+    UINT presents;
 
     void error(HRESULT e) { reinterpret_cast<void (WINAPI*)(Handle, HRESULT)>(callbacks[0])(core, e); }
 };
@@ -239,11 +244,11 @@ struct AllocateArgs { const void* data; UINT size; HANDLE resource; UINT kernel_
 // Images that several devices use: how many do, and which of those that had this number it is. One that no device uses is
 // kept for as long as the kernel knows its allocation: a handle to it can still be opened. Under the client's lock.
 struct Shares {
-    struct One { u32 image, serial, users, allocation; };
+    struct One { u32 image, colors, serial, users, allocation; };
     std::vector<One> all;
     u32 serial = 0;
-    u32 add(u32 image) {
-        all.push_back({image, ++serial, 1, 0});
+    u32 add(u32 image, u32 colors = 0) {
+        all.push_back({image, colors, ++serial, 1, 0});
         return serial;
     }
     One* find(u32 image) {
@@ -262,6 +267,7 @@ struct Shares {
             if (One o = all[i]; !o.users && !(o.allocation && u.c.known(o.allocation))) {
                 u.object(Op::DestroyImage, o.image);
                 u.c.free_id(Images, o.image);
+                if (o.colors) u.object(Op::DestroyImage, o.colors), u.c.free_id(Images, o.colors);
                 all.erase(all.begin() + long(i));
             } else {
                 ++i;
@@ -270,7 +276,7 @@ struct Shares {
 } g_shares;
 struct SharedTexture {
     UINT what[8];
-    UINT process, image, serial, dimension, depth, mips, layers, samples, bind;
+    UINT process, image, colors, serial, dimension, depth, mips, layers, samples, bind;
 };
 
 // Memory the kernel can show, and the kernel's object for it.
@@ -279,16 +285,17 @@ HRESULT make_surface(Device& d, Resource& r, HANDLE runtime) {
     u32 share = 0;
     auto part = r.part(0);
     s->pitch = part.row;
+    const u32 bytes = planar(r.format) ? part.slice + r.plane_of(1).part(0).slice : part.slice;
     {
         Use u(d);
-        s->memory = u.c.take(part.slice, Readback);
-        if (runtime && s->memory) g_shares.sweep(u), share = g_shares.add(r.id);
+        s->memory = u.c.take(bytes, Readback);
+        if (runtime && s->memory) g_shares.sweep(u), share = g_shares.add(r.id, r.colors);
     }
     HRESULT e = E_OUTOFMEMORY;
     if (s->memory) {
         // First as the kernel's Object::what, then what another device needs that opens it.
-        SharedTexture what{{0, r.width, r.height, 1, r.format, s->pitch, part.slice, 1},
-                           GetCurrentProcessId(), r.id, share, r.dimension, r.depth, r.mips, r.layers, r.samples, r.bind};
+        SharedTexture what{{0, r.width, r.height, 1, r.format, s->pitch, bytes, 1},
+                           GetCurrentProcessId(), r.id, r.colors, share, r.dimension, r.depth, r.mips, r.layers, r.samples, r.bind};
         AllocationInfo info{0, d.client->at(s->memory), &what, sizeof what, 0, 0};
         AllocateArgs al{nullptr, 0, runtime, 0, 1, &info};
         e = reinterpret_cast<HRESULT (WINAPI*)(HANDLE, AllocateArgs*)>(d.kernel[0])(d.runtime.p, &al);
@@ -370,7 +377,7 @@ void WINAPI create_resource(Handle h, const CreateResourceArgs* a, Handle to, Ha
     }
     auto& r = *static_cast<Resource*>(to.p);
     // What is shared (2, or one of the later kinds) or shown has to be known to the kernel.
-    if ((a->misc & 2) && !r.buffer && r.id && !r.colors) make_surface(dev(h), r, runtime.p);
+    if ((a->misc & 2) && !r.buffer && r.id) make_surface(dev(h), r, runtime.p);
 }
 
 struct OpenedAllocation { UINT handle; const SharedTexture* data; UINT size; };  // D3DDDI_OPENALLOCATIONINFO, and how its successor begins
@@ -392,6 +399,7 @@ void WINAPI open_resource(Handle h, const OpenResourceArgs* a, Handle to, Handle
         return u.d.error(E_INVALIDARG);
     }
     r.id = t->image;
+    r.colors = t->colors;
     r.width = t->what[1], r.height = t->what[2], r.format = t->what[4];
     r.dimension = t->dimension, r.depth = t->depth, r.mips = t->mips, r.layers = t->layers, r.samples = t->samples, r.bind = t->bind;
     r.gpu_writes = true;
@@ -417,6 +425,7 @@ void WINAPI destroy_resource(Handle h, Handle o) {
         }
         u.c.give(r.memory);
         if (r.surface) {
+            u.c.shown(2000000);  // the kernel may still read its last frame; no longer, should the GPU's process hang
             u.c.give(r.surface->memory);
             allocation = r.surface->allocation;
             delete r.surface;
@@ -531,7 +540,7 @@ void copy_part(Use& u, Resource& to, u32 to_sub, u32 x, u32 y, u32 z, Resource& 
     }
     if (from.shown) {
         Resource frame = from;
-        frame.staging = true, frame.tight = true, frame.memory = from.shown, frame.shown = {}, frame.busy = 0;
+        frame.staging = true, frame.tight = true, frame.memory = from.shown, frame.shown = {}, frame.busy = from.shown_busy;
         return copy_part(u, to, to_sub, x, y, z, frame, from_sub, box);
     }
     if (planar(from.format) && planar(to.format)) {
@@ -1101,7 +1110,7 @@ void WINAPI format_support(Handle h, UINT f, UINT* caps) {
     if (x & Blendable) r |= 4;
     if (x & Vertex) r |= 0x100;
     if (x & Storage) r |= 0x200;
-    if (x & (Vertex | Sampled)) r |= 0x400;
+    if (x & (Vertex | Sampled) && !(x & NoBuffers)) r |= 0x400;
     *caps = r ? r : 0x80000000;
 }
 void WINAPI sample_quality(Handle h, UINT f, UINT count, UINT* levels) {
@@ -1180,6 +1189,18 @@ struct PresentCallbackArgs {  // DXGIDDICB_PRESENT
     UINT interval;
 };
 
+LONGLONG ticks() {
+    LARGE_INTEGER t;
+    QueryPerformanceCounter(&t);
+    return t.QuadPart;
+}
+int microseconds_since(LONGLONG then) {  // a second at the most
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    const LONGLONG us = (ticks() - then) * 1000000 / f.QuadPart;
+    return us < 1000000 ? int(us) : 1000000;
+}
+
 // Has a picture copied to where the kernel can read it.
 HRESULT copy_out(Device& d, Resource& r, UINT sub) {
     if (!r.surface)
@@ -1193,8 +1214,16 @@ HRESULT copy_out(Device& d, Resource& r, UINT sub) {
 HRESULT WINAPI present(PresentArgs* a) {
     Device& d = dev(a->device);
     auto& r = *static_cast<Resource*>(a->from.p);
+    // The GPU starts on the frame, and nobody waits for it here: the kernel does, in the call or after it (NtGdiDdDDIPresent), while
+    // the program records the next frame. There is one copy for the kernel to read, so the frame before has to be read first.
+    const LONGLONG came = ticks();
+    const u32 ago = d.client->shown();
+    // The program came that long before the GPU was free, or after it. With the time the last present kept it, that is how long a
+    // present can keep the program without the GPU waiting for the next frame.
+    d.spare[d.presents++ % 4] = int(d.kept) + (ago ? -int(min_u(ago, 1000000)) : microseconds_since(came));
     if (HRESULT e = copy_out(d, r, a->from_sub); e < 0) return e;
-    if (Use u(d); !u.c.wait(u.c.serial())) return HRESULT(0x887A0005);
+    if (Use u(d); r.surface->serial = u.c.flush(), u.c.lost()) return HRESULT(0x887A0005);
+    const LONGLONG sent = ticks();
     PresentCallbackArgs p;
     memset(&p, 0, sizeof p);
     p.from = r.surface->allocation;
@@ -1204,7 +1233,17 @@ HRESULT WINAPI present(PresentArgs* a) {
     }
     p.dxgi = a->context;
     p.context = d.present;
-    return reinterpret_cast<HRESULT (WINAPI*)(HANDLE, PresentCallbackArgs*)>(d.dxgi[0])(d.runtime.p, &p);
+    const HRESULT e = reinterpret_cast<HRESULT (WINAPI*)(HANDLE, PresentCallbackArgs*)>(d.dxgi[0])(d.runtime.p, &p);
+    // A program that is faster than the GPU would record its next frame at once and then wait above to send it: no more frames a
+    // second, and each one a frame older when it is seen. So it is kept here for as long as it would wait there, by the least of
+    // the last four frames, less an eighth and a millisecond as frames differ: its next frame is recorded as late as the GPU
+    // allows, with the newest input. A program that is slower than the GPU is not kept.
+    int keep = d.spare[0];
+    for (int s : d.spare) keep = s < keep ? s : keep;
+    keep -= keep / 8 + 1000 + microseconds_since(sent);
+    if (keep > 0) d.client->shown(u32(keep));
+    d.kept = UINT(microseconds_since(sent));
+    return e;
 }
 struct Surface1 { Handle resource; UINT sub; };
 struct Present1Args {  // DXGI_DDI_ARG_PRESENT1
@@ -1229,7 +1268,7 @@ HRESULT WINAPI rotate(RotateArgs* a) {
     // A present copies, so the first buffer stays what is drawn to. The last one is now the frame that was shown: if the next one is
     // new in parts only, Direct3D takes from there what else has changed since the buffer was drawn to.
     auto &first = *static_cast<Resource*>(a->resources[0].p), &last = *static_cast<Resource*>(a->resources[a->count - 1].p);
-    if (&first != &last && first.surface) last.shown = first.surface->memory;
+    if (&first != &last && first.surface) last.shown = first.surface->memory, last.shown_busy = first.surface->serial;
     return S_OK;
 }
 struct GammaCaps { BOOL scale; float max, min; UINT points; float at[1025]; };

@@ -211,29 +211,31 @@ static DWORD WINAPI worker(void* arg) {
 }
 
 static void together(u64 count, bool stop) {
-    memset(&g, 0, sizeof g);
-    HANDLE t[4];
-    for (auto& h : t) h = CreateThread(nullptr, 0, worker, (void*)count, 0, nullptr);
-    int outside = 0, stops = 0;
-    while (stop && WaitForMultipleObjects(4, t, TRUE, 0) == WAIT_TIMEOUT)
-        for (auto h : t) {
-            if (SuspendThread(h) == (DWORD)-1) continue;
-            CONTEXT c;
-            c.ContextFlags = CONTEXT_FULL;
-            if (GetThreadContext(h, &c)) {
+    int outside = 0, stops = 0, rounds = 0;
+    do {  // on a busy computer all four may be done before the first of them is stopped
+        memset(&g, 0, sizeof g);
+        HANDLE t[4];
+        for (auto& h : t) h = CreateThread(nullptr, 0, worker, (void*)count, 0, nullptr);
+        while (stop && WaitForMultipleObjects(4, t, TRUE, 0) == WAIT_TIMEOUT)
+            for (auto h : t) {
+                if (SuspendThread(h) == (DWORD)-1) continue;
+                CONTEXT c;
+                c.ContextFlags = CONTEXT_FULL;
+                if (GetThreadContext(h, &c)) {
 #ifdef __aarch64__
-                const void* at = (void*)c.Pc;
+                    const void* at = (void*)c.Pc;
 #else
-                const void* at = (void*)c.Rip;
+                    const void* at = (void*)c.Rip;
 #endif
-                HMODULE m = nullptr;
-                ++stops;
-                outside += !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &m);
+                    HMODULE m = nullptr;
+                    ++stops;
+                    outside += !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCWSTR)at, &m);
+                }
+                ResumeThread(h);
             }
-            ResumeThread(h);
-        }
-    WaitForMultipleObjects(4, t, TRUE, INFINITE);
-    for (auto h : t) CloseHandle(h);
+        WaitForMultipleObjects(4, t, TRUE, INFINITE);
+        for (auto h : t) CloseHandle(h);
+    } while (stop && !stops && ++rounds < 50);
     const u64 n = 4 * count;
     printf("%s: %s, %s, %s\n", stop ? "four threads that are stopped again and again" : "four threads", g.added == n ? "added" : "ADDED WRONG",
            g.compared == 3 * n ? "compared" : "COMPARED WRONG", g.pair[0] == n && g.pair[1] == 2 * n ? "in pairs" : "PAIRS WRONG");

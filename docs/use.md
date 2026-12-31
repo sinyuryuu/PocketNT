@@ -1,5 +1,8 @@
 # Use
 
+This page is about phones and tablets. The keys, the clipboard and the files on a computer are on the pages for [Linux](linux.md#the-desktop) and
+[the Mac](macos.md#the-app), both in beta.
+
 ## Touch
 
 | You do | Windows gets |
@@ -18,6 +21,9 @@
 
 Three and four fingers work while the picture is not zoomed, and only where Android does not take them for itself: many phones
 make a screenshot with three. Their settings can turn that off.
+
+A window that you drag by its title bar to the left or right edge of the screen gets that half of it, unless the screen is upright, and at the
+top all of it. Dragged away, it has its size back.
 
 The **keyboard** appears when you tap where text goes, in Edge too, with a row for Esc, Tab, Ctrl, Alt and other keys above it.
 Android's Back closes it. Under *More* are two other ways to open it: *Keyboard button on the screen*, a button that can be drawn to where you like it, and
@@ -55,7 +61,20 @@ directly; the choice is remembered. While the mouse is on, the three- and four-f
 ## Keyboard, mouse and trackpad
 
 What you connect to the phone works in Windows. On a trackpad two fingers scroll, and moving them apart or together zooms, where the program can
-do that. Android keeps some shortcuts for itself; from Android 17 on, Win and Alt+Tab come to Windows. A keyboard types with the layout chosen in Android.
+do that. Android keeps some shortcuts for itself; from Android 17 on, Win and Alt+Tab come to Windows.
+
+On the default Windows keyboard, a physical keyboard types with the layout chosen in Android. To use another Windows keyboard,
+open **More → Additional Windows keyboards**, select the keyboards you want and save. Save your work before restarting Windows.
+This uses keyboard files already in Windows and needs no language pack. In a Windows program, press and release **Alt+Shift**
+to change languages. Android keeps **Alt+Space**, **Ctrl+Space** and **Meta+Space**.
+
+For paragraph direction in editors that support it, hold **Ctrl** and tap **Right Shift** for right-to-left or **Left Shift**
+for left-to-right. The current keyboard stays selected. One Hebrew keyboard is enough.
+
+To also cycle keyboards with Ctrl+Shift, turn on *Ctrl+Shift also switches keyboards within a language* in the same menu.
+This option is off by default because it can change the keyboard when you set paragraph direction. For example, with *Hebrew*
+and *Hebrew Standard* selected, **Alt+Shift** takes you to Hebrew and **Ctrl+Shift** cycles between the two keyboards.
+PocketNT shows the keyboard name after each switch.
 
 *Mouse and trackpad for Windows only* is in the menu while one is connected. Android then keeps no gestures and no edges of the screen for
 itself, and the pointer is the one of the virtual mouse. Choose it again to go back. Games that keep the mouse in their window need this; a

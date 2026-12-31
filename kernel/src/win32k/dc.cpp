@@ -121,9 +121,12 @@ std::shared_ptr<Dc> dc_get(u64 hdc) {
             d->wide = screen()->width;
         } else if (w) {
             Window* t = w->canvas();
-            ensure_surface(t);
+            // Nothing can be drawn on a window that does not show, and many never do: its picture is made when it shows.
+            if (really_visible(w)) ensure_surface(t);
             gen = layout_generation();
-            if (!d->surface || d->surface->external != t->surf || d->surface->width != t->surf_w) {
+            if (!t->surf) {
+                d->surface = gdi_get_as<Bitmap>(stock_object(21), GDI_BITMAP);  // the least there is, as in a new memory DC
+            } else if (!d->surface || d->surface->external != t->surf || d->surface->width != t->surf_w) {
                 d->surface = std::make_shared<Bitmap>();
                 d->surface->width = t->surf_w;
                 d->surface->height = t->surf_h;

@@ -92,6 +92,6 @@ int main() {
     if (SUCCEEDED(d->QueryInterface(__uuidof(IDXGIDevice), (void**)&dxgi)) && SUCCEEDED(dxgi->GetAdapter(&adapter))) adapter->GetDesc(&desc);
     warp = desc.VendorId == 0x1414;
     const Kind kinds[] = {{"one byte", DXGI_FORMAT_R8_UNORM, 1, 1}, {"four bytes", DXGI_FORMAT_R8G8B8A8_UNORM, 4, 1}, {"BGRA", DXGI_FORMAT_B8G8R8A8_UNORM, 4, 1},
-                          {"sixteen bytes", DXGI_FORMAT_R32G32B32A32_UINT, 16, 1}};
+                          {"twelve bytes", DXGI_FORMAT_R32G32B32_UINT, 12, 1}, {"sixteen bytes", DXGI_FORMAT_R32G32B32A32_UINT, 16, 1}};
     for (const Kind& k : kinds) one(k, 43, 9, 1), one(k, 45, 21, 4), one(k, 64, 8, 1), one(k, 1, 1, 1);
 }

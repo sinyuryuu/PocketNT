@@ -38,6 +38,22 @@ static void type(const char *what, const char *lines, WORD character = 0) {
            : "another scan code");
 }
 
+// A whole sentence at once, as input methods and password managers type: every letter is what it was, however often its key comes.
+static void sentence(HWND edit) {
+    SetWindowTextA(edit, "");
+    HANDLE f = CreateFileW(L"C:\\t\\input.txt", FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, 0, nullptr);
+    static const char kLine[] = "t from Windows, Mm wW 1! !1\n";
+    DWORD n = 0;
+    WriteFile(f, kLine, sizeof kLine - 1, &n, nullptr);
+    CloseHandle(f);
+    Sleep(500);  // all of it is there before the first letter is taken
+    for (const ULONGLONG end = GetTickCount64() + 5000; GetWindowTextLengthA(edit) < int(sizeof kLine) - 4 && GetTickCount64() < end; Sleep(10))
+        for (MSG m; PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE); DispatchMessageW(&m)) TranslateMessage(&m);
+    char is[64];
+    GetWindowTextA(edit, is, sizeof is);
+    printf("a sentence: %s\n", is);
+}
+
 // The same under the name of Remote Desktop's control, by which the kernel knows it.
 static void again(const wchar_t *name) {
     wchar_t own[MAX_PATH];
@@ -59,6 +75,7 @@ int main() {
     HWND w = CreateWindowExW(0, L"EDIT", L"", WS_POPUP | WS_VISIBLE, 0, 0, 200, 40, nullptr, nullptr, nullptr, nullptr);
     SetForegroundWindow(w);
     SetFocus(w);
+    sentence(w);
     HHOOK h = SetWindowsHookExW(WH_KEYBOARD_LL, hook, GetModuleHandleW(nullptr), 0);
     if (!h) printf("no hook: %lu\n", GetLastError());
     type("a letter", "t a\n", 'a');

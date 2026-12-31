@@ -1,5 +1,7 @@
+#ifdef __aarch64__
 #include "oldcpu.hpp"
 
+#include "unaligned.hpp"
 #include "vm.hpp"
 
 #include <asm/hwcap.h>
@@ -11,6 +13,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 
 // The encodings are those of the Arm Architecture Reference Manual (DDI 0487), "Loads and stores".
 
@@ -95,6 +98,10 @@ void cas_pair(u64* at, u64 expected[2], const u64 v[2]) {
     expected[0] = a, expected[1] = b;
 }
 
+// Forward declarations for dynamic runtime patching race check.
+bool in_piece_pool(u64 addr);
+i64 jump_of(u32 w);
+
 }  // namespace
 
 bool old_cpu() {
@@ -114,7 +121,11 @@ bool atomic_only_reads(u32 w) {
 
 bool run_atomic(ucontext_t* uc) {
     auto& m = uc->uc_mcontext;
-    const u32 w = unhide(*reinterpret_cast<const u32*>(m.pc));
+    const u32 raw = __atomic_load_n(reinterpret_cast<const u32*>(m.pc), __ATOMIC_ACQUIRE);
+    // Another thread may have patched this site after our SIGILL was raised: retry the patched instruction.
+    if ((raw & 0x3FFFFC00) == 0x08DFFC00) return true;
+    if ((raw >> 26) == 5 && in_piece_pool(m.pc + u64(jump_of(raw)))) return true;
+    const u32 w = unhide(raw);
     const bool compare = is_cas(w);
     if (!compare && !is_one(w)) return false;
     const u32 s = w >> 16 & 31, n = w >> 5 & 31, t = w & 31, size = w >> 30;
@@ -233,6 +244,7 @@ struct Piece {
     u32 count = 0;
     u32 temp[4];           // registers that the instruction does not use
     u32 temps = 0;
+    u32 status_reg = 0;    // register receiving STXR/STLXR/STXP/STLXP status
     u32 loop = 0;          // from here on they are saved
     u32 stored = 0;        // the status of the store is known, but not looked at
     u32 other = 0, done = 0;  // [other, done): it compared and was not equal; from done on, the work is done
@@ -254,9 +266,14 @@ bool make_piece(u32 w, Piece& p) {
     const u32 op = w >> 12 & 0xF;
     if (!compare && (!is_one(w) || (op >= 4 && op != 8))) return false;
     if (pair && (s & 1 || t & 1)) return false;
-    const bool ordered = compare ? (w >> 22 & 1) && (w >> 15 & 1) : (w >> 23 & 1) && (w >> 22 & 1);
+    const u32 acq = compare ? (w >> 22 & 1) : (w >> 23 & 1);
+    const u32 rel = compare ? (w >> 15 & 1) : (w >> 22 & 1);
+    const bool ordered = acq && rel;
     auto used = [&](u32 r) { return r == s || r == n || r == t || (pair && (r == s + 1 || r == t + 1)); };
-    p.temps = pair ? 4 : 3;
+    if (pair) p.temps = 4;
+    else if (!compare && op == 8 && t == 31) p.temps = 1;
+    else if (compare || op == 8 || t == 31) p.temps = 2;
+    else p.temps = 3;
     for (u32 r = 17, i = 0; i < p.temps; --r)
         if (!used(r)) p.temp[i++] = r;
     const u32 *T = p.temp;
@@ -264,38 +281,44 @@ bool make_piece(u32 w, Piece& p) {
     p.loop = p.count;
     if (pair) {
         const u32 wide = (w >> 30 & 1) << 31, z = (w >> 30 & 1) << 30;
-        p.put(0x887F8000 | z | T[1] << 10 | n << 5 | T[0]);                     // ldaxp
+        p.put(0x887F0000 | (acq << 15) | z | T[1] << 10 | n << 5 | T[0]);                    // ldxp / ldaxp
         p.put(with(kEor | wide, T[2], T[0], s));
         p.put(with(kEor | wide, T[3], T[1], s + 1));
         p.put(with(kOrr | 1u << 31, T[2], T[2], T[3]));
         p.put(jump_if(kNotZero | 1u << 31, T[2], 4));
-        p.put(0x88208000 | z | T[2] << 16 | (t + 1) << 10 | n << 5 | t);        // stlxp
+        p.put(0x88200000 | (rel << 15) | z | T[2] << 16 | (t + 1) << 10 | n << 5 | t);       // stxp / stlxp
+        p.status_reg = T[2];
         p.stored = p.count;
         p.put(jump_if(kNotZero, T[2], i32(p.loop) - i32(p.count)));
         p.put(0x14000003);
         p.other = p.count;  // the store says that both were read at once
-        p.put(0x88208000 | z | T[2] << 16 | T[1] << 10 | n << 5 | T[0]);
+        p.put(0x88200000 | (rel << 15) | z | T[2] << 16 | T[1] << 10 | n << 5 | T[0]);
         p.put(jump_if(kNotZero, T[2], i32(p.loop) - i32(p.count)));
         p.results[0][0] = s, p.results[0][1] = T[0];
         p.results[1][0] = s + 1, p.results[1][1] = T[1];
         p.result_count = 2;
     } else {
-        p.put(size << 30 | 0x085FFC00 | n << 5 | T[0]);                         // ldaxr
-        u32 v = T[1];
+        p.put(size << 30 | 0x085F7C00 | (acq << 15) | n << 5 | T[0]);                        // ldxr / ldaxr
+        u32 v = T[1], st = T[2];
         if (compare) {
             p.put(with(kEor | x, T[1], T[0], s));
-            if (size < 2) p.put(0x53001C00 | (size ? 0x2000 : 0) | T[1] << 5 | T[1]);  // uxtb, uxth
+            if (size < 2) p.put(0x53001C00 | (size ? 0x2000 : 0) | T[1] << 5 | T[1]);        // uxtb, uxth
             p.put(jump_if(kNotZero | x, T[1], 3));
             v = t;
+            st = T[1];
         } else if (op == 8) {
             v = s;
+            st = t == 31 ? T[0] : T[1];
         } else {
-            static constexpr u32 kOps[] = {0x0B000000, 0x0A200000, kEor, kOrr};  // add, bic, eor, orr
-            p.put(with(kOps[op] | x, T[1], T[0], s));
+            static constexpr u32 kOps[] = {0x0B000000, 0x0A200000, kEor, kOrr};              // add, bic, eor, orr
+            v = t == 31 ? T[0] : T[1];
+            st = t == 31 ? T[1] : T[2];
+            p.put(with(kOps[op] | x, v, T[0], s));
         }
-        p.put(size << 30 | 0x0800FC00 | T[2] << 16 | n << 5 | v);               // stlxr
+        p.put(size << 30 | 0x08007C00 | (rel << 15) | st << 16 | n << 5 | v);                // stxr / stlxr
+        p.status_reg = st;
         p.stored = p.count;
-        p.put(jump_if(kNotZero, T[2], i32(p.loop) - i32(p.count)));
+        p.put(jump_if(kNotZero, st, i32(p.loop) - i32(p.count)));
         p.other = p.count;
         p.results[0][0] = compare ? s : t, p.results[0][1] = T[0];
         p.result_count = 1;
@@ -438,7 +461,87 @@ std::atomic<u64> g_places[kPlaces][2];
 std::atomic<u32> g_place_count{0};
 std::mutex g_places_lock;
 
+bool in_piece_pool(u64 addr) {
+    for (u32 i = 0, n = g_place_count.load(); i < n; ++i) {
+        const u64 from = g_places[i][0].load();
+        if (addr >= from && addr < g_places[i][1].load()) return true;
+    }
+    return false;
+}
+
+constexpr u32 kDynPoolBytes = 256 << 10, kDynPools = 32, kOftenAtomic = 4;
+constexpr i64 kDynReach = (i64(127) << 20);
+struct DynPool {
+    std::atomic<u64> start{0};
+    std::atomic<u32> used{0};
+};
+DynPool g_dyn_pools[kDynPools];
+std::mutex g_dyn_lock;
+std::unordered_map<u64, u64> g_dyn_sites;
+
+u64 alloc_dyn_piece(u64 pc) {
+    static std::unordered_map<u64, u32> none;
+    for (DynPool& pool : g_dyn_pools) {
+        u64 start = pool.start.load();
+        if (!start) {
+            if (u32& n = none[pc >> 24]; n && n++ % 1024) return 0;
+            VmPlacement near;
+            near.lowest = pc > u64(kDynReach) + 0x10000 ? align_up(pc - kDynReach, 0x10000) : 0x10000;
+            near.highest = align_down(pc + kDynReach, 0x10000) - 1;
+            u64 size = kDynPoolBytes;
+            if (!nt_success(AddressSpace::get().allocate(start, size, MEM_RESERVE | MEM_COMMIT, PAGE_EXECUTE_READWRITE, near))) {
+                none[pc >> 24] = 1;
+                return 0;
+            }
+            pool.start.store(start);
+            pieces_mapped(start, kDynPoolBytes);
+        }
+        const u32 used = pool.used.load();
+        const i64 way = i64(start + used) - i64(pc);
+        if (used + kPieceBytes > kDynPoolBytes || way <= -kDynReach || way >= kDynReach) continue;
+        pool.used.store(used + kPieceBytes);
+        return start + used;
+    }
+    return 0;
+}
+
 }  // namespace
+
+void patch_atomic_site(u64 pc, u32 raw) {
+    if (old_cpu() || !no_atomics() || (raw & kGoneMask) == kGone) return;
+    if (is_one(raw) && (raw >> 12 & 0xF) == 0xC) {
+        // LDAPR -> LDAR in-place on first trap: exact 1-word replacement, no stub needed.
+        const u32 ldar = (raw & 0xC00003FF) | 0x08DFFC00;
+        std::lock_guard lk(g_dyn_lock);
+        if (__atomic_load_n(gp<u32>(pc), __ATOMIC_ACQUIRE) == raw) change_code(pc, ldar);
+        return;
+    }
+    Piece p;
+    if (!make_piece(raw, p)) return;
+    static std::atomic<u8> seen[4096];
+    auto& n = seen[(pc >> 2) * 0x9E3779B97F4A7C15ull >> 52];
+    if (n.fetch_add(1, std::memory_order_relaxed) + 1u < kOftenAtomic) return;
+    n.store(0, std::memory_order_relaxed);
+    std::lock_guard lk(g_dyn_lock);
+    if (__atomic_load_n(gp<u32>(pc), __ATOMIC_ACQUIRE) != raw) return;
+    u64& slot = g_dyn_sites[pc];
+    if (!slot || __atomic_load_n(gp<u32>(slot + (kPiece - 1) * 4), __ATOMIC_ACQUIRE) != raw) {
+        const u64 room = alloc_dyn_piece(pc);
+        if (!room) return;
+        const i64 way = i64(room) - i64(pc);
+        if (way <= -kDynReach || way >= kDynReach) return;
+        const i64 back = i64(pc) + 4 - (i64(room) + i64(p.count) * 4);
+        p.put(0x14000000 | (u32(back / 4) & 0x3FFFFFF));
+        while (p.count < kPiece - 1) p.put(0xD4200000);
+        p.put(raw);
+        std::memcpy(gp<void>(room), p.code, kPieceBytes);
+        __builtin___clear_cache(gp<char>(room), gp<char>(room + kPieceBytes));
+        slot = room;
+    }
+    const i64 way = i64(slot) - i64(pc);
+    if (way <= -kDynReach || way >= kDynReach) return;
+    change_code(pc, 0x14000000 | (u32(way / 4) & 0x3FFFFFF));
+}
 
 std::vector<u32> replace_atomics(u8* image, u32 size, const std::vector<std::pair<u32, u32>>& functions,
                                  const std::vector<u32>& starts, u32 at) {
@@ -451,12 +554,13 @@ std::vector<u32> replace_atomics(u8* image, u32 size, const std::vector<std::pai
         u32 w;
         std::memcpy(&w, image + size_t(i) * 4, 4);
         const bool one = is_one(w);
-        if ((!one && !is_cas(w)) || !code.is(i) || is_constant(w)) continue;
+        if ((!one && !is_cas(w)) || !code.is(i)) continue;
         if (one && (w >> 12 & 0xF) == 0xC) {  // LDAPR: LDAR does a little more, and every processor has it
             w = (w & 0xC00003FF) | 0x08DFFC00;
             std::memcpy(image + size_t(i) * 4, &w, 4);
             continue;
         }
+        if (is_constant(w)) continue;
         Piece p;
         const i64 there = i64(at) + i64(pieces.size()) * 4, way = there - i64(i) * 4;
         if (way >= (i64(127) << 20) || !make_piece(w, p)) {
@@ -512,7 +616,7 @@ void leave_piece(ucontext_t* uc) {
         m.pc = next - 4;
         return;
     }
-    const bool done = i >= p.done || (i == p.stored && !u32(m.regs[p.temp[2]])) || (i > p.stored && i < p.other);
+    const bool done = i >= p.done || (i == p.stored && !u32(m.regs[p.status_reg])) || (i > p.stored && i < p.other);
     if (done && i < p.moved)
         for (u32 k = 0; k < p.result_count; ++k)
             if (p.results[k][0] != 31) m.regs[p.results[k][0]] = m.regs[p.results[k][1]];
@@ -522,3 +626,4 @@ void leave_piece(ucontext_t* uc) {
 }
 
 }  // namespace pn
+#endif

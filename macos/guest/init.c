@@ -167,6 +167,8 @@ static void send_frame(struct queue* q, uint32_t type, const void* p, size_t n) 
 
 static void not_blocking(int fd) { fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK); }
 
+static bool g_gpu;  // the Mac has one for the programs here
+
 _Noreturn static void run_program(const struct pnt_run* r, char* const* strings, int in, int out, int err, int terminal) {
     static const char* const kernel[] = {"/pocketnt", "--root", DISK "/rootfs"};
     const char** args = calloc(r->arguments + 4, sizeof *args);
@@ -187,6 +189,7 @@ _Noreturn static void run_program(const struct pnt_run* r, char* const* strings,
     setenv("PATH", "/", 1);
     setenv("HOME", "/", 1);
     setenv("POCKETNT_HOST", "Mac", 1);
+    if (g_gpu) setenv("POCKETNT_GPU_HOST", PNT_SHARED, 1);
     for (uint32_t i = 0; i < r->variables; i++) putenv(strings[1 + r->arguments + i]);
     if (setgroups(0, NULL) != 0 || setresgid(r->gid, r->gid, r->gid) != 0 || setresuid(r->uid, r->uid, r->uid) != 0) _exit(126);
     if (chdir(strings[0]) != 0 && chdir("/") != 0) _exit(126);  // a directory that the Linux does not see
@@ -474,6 +477,7 @@ int main(int argc, char** argv) {
     value = getenv("pnt_uid");
     const unsigned uid = value ? (unsigned)atoi(value) : 501;
 
+    g_gpu = getenv("pnt_gpu") != NULL;
     if ((value = getenv("pnt_time"))) set_time((uint64_t)atoll(value) * 1000000);
 
     if (!attach("/dev/vda", DISK, "ext4", MS_NOATIME, NULL)) turn_off();

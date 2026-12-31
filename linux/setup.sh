@@ -1,12 +1,13 @@
 #!/bin/sh
-# Installs Windows for PocketNT on an ARM64 computer with Linux or macOS: gets the image from Microsoft, checks it and
+# Installs Windows for PocketNT on a computer with Linux or a Mac: gets the image from Microsoft, checks it and
 # unpacks what is needed. No root. docs/linux.md and docs/macos.md (README.md in the archive) describe it.
 #
 # On Linux, Windows is a directory. On a Mac it is a file, the disk of the Linux in which PocketNT runs there.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 system=$(uname -s)
-if [ "$system" = Darwin ]; then place=--disk usual=windows.img; else place=--root usual=rootfs; fi
+if [ "$system" = Darwin ]; then place=--disk usual=$here/windows.img; else place=--root usual=$here/rootfs; fi
+case $here in *.app/Contents/Resources/pocketnt) usual="$HOME/Library/Application Support/PocketNT/windows.img" ;; esac  # that of the app
 
 usage() {
     cat <<EOF
@@ -18,7 +19,7 @@ usage: ./setup.sh [options]
   --image FILE       use this file, one of those of docs/windows-image.md, and download nothing
   --edge             Microsoft Edge, too, as on phones: 750 MB more
   --keep-image       keep the downloaded file, windows-CODE.esd beside Windows
-  $place $([ $place = --root ] && echo "DIR " || echo FILE)        where Windows goes (default: $usual beside this script)
+  $place $([ $place = --root ] && echo "DIR " || echo FILE)        where Windows goes (default: $usual)
 EOF
     exit "$1"
 }
@@ -29,7 +30,7 @@ fail() {
 
 bytes_of() { if [ -f "$1" ]; then wc -c <"$1"; else echo 0; fi; }
 
-update=0 accepted=0 edge= language=en image= keep=0 root=$here/$usual
+update=0 accepted=0 edge= language=en image= keep=0 root=$usual
 while [ $# -gt 0 ]; do
     case $1 in
         --accept-license) accepted=1 ;;
@@ -51,10 +52,14 @@ while [ $# -gt 0 ]; do
 done
 
 # What this computer lacks, before anything is downloaded.
+# "cpu" is the number that Windows has for the processor, "for" what the archive was made for.
 case $(uname -m) in
-    aarch64 | arm64) ;;
-    *) fail "this computer is $(uname -m). PocketNT needs an ARM64 one." ;;
+    aarch64 | arm64) cpu=12 for=ARM64 ;;
+    x86_64) cpu=9 for=x64 ;;
+    *) fail "this computer is $(uname -m). PocketNT needs an ARM64 or an x64 one." ;;
 esac
+grep -q "$([ $for = x64 ] && echo _x64FRE_ || echo _A64FRE_)" "$here/windows-images.txt" ||
+    fail "this archive is for another processor. This computer needs the one for linux-$(echo $for | tr ARM arm)."
 case $system in
     Linux)
         page=$(getconf PAGESIZE 2>/dev/null || getconf PAGE_SIZE 2>/dev/null || echo 4096)
@@ -73,19 +78,25 @@ esac
 for tool in $tools; do
     command -v $tool >/dev/null || fail "$tool is not installed."
 done
-[ -n "$image" ] || command -v curl >/dev/null || fail "curl is not installed."
+[ -n "$image" ] || [ $update = 1 ] || command -v curl >/dev/null || fail "curl is not installed."
 [ -f "$here/$needs" ] || fail "$needs is not beside this script: unpack the whole archive."
 
-# windows/ goes into the Windows of a disk, which its Linux does.
+# windows/ goes into the Windows of a disk, and windows32/ into its part for 32-bit programs, which its Linux does.
 drivers_to() {
-    "$here/pocketnt" --disk "$1" --linux /init copy "$here/windows" /data/rootfs/Windows/System32 && "$here/pocketnt" --disk "$1" --stop
+    "$here/pocketnt" --disk "$1" --linux /init copy "$here/windows" /data/rootfs/Windows/System32 &&
+        "$here/pocketnt" --disk "$1" --linux /init copy "$here/windows32" /data/rootfs/Windows/SysWOW64 && "$here/pocketnt" --disk "$1" --stop
+}
+drivers_into() {  # Windows, and the name it has or gets: the window's program looks there for whether they are those of this archive
+    cp "$here"/windows/* "$1/Windows/System32/"
+    [ ! -d "$1/Windows/SysWOW64" ] || cp "$here"/windows32/* "$1/Windows/SysWOW64/"
+    [ ! -f "$here/version" ] || cp "$here/version" "$2.version"
 }
 if [ $update = 1 ]; then
     [ -e "$root" ] || fail "there is no Windows in $root."
     if [ "$system" = Darwin ]; then
         "$here/pocketnt" --disk "$root" --stop && drivers_to "$root" || fail "the drivers were not updated."
     else
-        cp "$here"/windows/* "$root/Windows/System32/"
+        drivers_into "$root" "$root"
     fi
     echo "Windows in $root has the drivers of this archive."
     exit
@@ -158,10 +169,10 @@ unpacker list "$image" >"$part.log" 2>&1 || {
     clear_part
     fail "the image cannot be read."
 }
-edition=$(awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { print $1; exit }' "$part.log")
+edition=$(awk -F'\t' -v cpu=$cpu '$2 == "Professional" && $5 == cpu && $7 == "Client" { print $1; exit }' "$part.log")
 [ -n "$edition" ] || {
     clear_part
-    fail "the image has no Windows 11 Pro for ARM64."
+    fail "the image has no Windows 11 Pro for $for."
 }
 echo "Installing Windows"
 unpacker install "$image" "$edition" "$windows" $edge >"$part.log" || {
@@ -177,11 +188,11 @@ if [ "$system" = Darwin ]; then
         fail "Windows was not installed."
     }
 else
-    cp "$here"/windows/* "$part/Windows/System32/"
+    drivers_into "$part" "$root"
 fi
 mv "$part" "$root"
 trap - INT TERM
 [ $keep = 1 ] || rm -f "$image"
 
 echo "Windows is in $root. Try it:"
-if [ "$root" = "$here/$usual" ]; then echo "    $here/pocketnt cmd.exe /c ver"; else echo "    $here/pocketnt $place $root cmd.exe /c ver"; fi
+if [ "$root" = "$usual" ]; then echo "    $here/pocketnt cmd.exe /c ver"; else echo "    $here/pocketnt $place $root cmd.exe /c ver"; fi

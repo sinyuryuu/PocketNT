@@ -103,10 +103,13 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
     snprintf(kernel, sizeof kernel, "%s/linux", lib);
     snprintf(files, sizeof files, "%s/linux.files", lib);
     snprintf(proxy, sizeof proxy, "%s/gvproxy", lib);
-    char net[PATH_MAX + 16], door[PATH_MAX + 16], console[PATH_MAX + 16];
+    char net[PATH_MAX + 16], door[PATH_MAX + 16], console[PATH_MAX + 16], sound[PATH_MAX + 16], gpu[PATH_MAX + 16], drawer[PATH_MAX + 32];
     snprintf(net, sizeof net, "%s/net", folder);
     snprintf(door, sizeof door, "%s/door", folder);
     snprintf(console, sizeof console, "%s/console", folder);
+    snprintf(sound, sizeof sound, "%s/sound", folder);
+    snprintf(gpu, sizeof gpu, "%s/gpu", folder);
+    snprintf(drawer, sizeof drawer, "%s/pntgpu", lib);
     unlink(net), unlink(door), unlink(console);
     // libkrun makes a socket there, whose path must be short.
     setenv("TMPDIR", folder, 1);
@@ -137,7 +140,7 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
         for (int i = 0; i < 256; i++) if (i != alive[0]) close(i);
         // macOS removes temporary files that nobody has touched for days. The sockets are among them.
         struct pollfd p = {alive[0], POLLIN, 0};
-        while (poll(&p, 1, 3600 * 1000) <= 0) utimes(net, NULL), utimes(door, NULL), utimes(console, NULL), utimes(folder, NULL);
+        while (poll(&p, 1, 3600 * 1000) <= 0) utimes(net, NULL), utimes(door, NULL), utimes(console, NULL), utimes(sound, NULL), utimes(gpu, NULL), utimes(folder, NULL);
         kill(gvproxy, SIGTERM);
         _exit(0);
     }
@@ -171,7 +174,8 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
         TRY(fs_device_set_fixed_owner, f, getuid(), getgid());
         // Others here change files while programs there run, and what is read has to be what is there now.
         TRY(fs_device_set_cache_policy, f, KRUN_CACHE_POLICY_KEEP_UNCHANGED);
-        TRY(fs_device_set_cache_timeouts, f, 0, 0);
+        // Names are remembered for a tenth of a second, which is long for a program that opens many files, one after the other.
+        TRY(fs_device_set_cache_timeouts, f, 100, 0);
         KRUN(device_manager_add, devices, f);
     }
 
@@ -182,10 +186,11 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
     DIR* left = opendir(shared);
     for (struct dirent* e; left && (e = readdir(left));) if (e->d_name[0] != '.') unlinkat(dirfd(left), e->d_name, 0);
     if (left) closedir(left);
+    const bool has_gpu = gpu_begin(gpu, drawer, shared);
     const KrunFsDevice s = TRY(fs_device_new, KRUN_STR("shared"), KRUN_PATH(shared));
     TRY(fs_device_set_permission_semantics, s, KRUN_PERMISSION_SEMANTICS_LINUX_SIMPLIFIED_FIXED_OWNER);
     TRY(fs_device_set_fixed_owner, s, getuid(), getgid());
-    KRUN(fs_device_set_dax_window_size, s, 256ull << 20);
+    KRUN(fs_device_set_dax_window_size, s, has_gpu ? 4ull << 30 : 256ull << 20);
     KRUN(device_manager_add, devices, s);
 
     const uint8_t mac[6] = {0x5a, 0x94, 0xef, 0xe4, 0x0c, 0xee};  // to which gvproxy gives 192.168.127.2
@@ -194,6 +199,9 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
 
     const KrunVsockDevice vsock = TRY(vsock_device_new, 3, 0);
     KRUN(vsock_device_add_unix_port, vsock, PNT_PORT, KRUN_PATH(door), true);
+    KRUN(vsock_device_add_unix_port, vsock, PNT_SOUND_PORT, KRUN_PATH(sound), false);
+    sound_begin(sound);
+    if (has_gpu) KRUN(vsock_device_add_unix_port, vsock, PNT_GPU_PORT, KRUN_PATH(gpu), false);
     KRUN(device_manager_add, devices, vsock);
     KRUN(device_manager_add, devices, TRY(rng_device_new));
     const KrunBalloonDevice balloon = TRY(balloon_device_new);
@@ -201,7 +209,7 @@ _Noreturn void machine_run(const char* self, const char* disk, const char* folde
     KRUN(device_manager_add, devices, balloon);
 
     char line[256];
-    snprintf(line, sizeof line, "console=hvc0 rdinit=/init quiet panic=-1 pnt_idle=%ld pnt_uid=%u pnt_time=%ld", idle, getuid(), time(NULL));
+    snprintf(line, sizeof line, "console=hvc0 rdinit=/init quiet panic=-1 pnt_idle=%ld pnt_uid=%u pnt_time=%ld%s", idle, getuid(), time(NULL), has_gpu ? " pnt_gpu=1" : "");
     const KrunVmmBuilder machine = KRUN(vmm_builder_new);
     TRY(vmm_builder_vcpus, machine, (uint8_t)cpus);
     TRY(vmm_builder_ram_mib, machine, (uint32_t)(gigabytes << 10));

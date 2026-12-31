@@ -44,6 +44,7 @@ import java.util.function.IntUnaryOperator;
 final class PanelView extends View {
     private Link link;
     private Runnable touched = () -> { };
+    private Runnable threeFingerTap = () -> { };
     private final Paint paint = new Paint();
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint padPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -87,6 +88,7 @@ final class PanelView extends View {
     }
 
     private boolean zoomable = true;  // with two fingers
+    private boolean threeFingerMenu;  // disabled by default; opt-in via display settings
 
     void setZoomable(boolean on) {
         zoomable = on;
@@ -94,6 +96,10 @@ final class PanelView extends View {
         zoom = 1;
         panX = panY = 0;
         invalidate();
+    }
+
+    void setThreeFingerMenu(boolean on) {
+        threeFingerMenu = on;
     }
 
     /** When true, zoomed or scaled frames use bilinear filtering; 1:1 frames always stay crisp. */
@@ -115,6 +121,11 @@ final class PanelView extends View {
     /** Runs on each touch of the desktop. */
     void onTouched(Runnable r) {
         touched = r;
+    }
+
+    /** Runs on a quick three-finger tap (shows or hides the menu bar). */
+    void onThreeFingerTap(Runnable r) {
+        threeFingerTap = r;
     }
 
     /** Switches the phone view into a dedicated touchpad surface while outputting to an external display. */
@@ -253,35 +264,47 @@ final class PanelView extends View {
         tellPointer();
     }
 
+    private boolean splitTouchpad, lightPad;
+
+    void touchpadColors(boolean light) {
+        lightPad = light;
+        invalidate();
+    }
+
+    void setSplitTouchpad(boolean split) {
+        splitTouchpad = split;
+        invalidate();
+    }
+
     private void drawTouchpad(Canvas canvas) {
         int vw = getWidth(), vh = getHeight();
         if (vw <= 0 || vh <= 0) return;
-        canvas.drawColor(0xFF0A0D12);
+        canvas.drawColor(lightPad ? 0xFFE3EAF1 : 0xFF0A0D12);
         float margin = dp(12);
         float topPad = dp(58);
         float bottomPad = keyboardHeight > 0 ? keyboardHeight + dp(10) : margin;
-        if (vh - topPad - bottomPad > dp(48)) {
+        if (!splitTouchpad && vh - topPad - bottomPad > dp(48)) {
             padRect.set(margin, topPad, vw - margin, vh - bottomPad);
             float radius = dp(18);
             padPaint.setStyle(Paint.Style.FILL);
-            padPaint.setColor(0xFF11161F);
+            padPaint.setColor(lightPad ? 0xFFF8FAFC : 0xFF11161F);
             canvas.drawRoundRect(padRect, radius, radius, padPaint);
             padPaint.setStyle(Paint.Style.STROKE);
             padPaint.setStrokeWidth(dp(1));
-            padPaint.setColor(0xFF232C3D);
+            padPaint.setColor(lightPad ? 0xFFC1CEDB : 0xFF232C3D);
             canvas.drawRoundRect(padRect, radius, radius, padPaint);
 
             float cx = padRect.centerX();
             float cy = padRect.centerY();
             textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(0xCC94A3B8);
+            textPaint.setColor(lightPad ? 0xFF374B60 : 0xCC94A3B8);
             textPaint.setTextSize(dp(14));
             String title = externalDisplayLabel.isEmpty()
                     ? getContext().getString(R.string.external_touchpad_title)
                     : externalDisplayLabel + (externalDesktopW > 0 && externalDesktopH > 0
                     ? " \u00B7 " + externalDesktopW + " \u00D7 " + externalDesktopH : "");
             canvas.drawText(title, cx, cy - dp(10), textPaint);
-            textPaint.setColor(0x8064748B);
+            textPaint.setColor(lightPad ? 0xFF53677B : 0x8064748B);
             textPaint.setTextSize(dp(12));
             canvas.drawText(getContext().getString(R.string.external_touchpad_hint), cx, cy + dp(14), textPaint);
             textPaint.setTextAlign(Paint.Align.LEFT);
@@ -438,7 +461,7 @@ final class PanelView extends View {
     private Doing doing = Doing.NOTHING;
     private float downX, downY;    // where the finger went down, in the view
     private float atX, atY;        // the last place, in the view
-    private long downTime;
+    private long downTime, twoDownTime;
     private float zoom = 1, panX, panY;
     private float span, span0;     // between two fingers
     private float leftX, leftY;    // of a scroll, less than a step, in desktop pixels
@@ -540,7 +563,7 @@ final class PanelView extends View {
             return onTouchMouse(e);
         }
         if (multiActive) return onMultiGesture(e);
-        if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 3 && zoom <= 1.05f) {
+        if (e.getActionMasked() == MotionEvent.ACTION_POINTER_DOWN && e.getPointerCount() >= 3) {
             startMultiGesture(e);
             return true;
         }
@@ -565,7 +588,8 @@ final class PanelView extends View {
                 removeCallbacks(longPress);
                 removeCallbacks(decide);
                 if (doing == Doing.DRAGGING) press(atX, atY, 0);
-                doing = Doing.TWO;
+                if (doing != Doing.SCROLLING) doing = Doing.TWO;
+                twoDownTime = e.getEventTime();
                 span = span0 = spanOf(e);
                 atX = downX = average(e, true);
                 atY = downY = average(e, false);
@@ -600,9 +624,17 @@ final class PanelView extends View {
                 atY = y;
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
-                if (doing == Doing.TWO && e.getPointerCount() == 2 && e.getEventTime() - downTime < 300)
+                if (doing == Doing.TWO && e.getPointerCount() == 2 && e.getEventTime() - twoDownTime < 300)
                     click(downX, downY, 2);  // a tap with two fingers
-                if (doing != Doing.SCROLLING) doing = Doing.NOTHING;
+                if (doing == Doing.SCROLLING && e.getPointerCount() == 2) {
+                    // Re-anchor to the remaining finger so scrolling continues smoothly without a jump.
+                    int keep = e.getActionIndex() == 0 ? 1 : 0;
+                    atX = e.getX(keep);
+                    atY = e.getY(keep);
+                    speed.clear();
+                } else if (doing != Doing.SCROLLING) {
+                    doing = Doing.NOTHING;
+                }
                 return true;
             case MotionEvent.ACTION_UP:
                 removeCallbacks(longPress);
@@ -744,7 +776,7 @@ final class PanelView extends View {
                 float dy = averageAll(e, false) - multiStartY;
                 float dist = (float) Math.hypot(dx, dy);
                 if (dist > dp(16)) multiMoved = true;
-                if (dist >= dp(48)) {
+                if (zoom <= 1.05f && dist >= dp(48)) {
                     multiFired = true;
                     boolean horiz = Math.abs(dx) > Math.abs(dy);
                     swipe(multiMax, horiz, horiz ? dx : dy);
@@ -754,7 +786,10 @@ final class PanelView extends View {
             case MotionEvent.ACTION_UP:
                 if (!multiFired && !multiMoved && SystemClock.uptimeMillis() - multiStartTime < 380) {
                     if (multiMax >= 4) sendChord(VK_LWIN, 0, VK_N);
-                    else sendChord(VK_LWIN, 0, VK_S);
+                    else if (threeFingerMenu) {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        threeFingerTap.run();
+                    } else sendChord(VK_LWIN, 0, VK_S);
                 }
                 resetMultiGesture();
                 return true;
@@ -1109,7 +1144,7 @@ final class PanelView extends View {
     // still point as themselves.
 
     private static final int MB_LEFT = 1, MB_RIGHT = 2;
-    private static final int M_NONE = 0, M_ONE = 1, M_TWO = 2, M_SCROLL = 3, M_PINCH = 4, M_PAN = 5, M_DONE = 6;
+    private static final int M_NONE = 0, M_ONE = 1, M_TWO = 2, M_SCROLL = 3, M_PINCH = 4, M_PAN = 5, M_TWO_DRAG = 6, M_DONE = 7;
 
     private boolean mouseMode;
     private boolean hardwarePointer;           // a mouse or a pen points
@@ -1124,9 +1159,12 @@ final class PanelView extends View {
     private float mouseSpeed;                  // eased finger speed, in dp a millisecond
     private long mouseMoveAt;
     private int mDoing = M_NONE;
+    private int mThreeMax;
+    private long mTwoDownTime, mThreeDownTime;
     private float mDownX, mDownY, mLastX, mLastY, mSpan, mSpan0;
     private boolean mMoved, mDragHeld, mVbSideways;
     private final Runnable mLongPress = this::onMouseLongPress;
+    private final Runnable mTwoLongPress = this::onMouseTwoLongPress;
     private final Runnable unpulse = this::invalidate;
     private Runnable mouseModeChanged = () -> { };
 
@@ -1150,6 +1188,7 @@ final class PanelView extends View {
         removeCallbacks(longPress);
         removeCallbacks(decide);
         removeCallbacks(mLongPress);
+        removeCallbacks(mTwoLongPress);
         resetMultiGesture();
         fling.forceFinished(true);
         doing = Doing.NOTHING;
@@ -1378,6 +1417,7 @@ final class PanelView extends View {
 
     private void releaseVirtualMouse() {
         removeCallbacks(mLongPress);
+        removeCallbacks(mTwoLongPress);
         removeCallbacks(clickAfterAll);
         awayAt = 0;
         if (virtualButtons != 0) {
@@ -1397,6 +1437,17 @@ final class PanelView extends View {
     private void onMouseLongPress() {
         if (mDoing != M_ONE || mMoved || mDragHeld) return;
         mDragHeld = true;
+        virtualButtons |= MB_LEFT;
+        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        sendCursor();
+        invalidate();
+    }
+
+    /** Holding two fingers briefly in pointer mode engages left-button drag for moving windows or files. */
+    private void onMouseTwoLongPress() {
+        if (mDoing != M_TWO || mMoved || mDragHeld) return;
+        mDragHeld = true;
+        mDoing = M_TWO_DRAG;
         virtualButtons |= MB_LEFT;
         performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         sendCursor();
@@ -1448,19 +1499,42 @@ final class PanelView extends View {
                 invalidate();
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
-                if (mDragHeld) releaseDrag();
                 removeCallbacks(mLongPress);
-                if (externalTouchpad && e.getPointerCount() >= 3) {
-                    mDoing = M_NONE;
-                    mouseTouching = false;
-                    startMultiGesture(e);
+                removeCallbacks(mTwoLongPress);
+                if (e.getPointerCount() >= 3) {
+                    if (mDragHeld) releaseDrag();
+                    if (externalTouchpad) {
+                        mDoing = M_NONE;
+                        mouseTouching = false;
+                        startMultiGesture(e);
+                        return true;
+                    }
+                    mDownX = mLastX = averageAll(e, true);
+                    mDownY = mLastY = averageAll(e, false);
+                    if (mDoing != M_PAN) {
+                        mThreeDownTime = e.getEventTime();
+                        mThreeMax = e.getPointerCount();
+                        mMoved = false;
+                    } else {
+                        mThreeMax = Math.max(mThreeMax, e.getPointerCount());
+                    }
+                    mDoing = M_PAN;
                     return true;
                 }
+                if (mDoing == M_SCROLL || mDoing == M_TWO_DRAG) {
+                    mSpan = mSpan0 = spanOf(e);
+                    mLastX = averageAll(e, true);
+                    mLastY = averageAll(e, false);
+                    return true;
+                }
+                if (mDragHeld) releaseDrag();
                 mSpan = mSpan0 = spanOf(e);
                 mDownX = mLastX = averageAll(e, true);
                 mDownY = mLastY = averageAll(e, false);
+                mTwoDownTime = e.getEventTime();
                 mMoved = false;
-                mDoing = e.getPointerCount() >= 3 ? M_PAN : M_TWO;
+                mDoing = M_TWO;
+                postDelayed(mTwoLongPress, 320);
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (externalTouchpad) {
@@ -1471,8 +1545,27 @@ final class PanelView extends View {
                     panMouse(e);
                     return true;
                 }
+                if (mDoing == M_TWO_DRAG) {
+                    float x = e.getPointerCount() > 1 ? averageAll(e, true) : e.getX();
+                    float y = e.getPointerCount() > 1 ? averageAll(e, false) : e.getY();
+                    float dx = x - mLastX, dy = y - mLastY;
+                    if (dx != 0 || dy != 0) moveCursorBy(dx, dy);
+                    mLastX = x;
+                    mLastY = y;
+                    if (externalTouchpad) invalidate();
+                    return true;
+                }
                 if (e.getPointerCount() > 1) {
                     twoFingersMouse(e);
+                    return true;
+                }
+                if (mDoing == M_SCROLL) {
+                    float x = e.getX(), y = e.getY();
+                    sideways = mVbSideways;
+                    scroll(x - mLastX, y - mLastY);
+                    mLastX = x;
+                    mLastY = y;
+                    if (externalTouchpad) invalidate();
                     return true;
                 }
                 if (mDoing == M_ONE) {
@@ -1495,7 +1588,23 @@ final class PanelView extends View {
                 if (externalTouchpad) invalidate();
                 return true;
             case MotionEvent.ACTION_POINTER_UP:
-                if (mDoing == M_TWO && !mMoved) clickAtCursor(MB_RIGHT);
+                removeCallbacks(mTwoLongPress);
+                if (mDoing == M_TWO && !mMoved && e.getPointerCount() == 2 && e.getEventTime() - mTwoDownTime < 350)
+                    clickAtCursor(MB_RIGHT);
+                if ((mDoing == M_SCROLL || mDoing == M_TWO_DRAG) && e.getPointerCount() == 2) {
+                    int keep = e.getActionIndex() == 0 ? 1 : 0;
+                    mLastX = e.getX(keep);
+                    mLastY = e.getY(keep);
+                    return true;
+                }
+                if (mDoing == M_PAN && !mMoved && mThreeMax == 3 && e.getEventTime() - mThreeDownTime < 380) {
+                    if (threeFingerMenu) {
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        threeFingerTap.run();
+                    }
+                    mDoing = M_DONE;
+                    return true;
+                }
                 if (mDoing == M_PINCH || mDoing == M_PAN) {
                     // What is visible changed: keep the pointer on it.
                     clampCursorToVisible();
@@ -1506,11 +1615,15 @@ final class PanelView extends View {
                 return true;
             case MotionEvent.ACTION_UP:
                 removeCallbacks(mLongPress);
+                removeCallbacks(mTwoLongPress);
                 if (mDoing == M_ONE) {
                     if (mMoved || mDragHeld) releaseDrag();
                     else tapMouse(e.getX(), e.getY(), e.getEventTime());
+                } else if (mDragHeld) {
+                    releaseDrag();
                 }
                 mDoing = M_NONE;
+                mThreeMax = 0;
                 mDragHeld = false;
                 mouseTouching = false;
                 if (externalTouchpad) {
@@ -1520,8 +1633,10 @@ final class PanelView extends View {
                 return true;
             case MotionEvent.ACTION_CANCEL:
                 removeCallbacks(mLongPress);
+                removeCallbacks(mTwoLongPress);
                 releaseDrag();
                 mDoing = M_NONE;
+                mThreeMax = 0;
                 mDragHeld = false;
                 mouseTouching = false;
                 if (externalTouchpad) {
@@ -1584,6 +1699,7 @@ final class PanelView extends View {
             float spread = Math.abs(now - mSpan0);
             float travel = (float) Math.hypot(x - mDownX, y - mDownY);
             if (Math.max(spread, travel) < dp(12)) return;
+            removeCallbacks(mTwoLongPress);
             mMoved = true;
             if (!zoomable && travel < dp(12)) return;
             if (!externalTouchpad && zoomable && spread >= travel * 0.7f && spread >= dp(10)) {
@@ -1620,12 +1736,16 @@ final class PanelView extends View {
         float x = averageAll(e, true), y = averageAll(e, false);
         if (mDoing != M_PAN) {
             mDoing = M_PAN;
-            mLastX = x;
-            mLastY = y;
+            mDownX = mLastX = x;
+            mDownY = mLastY = y;
+            mThreeDownTime = e.getEventTime();
+            mThreeMax = e.getPointerCount();
+            mMoved = false;
             return;
         }
+        if (!mMoved && Math.hypot(x - mDownX, y - mDownY) > dp(12)) mMoved = true;
         float dx = x - mLastX, dy = y - mLastY;
-        if (dx != 0 || dy != 0) {
+        if (mMoved && zoom > 1.01f && (dx != 0 || dy != 0)) {
             panX += dx;
             panY += dy;
             updateDst();
@@ -1768,25 +1888,39 @@ final class PanelView extends View {
 
     private final Map<Integer, Integer> held = new TreeMap<>();  // Android's code and the key that is down
 
-    /**
-     * Keys go down and up as they are, so shortcuts and games see them. Windows has a US layout
-     * here: a character that layout does not give the key is sent as text.
-     */
     /** Whether it comes from a keyboard with letters that is a thing of its own, not from one on the screen. */
     static boolean fromKeyboard(KeyEvent e) {
         InputDevice d = e.getDevice();
         return d != null && !d.isVirtual() && d.getKeyboardType() == InputDevice.KEYBOARD_TYPE_ALPHABETIC;
     }
 
-    /** Shortcuts and keys without a character are for Windows. The input method gets the others first, and while it composes, all. */
+    private static boolean commandHeld(KeyEvent e) {
+        return e.isCtrlPressed() || e.isMetaPressed() || e.isAltPressed();
+    }
+
+    /** Leave physical Ctrl+Space, Meta+Space and Alt+Space to Android, including the IME. */
+    static boolean layoutSwitchChord(KeyEvent e) {
+        return e.getKeyCode() == KeyEvent.KEYCODE_SPACE && commandHeld(e) && fromKeyboard(e);
+    }
+
+    /** Take hardware modifiers in either order, even during composition. Give the IME ordinary text when it is open. */
     @Override
     public boolean onKeyPreIme(int keyCode, KeyEvent event) {
         if (link == null || !fromKeyboard(event) || event.isSystem()) return super.onKeyPreIme(keyCode, event);
         if (event.getAction() == KeyEvent.ACTION_UP) return held.containsKey(keyCode) && onKeyUp(keyCode, event);
-        boolean command = event.isCtrlPressed() || event.isMetaPressed() || (event.getMetaState() & KeyEvent.META_ALT_LEFT_ON) != 0;
-        boolean switches = keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_SHIFT_LEFT
-                || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT || keyCode == KeyEvent.KEYCODE_CAPS_LOCK;  // of input methods
-        if (!composing.isEmpty() || switches || virtualKey(keyCode) == 0 || (!command && event.getUnicodeChar() != 0)) return false;
+        if (layoutSwitchChord(event)) {
+            link.key(0, true);  // cancel a tap of Alt or a pending Windows chord even if the IME takes Space
+            return false;
+        }
+        // Either key can come first. If the IME takes Shift, Windows only sees Alt or Ctrl.
+        if (keyCode == KeyEvent.KEYCODE_SHIFT_LEFT || keyCode == KeyEvent.KEYCODE_SHIFT_RIGHT
+                || keyCode == KeyEvent.KEYCODE_ALT_LEFT || keyCode == KeyEvent.KEYCODE_ALT_RIGHT
+                || keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT)
+            return onKeyDown(keyCode, event);
+        if (!composing.isEmpty() || virtualKey(keyCode) == 0) return false;
+        if (keyboardWanted && !commandHeld(event)
+                && (keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_CAPS_LOCK || event.getUnicodeChar() != 0))
+            return false;
         return onKeyDown(keyCode, event);
     }
 
@@ -1808,7 +1942,10 @@ final class PanelView extends View {
         if (keyCode >= KeyEvent.KEYCODE_NUMPAD_0 && keyCode <= KeyEvent.KEYCODE_NUMPAD_DOT && keyCode != KeyEvent.KEYCODE_NUMPAD_DIVIDE
                 && keyCode != KeyEvent.KEYCODE_NUMPAD_MULTIPLY && keyCode != KeyEvent.KEYCODE_NUMPAD_SUBTRACT
                 && keyCode != KeyEvent.KEYCODE_NUMPAD_ADD && !event.isNumLockOn()) return false;
+        // Android handles Ctrl+Space as an unhandled key. Leave Space out of Windows and let Android see it.
+        if (layoutSwitchChord(event)) return false;
         int vk = virtualKey(keyCode);
+        // Right Alt can supply an AltGr character on the default layout.
         boolean command = event.isCtrlPressed() || event.isMetaPressed()
                 || (event.getMetaState() & KeyEvent.META_ALT_LEFT_ON) != 0;
         int ch = event.getUnicodeChar();
@@ -1941,11 +2078,12 @@ final class PanelView extends View {
             case KeyEvent.KEYCODE_TAB: return 0x09;
             case KeyEvent.KEYCODE_NUMPAD_ENTER:
             case KeyEvent.KEYCODE_ENTER: return 0x0D;
-            case KeyEvent.KEYCODE_SHIFT_LEFT:
-            case KeyEvent.KEYCODE_SHIFT_RIGHT: return 0x10;
-            case KeyEvent.KEYCODE_CTRL_LEFT:
-            case KeyEvent.KEYCODE_CTRL_RIGHT: return 0x11;
-            case KeyEvent.KEYCODE_ALT_LEFT: return 0x12;  // the right one types characters on many layouts
+            case KeyEvent.KEYCODE_SHIFT_LEFT: return 0xA0;
+            case KeyEvent.KEYCODE_SHIFT_RIGHT: return 0xA1;
+            case KeyEvent.KEYCODE_CTRL_LEFT: return 0xA2;
+            case KeyEvent.KEYCODE_CTRL_RIGHT: return 0xA3;
+            case KeyEvent.KEYCODE_ALT_LEFT: return 0x12;
+            case KeyEvent.KEYCODE_ALT_RIGHT: return 0xA5;  // VK_RMENU: with AltGr layouts it types characters
             case KeyEvent.KEYCODE_BREAK: return 0x13;
             case KeyEvent.KEYCODE_ESCAPE: return 0x1B;
             case KeyEvent.KEYCODE_SPACE: return 0x20;

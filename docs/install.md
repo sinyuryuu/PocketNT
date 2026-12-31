@@ -1,6 +1,7 @@
 # Install
 
-PocketNT needs nothing but the phone: no computer, no adb, no root.
+This page is about phones and tablets, where PocketNT needs nothing else: no computer, no adb, no root. For computers there are betas,
+with pages of their own: [Linux](linux.md) and [the Mac](macos.md).
 
 ## What you need
 
@@ -49,5 +50,5 @@ Three things that many reports turn out to be:
   that was installed with it.
 
 *Help and feedback* → *Report a problem* → *Save and open GitHub* puts a log into the phone's `Download/PocketNT` folder and opens the page for
-a new [issue](https://github.com/everettjf/PocketNT/issues/new/choose): attach the file there. PocketNT is developed on one phone, a Pixel 10 Pro, so reports from others help most.
+a new [issue](https://github.com/everettjf/PocketNT/issues/new/choose): attach the file there. PocketNT is developed on two phones, a Pixel 10 Pro and a Pixel 6, so reports from others help most.
 Nothing is sent by itself.

@@ -86,6 +86,15 @@ int main() {
     printf(", shown again: %s\n", GetActiveWindow() == a ? "active" : "not active");
     DestroyWindow(b);
     DestroyWindow(a);
+    HWND made[3];  // a window, a pop-up (a tooltip is made like that) and another window, all without a place and a size
+    RECT at[3];
+    for (int i = 0; i < 3; ++i) {
+        made[i] = CreateWindowExW(0, L"placement", L"", i == 1 ? WS_POPUP : WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, c.hInstance, 0);
+        GetWindowRect(made[i], &at[i]);
+    }
+    printf("a pop-up made without a place and a size: %ld,%ld %ldx%ld\n", at[1].left, at[1].top, at[1].right - at[1].left, at[1].bottom - at[1].top);
+    printf("windows made without a place and a size: %s\n", at[0].right - at[0].left > 400 && at[2].left != at[0].left && at[2].right - at[2].left == at[0].right - at[0].left ? "large, at different places" : "otherwise");
+    for (HWND k : made) DestroyWindow(k);
     WNDCLASSW t = {0, DefWindowProcW, 0, 0, GetModuleHandleW(0), 0, 0, 0, 0, L"Shell_TrayWnd"};
     RegisterClassW(&t);
     HWND bar = CreateWindowExW(WS_EX_TOOLWINDOW, L"Shell_TrayWnd", L"", WS_POPUP, 0, 0, 10, 10, 0, 0, c.hInstance, 0);

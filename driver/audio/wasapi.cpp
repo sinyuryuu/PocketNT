@@ -119,8 +119,8 @@ struct Client final : Object<IAudioClient3> {
         if (parsed.rate != sound::kRate && !(flags & (AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_RATEADJUST)))
             return AUDCLNT_E_UNSUPPORTED_FORMAT;
         if (!stream.open(recording, parsed)) return AUDCLNT_E_ENDPOINT_CREATE_FAILED;
-        // Two periods and what the resampler holds at least; at most what the ring holds.
-        duration = std::clamp<REFERENCE_TIME>(duration, 220000, 20000000);
+        // Enough headroom for event-driven playback under translation jitter; at most what the ring holds.
+        duration = std::clamp<REFERENCE_TIME>(duration, 500000, 20000000);
         frames = static_cast<UINT32>((duration * parsed.rate + 9999999) / 10000000);
         this->flags = flags;
         piece.resize(size_t(frames) * parsed.align);

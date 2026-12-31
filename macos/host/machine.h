@@ -19,3 +19,5 @@ pid_t machine_start(const struct machine* m, int lock);
 _Noreturn void machine_run(const char* self, const char* disk, const char* folder, int lock);
 
 _Noreturn void fail(const char* text, ...) __attribute__((format(printf, 1, 2)));
+bool gpu_begin(const char* at, const char* program, const char* shared);  // gpu.c: a pntgpu for each program that comes to this socket
+void sound_begin(const char* at);  // sound.c: waits at this socket for what the machine plays and records

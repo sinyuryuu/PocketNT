@@ -157,6 +157,36 @@ struct ClientId {
     u64 UniqueThread;
 };
 
+#ifdef __x86_64__
+// x64 CONTEXT (winnt.h). `FltSave` has the layout that FXSAVE writes, which is also how Linux has it in a signal's context.
+constexpr u32 CONTEXT_AMD64 = 0x00100000;
+constexpr u32 CONTEXT_CONTROL = CONTEXT_AMD64 | 0x1;
+constexpr u32 CONTEXT_INTEGER = CONTEXT_AMD64 | 0x2;
+constexpr u32 CONTEXT_SEGMENTS = CONTEXT_AMD64 | 0x4;
+constexpr u32 CONTEXT_FLOATING_POINT = CONTEXT_AMD64 | 0x8;
+constexpr u32 CONTEXT_DEBUG_REGISTERS = CONTEXT_AMD64 | 0x10;
+constexpr u32 CONTEXT_XSTATE = CONTEXT_AMD64 | 0x40;
+constexpr u32 CONTEXT_FULL = CONTEXT_CONTROL | CONTEXT_INTEGER | CONTEXT_FLOATING_POINT;
+
+struct alignas(16) Context {
+    u64 PHome[6];
+    u32 ContextFlags;
+    u32 MxCsr;
+    u16 SegCs, SegDs, SegEs, SegFs, SegGs, SegSs;
+    u32 EFlags;
+    u64 Dr[6];  // Dr0 to Dr3, Dr6, Dr7
+    u64 Rax, Rcx, Rdx, Rbx, Rsp, Rbp, Rsi, Rdi, R8, R9, R10, R11, R12, R13, R14, R15;
+    u64 Rip;
+    u8 FltSave[512];
+    u8 VectorRegister[26 * 16];
+    u64 VectorControl, DebugControl, LastBranchToRip, LastBranchFromRip, LastExceptionToRip, LastExceptionFromRip;
+};
+static_assert(offsetof(Context, ContextFlags) == 0x30);
+static_assert(offsetof(Context, Rax) == 0x78);
+static_assert(offsetof(Context, Rip) == 0xF8);
+static_assert(offsetof(Context, FltSave) == 0x100);
+static_assert(sizeof(Context) == 0x4D0);
+#else
 // ARM64 CONTEXT (winnt.h).
 constexpr u32 CONTEXT_ARM64 = 0x00400000;
 constexpr u32 CONTEXT_CONTROL = CONTEXT_ARM64 | 0x1;
@@ -185,6 +215,7 @@ static_assert(offsetof(Context, Sp) == 0x100);
 static_assert(offsetof(Context, V) == 0x110);
 static_assert(offsetof(Context, Fpcr) == 0x310);
 static_assert(sizeof(Context) == 0x390);
+#endif
 
 constexpr u32 EXCEPTION_MAXIMUM_PARAMETERS = 15;
 struct ExceptionRecord {

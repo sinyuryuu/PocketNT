@@ -8,7 +8,7 @@ const github = 'https://github.com/everettjf/PocketNT';
 
 const config: Config = {
   title: 'PocketNT',
-  tagline: 'Windows programs on Android, without a virtual machine',
+  tagline: 'Windows programs on Android, and in beta on Linux and Mac',
   favicon: 'icon.svg',
   url: 'https://pocketnt.com',
   baseUrl: '/',
@@ -68,7 +68,9 @@ const config: Config = {
         {
           title: 'Documents',
           items: [
-            {label: 'Install', to: '/docs/install'},
+            {label: 'Install on a phone', to: '/docs/install'},
+            {label: 'Linux (beta)', to: '/docs/linux'},
+            {label: 'Mac (beta)', to: '/docs/macos'},
             {label: 'Software that runs', to: '/software'},
             {label: 'How to install programs', to: '/docs/programs'},
             {label: 'Architecture', to: '/docs/architecture'},
@@ -94,7 +96,7 @@ const config: Config = {
       ],
       copyright: `
         <p>Thanks to <a href="https://github.com/tiann/iDroid">iDroid</a>, which runs iOS on Android and gave us the idea for PocketNT. The code here is our own, without Microsoft code.</p>
-        <p>PocketNT is an independent project, not affiliated with or endorsed by Microsoft or Google. Windows is a trademark of Microsoft, Android of Google.</p>
+        <p>PocketNT is an independent project, not affiliated with or endorsed by Microsoft, Google, Apple or Canonical. Windows is a trademark of Microsoft, Android of Google, Mac and macOS of Apple, Ubuntu of Canonical, and Linux of Linus Torvalds.</p>
         <p>The Android robot in the icon is reproduced or modified from work created and shared by Google and used according to terms described in the <a href="https://creativecommons.org/licenses/by/3.0/">Creative Commons 3.0 Attribution License</a>.</p>`,
     },
     prism: {theme: prismThemes.github, darkTheme: prismThemes.vsDark, additionalLanguages: ['bash']},

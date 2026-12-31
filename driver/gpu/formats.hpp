@@ -13,7 +13,9 @@ inline bool g_decode_bptc = false;  // the GPU has no BC6H and BC7: their images
 inline bool g_decode_bc = false;    // the same for BC1, BC2 and BC3 (Mali)
 inline bool g_decode_rgtc = false;  // and for BC4 and BC5 (Mali, Xclipse)
 inline bool g_no_a8 = false;        // the GPU has no texels of alpha alone: they are of red alone (Vulkan before maintenance5)
+inline bool g_no_4444 = false;      // the GPU has no A4R4G4B4: its texels are of B4G4R4A4, the same bits for other colours (Vulkan before 1.3)
 inline bool g_no_d24 = false;       // the GPU has no 24 bits of depth with a stencil: they are 32 (Xclipse)
+inline bool g_no_rgb32 = false;     // the GPU has no images of three 32-bit numbers: theirs have a fourth (Adreno). Buffers have three
 
 struct Format {
     VkFormat color = VK_FORMAT_UNDEFINED;  // as a colour or vertex format
@@ -21,8 +23,9 @@ struct Format {
     uint8_t bytes = 0;                     // of a texel or block
     uint8_t type = 0;                      // to shaders: 0 float, 1 unsigned, 2 signed
     uint8_t block = 1;
-    uint8_t view = 0;                      // 1: alpha reads as one; 2: the depth, 3: the stencil of a depth buffer, 4: red is the alpha
-    uint8_t decode = 0;                    // 1 to 7: from BC1 to BC7, unpacked on their way
+    uint8_t view = 0;                      // 1: alpha reads as one; 2: the depth, 3: the stencil of a depth buffer, 4: red is the alpha,
+                                           // 5: red, green, blue and alpha are in green, red, alpha and blue
+    uint8_t decode = 0;                    // 1 to 7: from BC1 to BC7, unpacked on their way; 8: of three 32-bit numbers, a fourth is added
 };
 
 inline Format format_of(uint32_t dxgi) {
@@ -68,11 +71,18 @@ inline Format format_of(uint32_t dxgi) {
     P(94, BC6H_UFLOAT_BLOCK, R16G16B16A16_SFLOAT, 6) P(95, BC6H_UFLOAT_BLOCK, R16G16B16A16_SFLOAT, 6) P(96, BC6H_SFLOAT_BLOCK, R16G16B16A16_SFLOAT, 6)
     P(97, BC7_UNORM_BLOCK, R8G8B8A8_UNORM, 7) P(98, BC7_UNORM_BLOCK, R8G8B8A8_UNORM, 7) P(99, BC7_SRGB_BLOCK, R8G8B8A8_SRGB, 7)
 #undef P
-    F(115, A4R4G4B4_UNORM_PACK16, 2, 0)
+    case 115: return g_no_4444 ? Format{VK_FORMAT_B4G4R4A4_UNORM_PACK16, VK_FORMAT_UNDEFINED, 2, 0, 1, 5} : Format{VK_FORMAT_A4R4G4B4_UNORM_PACK16, VK_FORMAT_UNDEFINED, 2};
     }
 #undef F
 #undef D
     return {};
+}
+
+// The same for an image, where three 32-bit numbers may be four. The program sees nothing of the fourth.
+inline Format image_format(uint32_t dxgi) {
+    Format f = format_of(dxgi);
+    if (g_no_rgb32 && f.bytes == 12) f.color = format_of(dxgi - 4).color, f.view = 1, f.decode = 8;
+    return f;
 }
 
 // What views of an image may have for a format: those with the same typeless one, which is the first of them in DXGI's order.

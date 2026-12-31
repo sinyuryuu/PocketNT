@@ -131,11 +131,11 @@ static int submit(Handle commands, H fence, F record) {
 static void pixel(const char* what, const uint8_t* p) { std::printf("%s: %d,%d,%d,%d\n", what, p[0], p[1], p[2], p[3]); }
 
 int main() {
+    HMODULE icd = nullptr;
 #ifdef __x86_64__
-    HMODULE icd = LoadLibraryW(L"pntvk64.dll");
-#else
-    HMODULE icd = LoadLibraryW(L"pntvk.dll");
+    icd = LoadLibraryW(L"pntvk64.dll");  // beside the one for ARM64
 #endif
+    if (!icd) icd = LoadLibraryW(L"pntvk.dll");
     g_proc = reinterpret_cast<decltype(g_proc)>(reinterpret_cast<void*>(GetProcAddress(icd, "vk_icdGetInstanceProcAddr")));
     if (!g_proc) return std::puts("no pntvk.dll"), 1;
     Handle instance = nullptr, gpus[8] = {};

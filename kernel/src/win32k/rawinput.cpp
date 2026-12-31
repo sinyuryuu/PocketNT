@@ -22,6 +22,9 @@ constexpr size_t kMost = 2000;  // waiting for a program that does not look
 
 i32 signed14(u32 v) { return static_cast<i32>(v << 18) >> 18; }
 
+// The program in front has asked for no other messages of this device.
+bool only_raw(const auto& r, const Queue* front) { return front && front->pid == r.pid && (r.flags & RIDEV_NOLEGACY) == RIDEV_NOLEGACY; }
+
 bool give(u16 usage, u32 event) {
     Input& in = input_state();
     if (in.raw.empty()) return false;
@@ -31,7 +34,7 @@ bool give(u16 usage, u32 event) {
         if (r.usage != usage) continue;
         const bool here = front && front->pid == r.pid;
         if (!here && !(r.flags & (RIDEV_INPUTSINK | RIDEV_EXINPUTSINK))) continue;
-        if (here && (r.flags & RIDEV_NOLEGACY) == RIDEV_NOLEGACY) quiet = true;
+        if (only_raw(r, front)) quiet = true;
         Window* w = window(r.hwnd ? r.hwnd : here ? (front->focus ? front->focus : front->active) : 0);
         if (!w || !w->tid) continue;
         Queue& q = queue_of(w->tid);
@@ -108,6 +111,12 @@ bool raw_key(u8 vk, u32 scan, bool down) {
     const u32 system = (mods & 4) && !(mods & 2) ? 8 : 0;
     if (vk >= 0xA0 && vk <= 0xA5) vk = static_cast<u8>(0x10 + (vk - 0xA0) / 2);
     return give(6, kKey << 28 | (prefix | system | (down ? 0 : 1)) << 16 | (scan & 0xFF) << 8 | vk);
+}
+bool raw_mouse_only() {
+    const Input& in = input_state();
+    if (in.raw.empty()) return false;
+    const Queue* front = find_queue(in.foreground);
+    return std::any_of(in.raw.begin(), in.raw.end(), [&](auto& r) { return r.usage == 2 && only_raw(r, front); });
 }
 void raw_pad(int i, u32 seq) { give(5, kPad << 28 | static_cast<u32>(i) << 24 | (seq & 0xFFFFFF)); }
 void raw_pad_came(int i, bool there) {

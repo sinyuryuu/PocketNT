@@ -95,7 +95,7 @@ static const unsigned char g_keys[128] = {
 - (void)pictureWidth:(int)w height:(int)h stride:(int)stride start:(int)start {
     _stride = stride, _start = start;
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm width:(NSUInteger)w height:(NSUInteger)h mipmapped:NO];
-    d.storageMode = MTLStorageModeShared;
+    d.storageMode = MTLStorageModePrivate;  // the GPU's own affair
     id<MTLTexture> t = [_gpu newTextureWithDescriptor:d];
     @synchronized(self) { _picture = t; }
     _metal.drawableSize = CGSizeMake(w, h);
@@ -128,7 +128,15 @@ static const unsigned char g_keys[128] = {
     if (!t) return false;
     NSBitmapImageRep* b = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:(NSInteger)t.width pixelsHigh:(NSInteger)t.height bitsPerSample:8
         samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:(NSInteger)t.width * 4 bitsPerPixel:32];
-    [t getBytes:b.bitmapData bytesPerRow:t.width * 4 fromRegion:MTLRegionMake2D(0, 0, t.width, t.height) mipmapLevel:0];
+    // Copied by the GPU, in its turn: what the processor reads while a new picture is being written has blocks of nonsense in it.
+    id<MTLBuffer> bytes = [_gpu newBufferWithLength:t.width * t.height * 4 options:MTLResourceStorageModeShared];
+    id<MTLCommandBuffer> work = [_queue commandBuffer];
+    id<MTLBlitCommandEncoder> copy = [work blitCommandEncoder];
+    [copy copyFromTexture:t sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(t.width, t.height, 1)
+        toBuffer:bytes destinationOffset:0 destinationBytesPerRow:t.width * 4 destinationBytesPerImage:0];
+    [copy endEncoding];
+    [work commit], [work waitUntilCompleted];
+    memcpy(b.bitmapData, bytes.contents, bytes.length);
     unsigned char* p = b.bitmapData;
     for (size_t i = 0; i < t.width * t.height; i++, p += 4) { const unsigned char c = p[0]; p[0] = p[2], p[2] = c, p[3] = 255; }
     return [[b representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES];

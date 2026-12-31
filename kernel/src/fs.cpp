@@ -216,6 +216,20 @@ static bool find_entry(const std::string& dir, const struct stat& sb, const std:
     return true;
 }
 
+bool entry_named(const std::string& dir, const std::string& name, std::vector<std::string>& found) {
+    struct stat sb;
+    if (stat(dir.empty() ? "/" : dir.c_str(), &sb) != 0) return false;
+    std::string real;
+    const bool there = find_entry(dir, sb, name, real);
+    {
+        std::lock_guard lk(g_listings_mu);
+        const auto l = g_listings.find(dir);
+        if (l == g_listings.end() || l->second.twins || l->second.names.empty()) return false;
+    }
+    if (there) found.push_back(real);
+    return true;
+}
+
 static bool device_name(const std::u16string& name, std::u16string& dev) {
     static const char16_t* devs[] = {u"NUL", u"CON", u"CONIN$", u"CONOUT$", u"CONERR$", u"Nsi", u"MountPointManager", u"PntSound", u"PntAndroid", u"FltMgr", u"WFPDev", u"NXTIPSECDevice", u"IPSECDOSPDevice", u"MPSDevice", u"WfpAle"};
     for (auto* d : devs) {

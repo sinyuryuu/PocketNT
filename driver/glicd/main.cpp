@@ -316,6 +316,9 @@ BOOL WINAPI DrvSetPixelFormat(HDC dc, LONG format) {
     const auto s = surface_of(WindowFromDC(dc), true);
     if (!s || (s->format && s->format != format)) return FALSE;
     s->format = format;
+    // GDI loads opengl32.dll for this call alone if the program has not done so yet, and with it goes what it knows of the window's format.
+    HMODULE stays;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN, L"opengl32.dll", &stays);
     return TRUE;
 }
 

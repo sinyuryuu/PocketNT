@@ -490,6 +490,10 @@ NTSYS(NtQueryInformationThread) {
             constexpr u32 kSize = 0x2CC;  // WOW64_CONTEXT
             if (!g_wow || th->remote) return st::NOT_SUPPORTED;
             if (len != kSize) return st::INFO_LENGTH_MISMATCH;
+            if (th.get() != t_self && AddressSpace::get().writable(buf, kSize) && cpu_x86_context(*th, gp<u8>(buf))) {
+                if (ret) *ret = kSize;
+                return st::SUCCESS;
+            }
             std::lock_guard lk(wait_mutex());
             if (!th->teb) return st::THREAD_IS_TERMINATING;
             const u64 cpu = *gp<u64>(th->teb + 0x1488);  // TlsSlots[WOW64_TLS_CPURESERVED]
@@ -605,6 +609,7 @@ NTSYS(NtSetInformationThread) {
         constexpr u32 kSize = 0x2CC;
         if (!g_wow || th->remote) return st::NOT_SUPPORTED;
         if (c.arg32(3) != kSize) return st::INFO_LENGTH_MISMATCH;
+        if (th.get() != t_self && AddressSpace::get().readable(c.arg(2), kSize) && cpu_set_x86_context(*th, gp<u8>(c.arg(2)))) return st::SUCCESS;
         std::lock_guard lk(wait_mutex());
         if (!th->teb) return st::THREAD_IS_TERMINATING;
         const u64 cpu = *gp<u64>(th->teb + 0x1488), from = c.arg(2);
@@ -633,38 +638,31 @@ NTSYS(NtSetInformationThread) {
 
 // ---- contexts and exceptions ----------------------------------------------------------------
 
-static void load_context(Call& c, const Context& ctx) {
-    context_to_uc(ctx, c.uc);
-    // x18 is the TEB and belongs to the kernel: no context a thread loads can change it.
-    if (c.th) c.uc->uc_mcontext.regs[18] = c.th->teb;
+static void load_context(Call& c, u64 from) {
+    read_context(c.uc, from);
     c.replaced = true;
 }
 
 NTSYS(NtContinue) {
-    Context ctx;
-    std::memcpy(&ctx, gp<void>(c.arg(0)), sizeof(ctx));
-    bool test_alert = c.arg(1) & 1;
-    load_context(c, ctx);
-    if (test_alert) deliver_apc(c.uc, ctx.X[0]);
+    const bool test_alert = c.arg(1) & 1;
+    load_context(c, c.arg(0));
+    if (test_alert) deliver_apc(c.uc, uc_result(c.uc));
     return st::SUCCESS;
 }
 
 NTSYS(NtContinueEx) {
-    Context ctx;
-    std::memcpy(&ctx, gp<void>(c.arg(0)), sizeof(ctx));
-    u64 arg = c.arg(1);
+    const u64 arg = c.arg(1);
     // A small value is a BOOLEAN TestAlert; otherwise a KCONTINUE_ARGUMENT {Type, Flags}.
-    bool test_alert = arg < 0x10000 ? (arg & 1) : (*gp<u32>(arg + 4) & 1);
-    load_context(c, ctx);
-    if (test_alert) deliver_apc(c.uc, ctx.X[0]);
+    const bool test_alert = arg < 0x10000 ? (arg & 1) : (*gp<u32>(arg + 4) & 1);
+    load_context(c, c.arg(0));
+    if (test_alert) deliver_apc(c.uc, uc_result(c.uc));
     return st::SUCCESS;
 }
 
 NTSYS(NtRaiseException) {
     ExceptionRecord rec;
     std::memcpy(&rec, gp<void>(c.arg(0)), sizeof(rec));
-    Context ctx;
-    std::memcpy(&ctx, gp<void>(c.arg(1)), sizeof(ctx));
+    const u64 ctx = c.arg(1);
     bool first_chance = c.flag(2);
     if (g_ec && rec.ExceptionCode == 0x40000038) rec.ExceptionCode = 0x80000003;  // STATUS_EMULATION_BREAKPOINT
     if (!first_chance) {
@@ -711,10 +709,7 @@ NTSYS(NtGetContextThread) {
         std::memcpy(out, &cur, sizeof(cur));
         return st::SUCCESS;
     }
-    context_from_uc(c.uc, cur);
-    cur.X[0] = st::SUCCESS;  // what the caller sees after the call returns
-    cur.ContextFlags = flags;
-    std::memcpy(out, &cur, sizeof(cur));
+    write_context(c.uc, c.arg(1), flags, st::SUCCESS);  // what the caller sees after the call returns
     return st::SUCCESS;
 }
 
@@ -723,10 +718,12 @@ NTSYS(NtSetContextThread) {
     auto th = thread_of(c, c.arg(0), s);
     if (!th) return s;
     if (th->remote) return st::NOT_SUPPORTED;
-    Context ctx;
-    std::memcpy(&ctx, gp<void>(c.arg(1)), sizeof(ctx));
-    if (th.get() != c.th) return set_thread_context(*th, ctx);
-    load_context(c, ctx);
+    if (th.get() != c.th) {
+        Context ctx;
+        std::memcpy(&ctx, gp<void>(c.arg(1)), sizeof(ctx));
+        return set_thread_context(*th, ctx);
+    }
+    load_context(c, c.arg(1));
     return st::SUCCESS;
 }
 
@@ -742,16 +739,7 @@ NTSYS(NtTerminateProcess) {
     else if (status == 0xC000004B && h == ~0ull) status = ends_with;
     if (status >= 0xC0000000u) {
         // A process that ends on an error: where it decided to.
-        u64 mask = AddressSpace::get().limit() - 1;
-        u64 fp = c.uc->uc_mcontext.regs[29];
-        std::string bt;
-        for (int k = 0; k < 16 && fp && AddressSpace::get().readable(fp, 16); ++k) {
-            char b[24];
-            std::snprintf(b, sizeof(b), " %llx", (unsigned long long)(*gp<u64>(fp + 8) & mask));
-            bt += b;
-            fp = *gp<u64>(fp);
-        }
-        logf("[process] terminating with 0x%x from%s", status, bt.c_str());
+        logf("[process] terminating with 0x%x from%s", status, cpu_callers(c.uc, 16).c_str());
     }
     if (h == 0) {
         // Ends every other thread; the caller goes on to run DLL detach and exit.
@@ -786,7 +774,28 @@ NTSYS(NtTerminateThread) {
     auto th = thread_of(c, h, s);
     if (!th) return s;
     if (th->remote) return st::NOT_SUPPORTED;
+    // The translator of 32-bit programs waits forever for a thread that ended in translated code, or with its lock. SuspendThread gets the
+    // thread out of there: what wow64.dll calls for that is called here first.
+    if (!kX64 && g_wow && th->started && !th->exited) {
+        static const u64 suspend = pe_export(g_ntdll.base, "RtlWow64SuspendThread");
+        {
+            // Not while that thread does the same here, nor when this one is about to be terminated: whoever is suspended before it has
+            // terminated its thread leaves that one suspended.
+            std::unique_lock lk(wait_mutex());
+            wait_cv().wait_for(lk, std::chrono::seconds(1), [&] { return !th->terminates || c.th->ending; });
+            if (c.th->ending || c.th->doomed) return st::THREAD_IS_TERMINATING;
+            c.th->terminates = th->doomed = true;
+        }
+        const u64 own = handles().insert(th, 0x1FFFFF);  // with h it does nothing if that may only terminate
+        guest_call(c, suspend, {own, 0});
+        handles().close(own);
+    }
     terminate_thread(th, status);
+    if (c.th->terminates) {
+        std::lock_guard lk(wait_mutex());
+        c.th->terminates = false;
+        wait_cv().notify_all();
+    }
     return st::SUCCESS;
 }
 
@@ -812,7 +821,7 @@ NTSYS(NtCreateThreadEx) {
                 *gp<u64>(val) = process().pid;
                 *gp<u64>(val + 8) = th->tid;
             } else if ((attr & 0xFFFF) == 4 && size >= 8) {  // PsAttributeTebAddress
-                *gp<u64>(val) = th->first.X[18];  // it may have ended already
+                *gp<u64>(val) = th->first_teb;  // it may have ended already
             }
         }
     }

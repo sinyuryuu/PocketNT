@@ -8,7 +8,9 @@
 //
 // POCKETNT_BREAK=shell32.dll+2040a8,... logs the registers and callers at those places. The
 // instruction there has to be one the handler can stand in for: BL, MOV Xd, Xm, or PACIBSP (the
-// first of most functions), CBZ, CBNZ, TBZ or TBNZ.
+// first of most functions), CBZ, CBNZ, TBZ or TBNZ. On x64 there is only this one, at any instruction, and an exported
+// name can stand for the address: POCKETNT_BREAK=ntdll.dll+RtlRaiseException.
+#ifdef __aarch64__
 #include <sys/mman.h>
 
 #include <cstdlib>
@@ -215,3 +217,93 @@ bool debug_breakpoint(ucontext_t* uc) {
 }
 
 }  // namespace pn
+#endif
+#ifdef __x86_64__
+#include <sys/mman.h>
+
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+
+#include "cpu.hpp"
+#include "debug.hpp"
+#include "image.hpp"
+#include "log.hpp"
+#include "thread.hpp"
+#include "vm.hpp"
+
+namespace pn {
+
+namespace {
+struct Site {
+    u8 was;
+    std::string name;
+};
+std::mutex g_mu;
+std::unordered_map<u64, Site> g_sites;
+thread_local u64 t_step = 0;  // the breakpoint that comes back after one instruction
+
+void put(u64 at, u8 byte) {
+    void* page = gp<void>(align_down(at, kPage));
+    mprotect(page, kPage, PROT_READ | PROT_WRITE | PROT_EXEC);
+    *gp<u8>(at) = byte;
+}
+}  // namespace
+
+void debug_image_mapped(const std::string& path, u64 base) {
+    static const char* breaks = std::getenv("POCKETNT_BREAK");
+    if (!breaks) return;
+    std::string name = path.substr(path.find_last_of("\\/") + 1);
+    for (char& ch : name) ch = static_cast<char>(std::tolower(ch));
+    std::lock_guard lk(g_mu);
+    const u64 end = base + *gp<u32>(base + *gp<u32>(base + 0x3C) + 0x50);
+    std::erase_if(g_sites, [&](auto& s) { return s.first >= base && s.first < end; });
+    for (const char* p = breaks; p && *p;) {
+        const char* to = std::strchr(p, ',');
+        const std::string one = to ? std::string(p, to) : std::string(p);
+        p = to ? to + 1 : nullptr;
+        const size_t plus = one.find('+');
+        if (plus == std::string::npos || one.substr(0, plus) != name) continue;
+        const std::string where = one.substr(plus + 1);
+        u64 at = pe_export(base, where.c_str());
+        if (!at) at = base + std::strtoul(where.c_str(), nullptr, 16);
+        if (at == base || at >= end) continue;
+        g_sites[at] = {*gp<u8>(at), one};
+        put(at, 0xCC);
+    }
+}
+
+bool debug_breakpoint(ucontext_t* uc) {
+    if (greg(uc, REG_TRAPNO) == 1) {
+        if (!t_step) return false;
+        put(std::exchange(t_step, 0), 0xCC);
+        greg(uc, REG_EFL) &= ~0x100ull;
+        return true;
+    }
+    const u64 at = uc_pc(uc) - 1;
+    Site s;
+    {
+        std::lock_guard lk(g_mu);
+        const auto it = g_sites.find(at);
+        if (it == g_sites.end()) return false;
+        s = it->second;
+    }
+    uc_pc(uc) = at;
+    logf("[trace] %d %s: rcx %llx rdx %llx r8 %llx r9 %llx", gettid(), s.name.c_str(), (unsigned long long)greg(uc, REG_RCX), (unsigned long long)greg(uc, REG_RDX),
+         (unsigned long long)greg(uc, REG_R8), (unsigned long long)greg(uc, REG_R9));
+    dump_state(uc, 0);
+    for (int r : {REG_RCX, REG_RDX, REG_R8})
+        if (const u64 to = greg(uc, r); AddressSpace::get().readable(to, 32)) {
+            const u64* v = gp<u64>(to);
+            logf("[trace]   %llx: %llx %llx %llx %llx", (unsigned long long)to, (unsigned long long)v[0], (unsigned long long)v[1], (unsigned long long)v[2], (unsigned long long)v[3]);
+        }
+    put(at, s.was);
+    t_step = at;
+    greg(uc, REG_EFL) |= 0x100;
+    return true;
+}
+
+}  // namespace pn
+#endif

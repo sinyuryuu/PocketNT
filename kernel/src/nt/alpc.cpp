@@ -303,10 +303,11 @@ void stand_in_receive(AlpcMessage* m) {
         if (get32(m, pm::Size + 4)) PN_INFO("[port] the session manager service does not have what winlogon calls");
         else stand_in_call(p);
     } else {
-u32 type = get32(m, pm::Size), result = get32(m, type == LRPC_RESPONSE ? 104 : pm::Size + 8);
+        u32 type = get32(m, pm::Size), result = get32(m, type == LRPC_RESPONSE ? 104 : pm::Size + 8);
         if (type != LRPC_RESPONSE || result)
             PN_INFO("[port] winlogon's %s: message %u, error %x", p->stand_in == Port::Terminal ? "terminal" : "logon", type, result);
         if (p->stand_in == Port::Terminal) std::thread(stand_in_connect, p->pid, Port::Logon).detach();
+        else user_announced();
     }
     destroy(m);
 }
@@ -935,9 +936,11 @@ bool wait_for_service(const std::u16string& name) {
             if (cell && !com) return true;
             if (cell && cell->state) {
                 // The one that knows the sessions comes right after them. COM asks it for the user when it has to start a
-                // program, and without an answer the call fails: Explorer, opened that early, ended.
+                // program, and without an answer the call fails: Explorer, opened that early, ended. It is ready before it hears of the
+                // user (stand_in_connect), and says until then that there is no token.
                 Cell* sessions = ke::find_name(u"\\BaseNamedObjects\\TermSrvReadyEvent");
-                if ((sessions && sessions->state) || ++late > 330) return true;
+                const bool user = !process().session || user_is_announced();
+                if ((sessions && sessions->state && user) || ++late > 330) return true;
             }
         }
         ::usleep(15000);

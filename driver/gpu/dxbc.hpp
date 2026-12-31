@@ -46,6 +46,7 @@ struct Key {
     bool link_all = false;      // the next stage is not the rasterizer: it reads system values as plain registers
     bool dual_source = false;   // pixel shader: o1 is the second source of target 0's blending
     bool second_first = false;  // pixel shader: o1 goes where o0 does, for GPUs without dual source blending
+    bool linked_id = false;     // pixel shader: the primitive's number comes in its register, from a merged shader
     u8 patch = 0;               // hull shader: control points that come in
     u8 clip[32] = {};           // pixel shader: the clip distances in each register, for GPUs that do not clip with them
     u32 pass = 0;               // hull shader: the registers that come in, for one that only passes its control points on
@@ -55,7 +56,7 @@ struct Key {
     u32 so_id = 0;              // which declaration that is
     bool operator==(const Key& o) const {
         if (texels != o.texels) return false;
-        if (link_all != o.link_all || dual_source != o.dual_source || second_first != o.second_first || patch != o.patch || pass != o.pass || so_id != o.so_id) return false;
+        if (link_all != o.link_all || dual_source != o.dual_source || second_first != o.second_first || linked_id != o.linked_id || patch != o.patch || pass != o.pass || so_id != o.so_id) return false;
         for (int i = 0; i < 32; ++i) if (in[i] != o.in[i] || clip[i] != o.clip[i]) return false;
         for (int i = 0; i < 8; ++i) if (out[i] != o.out[i]) return false;
         return true;
@@ -70,11 +71,46 @@ struct Info {
     u32 gs_input = 0;             // vertices of an input primitive
     u32 control_points = 0;       // hull shader: output control points
     bool writes_depth = false, has_discard = false;
+    bool layers = false;          // it says into which layer or viewport
     u32 group[3] = {};
 };
 
 // The bytecode starts with the version token. On failure returns false and says why.
 bool translate(const u32* code, u32 words, const Key& key, u32 set, std::vector<u32>& out, Info& info, std::string& error);
+
+// A vertex shader and a geometry shader in one, for GPUs without the latter; or either of them with what comes out written down, for stream
+// output without transform feedback. The shader fetches its vertices itself.
+struct Attribute {
+    enum Type : u8 { Float, Unorm, Snorm, Uint, Sint } type = Float;
+    enum Shape : u8 { Even, Tens, Floats11 } shape = Even;  // Tens: 10, 10, 10 and 2 bits; Floats11: 11, 11 and 10
+    u8 count = 4, bits = 32;
+    bool swapped = false, per_instance = false;             // swapped: blue comes first
+    u8 reg = 0, binding = 0;
+    u32 offset = 0, step = 1;
+};
+struct Merge {
+    std::vector<Attribute> attributes;
+    u32 topology = 0, index_bits = 0;  // as Direct3D numbers them; 0, 16 or 32
+    bool records = false;              // a compute shader that writes down what `so` asks for
+    std::vector<StreamOut> so;
+};
+struct Merged {
+    u32 vertices_in = 0, corners = 0;   // of a primitive that comes in and goes out
+    u32 copies = 1;                     // instances of the geometry shader
+    u32 vertices = 0;                   // to draw for each primitive that comes in
+    u32 record = 0, words = 0;          // words of a record, and of each vertex in it: a count, then for each vertex its flags and values
+};
+struct Part {
+    const u32* code;
+    u32 words;
+    const Key* key;
+    u32 set;
+    Info* info;
+};
+// Set 3 has: 0, words of ours: the first index, what to add to a vertex's number, the first instance, primitives in an instance, records and
+// the first of them, the byte where the indices begin and end, then for each vertex buffer its stride, the byte where it begins, and its end.
+// 1, the indices; 2, the records; from 3 on the vertex buffers.
+bool merge(const Part& vertex, const Part* geometry, const Merge& k, std::vector<u32>& out, Merged& is, std::string& error);
 
 // SPIR-V 1.4 instead of 1.5, for Vulkan 1.1 with VK_KHR_spirv_1_4.
 void write_older();
@@ -88,6 +124,10 @@ void kill_pixels();
 void clip_in_pixels(bool clip, bool cull);
 // For a GPU that gets inputs wrong which a pixel shader only passes on (server.cpp): they are calculated with.
 void work_on_inputs();
+// The GPU has no geometry shaders: they are merged.
+void no_geometry();
+// The GPU has one viewport: what a shader says about another is left out.
+void one_viewport();
 
 // Finds the bytecode in a DXBC container, for tests.
 const u32* find_code(const void* container, size_t size, u32& words);

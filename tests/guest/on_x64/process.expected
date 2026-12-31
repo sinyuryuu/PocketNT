@@ -1,0 +1,8 @@
+child rc=3
+nested 
+rc=0
+helper alpha
+back rc=5
+arch=AMD64
+got captured
+[exit 0]

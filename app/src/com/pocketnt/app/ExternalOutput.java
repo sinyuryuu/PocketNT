@@ -91,6 +91,7 @@ final class ExternalOutput {
         @Override
         public void onDisplayAdded(int displayId) {
             if (displayId == Display.DEFAULT_DISPLAY) return;
+            session.displaysChanged();
             if (!isAutoEnabled(app) || isActive() || !session.running()) return;
             Display d = displayManager.getDisplay(displayId);
             if (d == null || !d.isValid()) return;
@@ -100,6 +101,7 @@ final class ExternalOutput {
 
         @Override
         public void onDisplayRemoved(int displayId) {
+            session.displaysChanged();
             if (displayId == pendingDisplayId) pendingDisplayId = Display.INVALID_DISPLAY;
             if (activeDisplayId != displayId) return;
             Log.i(Kernel.TAG, "external display removed: " + displayId);
@@ -753,6 +755,10 @@ final class ExternalOutput {
             Link link = session.link();
             if (link == null || !PanelView.fromKeyboard(event) || event.isSystem()) return super.onKeyPreIme(keyCode, event);
             if (event.getAction() == KeyEvent.ACTION_UP) return held.containsKey(keyCode) && onKeyUp(keyCode, event);
+            if (PanelView.layoutSwitchChord(event)) {
+                link.key(0, true);
+                return false;
+            }
             return onKeyDown(keyCode, event);
         }
 

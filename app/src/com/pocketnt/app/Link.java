@@ -71,6 +71,9 @@ final class Link {
 
         // For the desktop's link only.
 
+        /** The keyboard selected by Windows, or the only keyboard available for Ctrl+Shift. */
+        default void onKeyboardLayout(int klid, boolean only) { }
+
         /** A program lets a game controller shake: its number, the heavy motor and the light one, 0 to 255. */
         default void onRumble(int pad, int strong, int weak) { }
 
@@ -289,6 +292,11 @@ final class Link {
         if (line.equals("m")) listener.onWindowMinimized();
         if (line.length() < 2) return;
         switch (line.charAt(0)) {
+            case 'L': {
+                int[] v = numbers(line);
+                listener.onKeyboardLayout(v[0], v[1] != 0);
+                break;
+            }
             case 'd': {
                 int[] v = numbers(line);
                 copy(v[0], v[1], v[2], v[3]);

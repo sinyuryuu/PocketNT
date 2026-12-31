@@ -1,16 +1,23 @@
-# On an ARM64 computer with Linux
+# On a computer with Linux
 
-**This is a preview, for the command line only.** PocketNT runs `cmd.exe`, PowerShell and other console programs of Windows on an ordinary
-ARM64 Linux, without a virtual machine and without root. What programs print and their exit codes are passed on, so scripts can use them.
-There are no windows, no sound and no GPU yet.
+**Beta, since version 0.5.0.** PocketNT runs programs of Windows on an ordinary Linux, on ARM64 and on x64, without a virtual machine and without root.
+There are two ways to use it, and both can use the same Windows:
 
-It is the kernel of the Android app, the same program file, with a script that installs Windows. The archive is not among the downloads yet;
-[development.md](development.md) says how to build it.
+- [The desktop](#the-desktop) shows Windows in a window, with sound and the GPU.
+- [The command](#the-command) runs `cmd.exe`, PowerShell and other console programs in the terminal. What programs print and their exit codes are
+  passed on, so scripts can use them.
+
+It is the kernel of the Android app. The archives, `PocketNT-VERSION-linux-x64.tar.gz` for PCs with Intel or AMD and `PocketNT-VERSION-linux-arm64.tar.gz` for ARM, are among the
+[downloads](https://github.com/everettjf/PocketNT/releases/latest); [development.md](development.md) says how to build them.
 
 ## What you need
 
-- A computer with an **ARM64 processor** and Linux with **memory pages of 4 KB**. `getconf PAGESIZE` has to say `4096`. Some systems for
+- A computer with an **ARM64 or x64 processor** and Linux with **memory pages of 4 KB**. `getconf PAGESIZE` has to say `4096`. Some systems for
   ARM64 use 16 or 64 KB; Windows cannot run there.
+- On x64, 32-bit programs need Linux 5.9 or newer and a processor with `fsgsbase` in `/proc/cpuinfo`, as nearly all of the last ten years have it.
+  It has been tried on Ubuntu 24.04 only.
+- For the desktop, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36), and X11 or Wayland.
+- For the GPU, a **Vulkan driver** of the system, as Mesa and NVIDIA have them. Without one the processor draws.
 - About **14 GB of free space** while Windows is installed. The download is 6.4 GB of it, and is removed afterwards.
 - `curl`, `awk`, `tar` and `sha256sum`, which most systems have.
 - A **license for Windows 11**.
@@ -18,14 +25,36 @@ It is the kernel of the Android app, the same program file, with a script that i
 The archive contains no Windows. The script gets it from Microsoft, whose license terms apply to it. Whether they allow what you have in mind
 is for you to find out. In particular, **it is not settled whether they cover use in CI**, on computers that are not yours.
 
-For a Mac there is [an archive of its own](macos.md). This one also runs in a Linux container or virtual machine on a Mac with an Apple chip. Windows' code reads the processor's cycle counter, at which some
+For a Mac there is [an archive of its own](macos.md). The one for ARM64 also runs in a Linux container or virtual machine on a Mac with an Apple chip. Windows' code reads the processor's cycle counter, at which some
 virtual machines there end as a whole, with all that runs in them. PocketNT replaces that instruction in every program and DLL it loads, but not in
 code that a program makes or unpacks while it runs. None of what was tried does that.
 
-## Install
+## The desktop
+
+![The Windows desktop with File Explorer in a window on Ubuntu](../site/static/images/linux.jpg)
+
+Unpack the archive and start `pocketnt-desktop`. The first time it asks for the language of Windows and whether you accept Microsoft's terms, then
+downloads and installs Windows with Microsoft Edge.
 
 ```bash
-tar -xzf PocketNT-linux-arm64.tar.gz
+./pocketnt-desktop
+./pocketnt-desktop setup.exe       # opens a program or a document in it
+./pocketnt-desktop --menu          # adds PocketNT to the menu of your desktop; --no-menu removes it
+```
+
+- **Size.** The desktop follows the window. Ctrl+Alt+Enter is for full screen, and back.
+- **Clipboard.** Text goes both ways. Input methods work.
+- **Sound** goes through PipeWire, PulseAudio or ALSA, and programs can record.
+- **GPU.** Direct3D 10 and 11, OpenGL 3.3 and Vulkan draw with it. The driver is tried first; if it fails, the processor draws. `POCKETNT_GPU=0` in the
+  environment has the processor draw anyway, and `POCKETNT_GPU=NAME` takes the GPU whose name has that in it, on a computer with two.
+- **Closing the window** shuts Windows down. Programs with something unsaved ask first.
+
+If something goes wrong, attach `~/.local/state/pocketnt/kernel.log` to your [report](https://github.com/everettjf/PocketNT/issues/new/choose).
+
+## The command
+
+```bash
+tar -xzf PocketNT-*-linux-arm64.tar.gz
 cd PocketNT-linux-arm64
 ./setup.sh
 ```
@@ -39,11 +68,12 @@ It says what the computer lacks, asks whether you accept Microsoft's terms, down
 | `--language de` | Windows in another language; `./setup.sh --help` lists them |
 | `--image FILE` | takes one of [these files](windows-image.md) that you have already |
 | `--keep-image` | keeps the downloaded file |
+| `--edge` | installs Microsoft Edge, too: 750 MB more |
 | `--root DIR` | puts Windows somewhere else; `pocketnt --root DIR` or the variable `POCKETNT_ROOT` says so later |
 
-To remove everything, delete the directory. Nothing is written anywhere else.
+To remove everything, delete the directory. Only the desktop writes elsewhere: its log, and the entry of `--menu`.
 
-## Run
+### Run
 
 ```bash
 ./pocketnt cmd.exe /c ver
@@ -63,14 +93,18 @@ it belongs to the program. The first start takes longer, since Windows creates i
   not handle it ends with code 58, the lowest 8 bits of Windows' code for it.
 - **Variables.** Programs get the environment of Windows, not that of Linux. Set what they need in a command:
   `./pocketnt cmd.exe /c "set CI=1&& test.exe"`.
-- **x64 and 32-bit programs** run through Windows' own translator, Prism.
-- **Screen.** There is a desktop that nobody sees. `screen.bmp` beside `rootfs` has its picture, which helps with a program that waits in a message box.
+- **Other processors' programs.** On ARM64, x64 and 32-bit programs run through Windows' own translator, Prism. On x64, 32-bit programs run on the
+  processor itself, and programs for ARM64 do not run.
+- **Screen.** Without `pocketnt-desktop` there is a desktop that nobody sees. `screen.bmp` beside `rootfs` has its picture, which helps with a program that waits in a message box.
 - **Log.** `--log k.log -v` writes what the kernel does. Attach it when you
   [report a problem](https://github.com/everettjf/PocketNT/issues/new/choose), and name your distribution and processor.
 
 Time zone, name servers, `/etc/hosts` and trusted certificate authorities are those of the computer.
 
-## Update
+### Update
+
+Once a day the program with the window asks GitHub whether there is a new PocketNT, and shows it. GitHub sees that request like a visit to its website;
+nothing about you or the computer is added to it. `./pocketnt-desktop --no-updates` turns it off. The command never asks.
 
 Unpack the new archive over the old one, then give Windows the new drivers:
 
@@ -90,8 +124,8 @@ Nothing of this needs a change on an ordinary Debian, Ubuntu or Fedora.
 
 ## What does not work yet
 
-- Windows on your screen, sound and the GPU. Direct3D is drawn with the processor.
+- Direct3D 9 and 12 are drawn by the processor, as on phones.
 - Drivers, and what depends on them.
-- Computers with an x64 processor.
+- **The GPU has been tried with Mesa's software driver only**, and not with one of AMD, Intel or NVIDIA. [Tell us](https://github.com/everettjf/PocketNT/issues/new/choose) how yours does.
 
 The [roadmap](roadmap.md) has the limits that PocketNT has everywhere.

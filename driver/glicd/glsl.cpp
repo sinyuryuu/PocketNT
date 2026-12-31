@@ -1164,6 +1164,21 @@ public:
     }
 };
 
+// resizeCxR(m): a matrix made of any other. What the other does not have is of the identity.
+string resizes() {
+    string s;
+    for (int n = 0; n < 81; ++n) {
+        const int c = n / 27 + 2, r = n / 9 % 3 + 2, had_c = n / 3 % 3 + 2, had_r = n % 3 + 2;
+        const string to = "float" + to_string(c) + "x" + to_string(r);
+        string parts;
+        for (int i = 0; i < c; ++i)
+            for (int k = 0; k < r; ++k)
+                parts += string(parts.empty() ? "" : ", ") + (i < had_c && k < had_r ? "m._m" + to_string(i) + to_string(k) : i == k ? "1" : "0");
+        s += to + " resize" + to_string(c) + "x" + to_string(r) + "(float" + to_string(had_c) + "x" + to_string(had_r) + " m) { return " + to + "(" + parts + "); }\n";
+    }
+    return s;
+}
+
 const char kHelpers[] = R"(#pragma pack_matrix(row_major)
 #pragma warning(disable : 3078 3206 3556 3557 3570 3571 4000 4008)
 #ifdef NO_GRADIENTS
@@ -1195,18 +1210,6 @@ float4x4 gl_inverse(float4x4 m) {
                   -m._m10 * c3 + m._m11 * c1 - m._m12 * c0, m._m00 * c3 - m._m01 * c1 + m._m02 * c0, -m._m30 * s3 + m._m31 * s1 - m._m32 * s0, m._m20 * s3 - m._m21 * s1 + m._m22 * s0};
     return r / (s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0);
 }
-float2x2 resize2x2(float2x2 m) { return m; }
-float2x2 resize2x2(float3x3 m) { return (float2x2)m; }
-float2x2 resize2x2(float4x4 m) { return (float2x2)m; }
-float3x3 resize3x3(float2x2 m) { return float3x3(m[0], 0, m[1], 0, 0, 0, 1); }
-float3x3 resize3x3(float3x3 m) { return m; }
-float3x3 resize3x3(float4x3 m) { return (float3x3)m; }
-float3x3 resize3x3(float4x4 m) { return (float3x3)m; }
-float4x4 resize4x4(float2x2 m) { return float4x4(m[0], 0, 0, m[1], 0, 0, 0, 0, 1, 0, 0, 0, 0, 1); }
-float4x4 resize4x4(float3x3 m) { return float4x4(m[0], 0, m[1], 0, m[2], 0, 0, 0, 0, 1); }
-float4x4 resize4x4(float4x3 m) { return float4x4(m[0], 0, m[1], 0, m[2], 0, m[3], 1); }
-float4x4 resize4x4(float4x4 m) { return m; }
-float4x3 resize4x3(float4x4 m) { return (float4x3)m; }
 #define SIZES(T) \
 int size1D(Texture1D<T> t, int l) { uint w, n; t.GetDimensions(l, w, n); return w; } \
 int2 size2D(Texture2D<T> t, int l) { uint w, h, n; t.GetDimensions(l, w, h, n); return int2(w, h); } \
@@ -1354,6 +1357,7 @@ Linked link(const Shader& v, const Shader* g, const Shader& f, const Wishes& wis
 
     auto beginning = [&](const Shader& s) {
         string t = string(no_gradients ? "#define NO_GRADIENTS\n" : "") + kHelpers;
+        if (s.body.find("resize") != string::npos) t += resizes();
         for (const Struct& x : s.structs) {
             t += "struct " + x.name + "_ {\n" + fields(s.structs, x.members, x.size) + "};\n";
             string a, b;

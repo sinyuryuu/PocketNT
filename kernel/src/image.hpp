@@ -106,8 +106,12 @@ int reopen_file(int fd);  // an open file of its own for fd's file: what it is m
 // a program system DLLs run in their x64 view, which is ARM64 code with x64's calling convention. The names of the fields are
 // those in ntdll's public type information.
 constexpr u32 kPebEcCodeBitMap = 0x368, kPebChpeV2ProcessInfo = 0x338, kTebChpeV2CpuAreaInfo = 0x1788;
+#ifdef __x86_64__
+inline constexpr bool g_ec = false;               // here they run as they are
+#else
 extern bool g_ec;                                // this is one
-extern thread_local bool t_arm64_view;           // this thread maps a DLL as ARM64 programs see it, all the same
+#endif
+extern constinit thread_local bool t_arm64_view;           // this thread maps a DLL as ARM64 programs see it, all the same
 inline bool ec_view() { return g_ec && !t_arm64_view; }
 bool x64_allowed();                              // the translator is there
 void ec_mark(u64 at, u64 size, bool native);     // in the map of what is ARM64 code

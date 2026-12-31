@@ -1,9 +1,11 @@
 // GUI threads: what a thread gets on its first win32k call, and thread state queries.
 #include <mutex>
+#include <utility>
 
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "internal.hpp"
+#include "keyboard.hpp"
 #include "win32k.hpp"
 #include "window.hpp"
 
@@ -35,6 +37,7 @@ void thread_attach(Call& c) {
     {
         // Before the service that made this a GUI thread takes the lock: all threads of all processes share these.
         UserGuard g;
+        layouts_init();  // before desktop_info builds the keyboard-dependent system metrics
         static bool found = false;
         if (g_wow && !std::exchange(found, true)) find_narrow_procedures();
         *gp<u64>(cinfo + ci::pDeskInfo) = desktop_info();

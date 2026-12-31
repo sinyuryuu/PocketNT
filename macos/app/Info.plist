@@ -13,6 +13,7 @@
 	<key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
 	<key>LSMultipleInstancesProhibited</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>NSMicrophoneUsageDescription</key><string>Programs of Windows that record hear the microphone.</string>
 	<key>NSHumanReadableCopyright</key><string>GPL-3.0, with additional terms. Windows is not part of it.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>

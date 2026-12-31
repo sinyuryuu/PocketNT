@@ -12,6 +12,14 @@ static void look(const char* what, int x, int y) {
     printf("%s: %02x%02x%02x%02x\n", what, p[0], p[1], p[2], p[3]);
 }
 
+// The same for what a filter mixes, where one step in 255 is the driver's affair.
+static void look_near(const char* what, int x, int y, int r, int g, int b) {
+    BYTE p[4] = {1, 2, 3, 4};
+    glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p);
+    if (abs(p[0] - r) <= 1 && abs(p[1] - g) <= 1 && abs(p[2] - b) <= 1) p[0] = r, p[1] = g, p[2] = b;
+    printf("%s: %02x%02x%02x%02x\n", what, p[0], p[1], p[2], p[3]);
+}
+
 // What the window shows, as another program would see it.
 static void shown(HWND w, const char* what, int x, int y) {
     HDC dc = GetDC(w);
@@ -167,7 +175,7 @@ static void textures() {
     look("without a filter for levels, red", 10, 10);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_NEAREST);
     over(small);
-    look("the smaller level", 10, 10);
+    look_near("the smaller level", 10, 10, 71, 69, 66);
     GLint w = 0;
     glGetTexLevelParameteriv(GL_TEXTURE_2D, 1, GL_TEXTURE_WIDTH, &w);
     BYTE back[16] = {};

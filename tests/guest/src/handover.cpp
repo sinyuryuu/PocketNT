@@ -30,7 +30,7 @@ static void look(const char* what, HANDLE o, bool mutex, Before before, Signal s
         before();
         SetEvent(again);
         WaitForSingleObject(ready, 10000);
-        Sleep(1);  // now it waits
+        Sleep(10);  // now it waits, also where threads are slow to start again
         signal();
         if (WaitForSingleObject(o, 0) == WAIT_OBJECT_0) ++back, signal();
         WaitForSingleObject(taken, 6000);

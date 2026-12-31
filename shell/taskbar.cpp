@@ -698,6 +698,9 @@ static DWORD WINAPI run(void *) {
         cls.lpszClassName = L"MSTaskListWClass";
         RegisterClassExW(&cls);
         SetPropW(g_window, L"TaskbandHWND", CreateWindowExW(0, cls.lpszClassName, L"", WS_CHILD, 0, 0, 0, 0, g_window, nullptr, cls.hInstance, nullptr));
+        // The desktop asks on which screen the taskbar is. Without an answer Windows does not keep the places of the icons: they are lost with
+        // Refresh, and go back when they are dragged.
+        SetPropW(g_window, L"TaskbarMonitor", MonitorFromWindow(g_window, MONITOR_DEFAULTTOPRIMARY));
         g_tip = ui::popup(L"PntTip", DefWindowProcW, WS_EX_NOACTIVATE | WS_EX_TRANSPARENT);
         place();
         tray::init();

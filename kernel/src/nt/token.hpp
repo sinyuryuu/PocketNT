@@ -8,7 +8,7 @@
 
 namespace pn {
 
-enum class Account : u8 { User, System, LocalService, NetworkService };
+enum class Account : u8 { User, System, LocalService, NetworkService, Anonymous };
 
 struct Token : Object {
     Token() : Object(ObjType::Token) {}

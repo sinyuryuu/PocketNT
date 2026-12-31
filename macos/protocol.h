@@ -4,6 +4,12 @@
 #include <stdint.h>
 
 #define PNT_PORT 7000u  // of vsock
+// Sound has its own connections, from the Linux to the Mac (driver/sound/vsock.cpp, macos/host/sound.c): first a u32 from there, 1 to
+// record, and a u32 from the Mac, how many frames later it is heard. Then the Mac asks for frames with a u32, how many, and gets
+// them, stereo; or sends a u32 and so many that it has recorded, mono. 48000 a second, of 32-bit floats.
+#define PNT_SOUND_PORT 7001u
+// The GPU has them, too: Remote in driver/common/protocol.hpp.
+#define PNT_GPU_PORT 7002u
 
 struct pnt_frame {
     uint32_t type, size;

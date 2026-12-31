@@ -20,6 +20,11 @@ u32 thread_dpi_context();  // for CLIENTINFO of a new thread (misc.cpp)
 // What the calling thread sees of composition until its next win32k call. Programs are told the
 // desktop is composited, and it is, but by no DWM: DXGI has to put its frames in windows itself.
 void show_composition(bool on);
+// Waits, for at most `limit` microseconds, until every frame that this process has presented is in its window (dxgk.cpp). Returns for
+// how many microseconds the last one has been there: 0 if it came only now, or has not yet. Not with the user lock held.
+u32 frames_shown(u32 limit = ~0u);
+// As a service begins, with the user lock held: whether it draws on, or reads from, a window that such a frame is still to come to.
+bool frame_coming(Call& c, const char* service);
 bool watched_pixel_changed();  // POCKETNT_WATCH=x,y names a pixel of the screen; user lock held
 u32 dwm_request(u64 data, u32 len);  // a request to the desktop window manager; an HRESULT
 

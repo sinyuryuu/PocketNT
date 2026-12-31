@@ -1,6 +1,7 @@
 // Keyboard and mouse state, and input that comes in from outside (host.cpp).
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 #include "../nt/pad.hpp"
@@ -25,19 +26,22 @@ u32 key_modifiers(const u8* k) {
 }
 
 void set_key(u8* keys, u8 vk, bool down) {
-    auto set = [&](u8 k) {
-        if (down && !(keys[k] & 0x80)) keys[k] ^= 1;
-        keys[k] = static_cast<u8>((keys[k] & 1) | (down ? 0x80 : 0));
+    auto set = [&](u8 k, bool pressed) {
+        if (pressed && !(keys[k] & 0x80)) keys[k] ^= 1;
+        keys[k] = static_cast<u8>((keys[k] & 1) | (pressed ? 0x80 : 0));
     };
-    set(vk);
-    if (vk == 0xA0 || vk == 0xA1) set(0x10);
-    if (vk == 0xA2 || vk == 0xA3) set(0x11);
-    if (vk == 0xA4 || vk == 0xA5) set(0x12);
-    if (vk >= 0x10 && vk <= 0x12) {  // the key without its side is the left one; released, neither is down
-        const u8 left = static_cast<u8>(0xA0 + (vk - 0x10) * 2);
-        if (down ? !(keys[left + 1] & 0x80) : (keys[left] & 0x80) != 0) set(left);
-        if (!down && (keys[left + 1] & 0x80)) set(static_cast<u8>(left + 1));
+    // A key sent without its side has the left scan code. Releasing one side leaves the other held.
+    if (vk >= 0x10 && vk <= 0x12) vk = static_cast<u8>(0xA0 + (vk - 0x10) * 2);
+    set(vk, down);
+    if (vk >= 0xA0 && vk <= 0xA5) {
+        const u8 both = static_cast<u8>(0x10 + (vk - 0xA0) / 2);
+        set(both, down || (keys[vk ^ 1] & 0x80));
     }
+}
+
+u32 thread_layout(u32 tid) {
+    if (Queue* q = find_queue(tid); q && q->layout) return q->layout;
+    return layout_default();
 }
 
 void cursor_pos(i32& x, i32& y) {
@@ -80,16 +84,16 @@ constexpr struct {
                  {0x4D, 0x27}, {0x4F, 0x23}, {0x50, 0x28}, {0x51, 0x22}, {0x52, 0x2D}, {0x53, 0x2E}, {0x5B, 0x5B}, {0x5C, 0x5C}, {0x5D, 0x5D},
                  {0x10, 0xB1}, {0x19, 0xB0}, {0x20, 0xAD}, {0x22, 0xB3}, {0x24, 0xB2}, {0x2E, 0xAE}, {0x30, 0xAF}, {0x32, 0xAC}};
 
-u32 vk_of_scan(u32 scan) {  // 0xE0nn for the second kind; Shift, Ctrl and Alt with their side
+u32 vk_of_scan(u32 scan, u32 layout) {  // 0xE0nn for the second kind; Shift, Ctrl and Alt with their side
     if (scan >> 8 == 0xE0) {
         for (auto& e : kExtended)
             if (e.scan == (scan & 0xFF)) return e.vk;
         return 0;
     }
-    return layout_vk(scan);
+    return layout_vk(layout, scan);
 }
 
-u32 scan_of_vk(u32 vk) {
+u32 scan_of_vk(u32 vk, u32 layout) {
     if (vk >= 0x10 && vk <= 0x12) vk = 0xA0 + (vk - 0x10) * 2;
     if (vk >= 0x60 && vk <= 0x69) {
         static constexpr u8 pad[] = {0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
@@ -99,13 +103,25 @@ u32 scan_of_vk(u32 vk) {
     if (vk != 0x0D && vk)
         for (auto& e : kExtended)
             if (e.vk == vk) return 0xE000u | e.scan;
-    return layout_scan(vk);
+    return layout_scan(layout, vk);
 }
 
 // The one character that a key alone types, 0 for others.
-u32 plain_char(u32 vk) {
-    const Typed t = typed_by(vk, 0, false);
+u32 plain_char(u32 vk, u32 layout) {
+    const Typed t = typed_by(layout, vk, 0, false);
     return t.text.empty() ? 0 : t.text[0];
+}
+
+// Right Alt selects the Ctrl+Alt column of an AltGr layout. Keep the actual modifier state for shortcuts.
+u32 typing_modifiers(u32 layout, const u8* keys) {
+    u32 mods = key_modifiers(keys);
+    if ((mods & 6) == 4 && (keys[0xA5] & 0x80) && layout_has_altgr(layout)) mods |= 2;
+    return mods;
+}
+
+// A supplied character, including AltGr, belongs to Android only on the default layout.
+bool types_override(u32 layout, u32 mods, const u8* keys) {
+    return layout == layout_default() && (!(mods & 6) || ((keys[0xA5] & 0x80) && !(keys[0x11] & 0x80)));
 }
 
 // What the keys are called that have no character of their own.
@@ -186,12 +202,17 @@ NTSYS(NtUserSetKeyboardState) {
     return 1;
 }
 
+static void mouse_put();
+
 // NtUserSetCursorPos(x, y)
 NTSYS(NtUserSetCursorPos) {
     i32 x = static_cast<i32>(c.arg32(0)), y = static_cast<i32>(c.arg32(1));
     keep_in_clip(x, y);
-    set_cursor_pos(x, y);
     Input& in = input_state();
+    const i32 was_x = in.x, was_y = in.y;
+    set_cursor_pos(x, y);
+    // Where it already is, nothing is said: a program that puts it back into the middle at each WM_MOUSEMOVE would never come to an end.
+    if ((in.x != was_x || in.y != was_y) && !raw_mouse_only()) mouse_put();
     const u64 now = now_ms();
     in.warps = now - in.warped < 500 ? std::min(in.warps + 1, 100u) : 1;
     in.warped = now;
@@ -199,14 +220,18 @@ NTSYS(NtUserSetCursorPos) {
 }
 
 // NtUserGetKeyboardLayout(tid) -> HKL
-NTSYS(NtUserGetKeyboardLayout) { return layout_handle(); }
+NTSYS(NtUserGetKeyboardLayout) {
+    u32 tid = c.arg32(0);
+    if (!tid) tid = w32(c).tid;
+    return layout_handle_of(thread_layout(tid));
+}
 
 // NtUserGetKeyboardLayoutName(UNICODE_STRING*)
 NTSYS(NtUserGetKeyboardLayoutName) {
     u64 us = c.arg(0);
     if (!us || !*gp<u64>(us + 8) || gp<u16>(us)[1] < 18) return 0;
     char number[9];
-    std::snprintf(number, sizeof number, "%08X", layout_number());
+    std::snprintf(number, sizeof number, "%08X", thread_layout(w32(c).tid));
     std::copy(number, number + 9, gp<char16_t>(*gp<u64>(us + 8)));
     *gp<u16>(us) = 16;
     return 1;
@@ -214,26 +239,69 @@ NTSYS(NtUserGetKeyboardLayoutName) {
 
 // NtUserGetKeyboardLayoutList(count, HKL*)
 NTSYS(NtUserGetKeyboardLayoutList) {
-    if (c.arg32(0) && c.arg(1)) *gp<u64>(c.arg(1)) = layout_handle();
-    return 1;
+    const u32 n = layout_count(), room = c.arg32(0);
+    if (!room || !c.arg(1)) return n;
+    const bool narrow = programs_own(c.arg(1));  // a 32-bit program's HKL is 4 bytes
+    u32 k = 0;
+    for (; k < n && k < room; ++k) put_word(c.arg(1) + k * (narrow ? 4 : 8), layout_handle_of(layout_at(k).klid));
+    return k;
+}
+
+// NtUserActivateKeyboardLayout(hkl, flags) -> the previous HKL, 0 if none such. KLF_SETFORPROCESS: 0x100.
+// WM_INPUTLANGCHANGE goes to the thread's focused or active top-level window.
+NTSYS(NtUserActivateKeyboardLayout) {
+    const u64 hklarg = c.arg(0);
+    const u32 flags = c.arg32(1), tid = w32(c).tid, cur = thread_layout(tid);
+    u32 next = 0;
+    if (hklarg == 1) next = layout_next(cur);
+    else if (hklarg == 0) next = layout_prev(cur);
+    else next = klid_from_hkl(hklarg);
+    if (!next) {
+        set_last_error(c, 87);  // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    const u64 old = layout_handle_of(cur);
+    if (flags & 0x100 /*KLF_SETFORPROCESS*/) set_process_layout(current_pid(), next);
+    if (next == cur) return old;
+    Queue& q = queue_of(tid);
+    q.layout = next;
+    q.accent = 0;
+    Window* w = window(q.focus);
+    if (!w) w = window(q.active);
+    if (w) w = w->top();
+    if (w && w != desktop() && w->tid == tid) send_message(c, w, 0x51 /*WM_INPUTLANGCHANGE*/, layout_charset(next), layout_handle_of(next));
+    return old;
+}
+
+// NtUserGetKeyboardType(type): 0 enhanced 101/102-key (4), 1 subtype (0), 2 function keys (12)
+NTSYS(NtUserGetKeyboardType) {
+    switch (c.arg32(0)) {
+    case 0: return 4;
+    case 1: return 0;
+    case 2: return 12;
+    }
+    return 0;
 }
 
 // NtUserMapVirtualKeyEx(code, type, ?, hkl): MAPVK_VK_TO_VSC 0, VSC_TO_VK 1, VK_TO_CHAR 2, VSC_TO_VK_EX 3, VK_TO_VSC_EX 4
 NTSYS(NtUserMapVirtualKeyEx) {
     u32 code = c.arg32(0), type = c.arg32(1);
+    u32 layout = klid_from_hkl(c.arg(2));
+    if (!layout) layout = klid_from_hkl(c.arg(3));
+    if (!layout) layout = thread_layout(w32(c).tid);
     switch (type) {
-    case 0: return scan_of_vk(code) & 0xFF;
+    case 0: return scan_of_vk(code, layout) & 0xFF;
     case 1: {
-        u32 vk = vk_of_scan(code);
+        u32 vk = vk_of_scan(code, layout);
         return vk >= 0xA0 && vk <= 0xA5 ? 0x10 + (vk - 0xA0) / 2 : vk;
     }
     case 2: {  // the unshifted character, letters in upper case; an accent has the highest bit
         if (code >= 'A' && code <= 'Z') return code;
-        const Typed t = typed_by(code, 0, false);
+        const Typed t = typed_by(layout, code, 0, false);
         return t.text.empty() ? 0 : t.text[0] | (t.dead ? 0x80000000u : 0);
     }
-    case 3: return vk_of_scan(code);
-    case 4: return scan_of_vk(code);
+    case 3: return vk_of_scan(code, layout);
+    case 4: return scan_of_vk(code, layout);
     }
     return 0;
 }
@@ -246,10 +314,11 @@ NTSYS(NtUserGetKeyNameText) {
         if (scan == 0x36) scan = 0x2A, extended = false;
         if (scan == 0x1D || scan == 0x38) extended = false;
     }
+    const u32 layout = thread_layout(w32(c).tid);
     std::u16string name;
     if (const char* n = key_name(scan, extended)) name.assign(n, n + std::strlen(n));
-    else if (u32 vk = extended ? 0 : vk_of_scan(scan))
-        if (u32 ch = vk >= 'A' && vk <= 'Z' ? vk : plain_char(vk)) name.assign(1, static_cast<char16_t>(ch));
+    else if (u32 vk = extended ? 0 : vk_of_scan(scan, layout))
+        if (u32 ch = vk >= 'A' && vk <= 'Z' ? vk : plain_char(vk, layout)) name.assign(1, static_cast<char16_t>(ch));
     if (!c.arg(1) || !room) return 0;
     if (name.size() >= room) name.resize(room - 1);
     std::memcpy(gp<void>(c.arg(1)), name.c_str(), name.size() * 2 + 2);
@@ -258,7 +327,9 @@ NTSYS(NtUserGetKeyNameText) {
 
 // NtUserVkKeyScanEx(ch, hkl) -> vk | shift << 8
 NTSYS(NtUserVkKeyScanEx) {
-    const u32 k = key_for(static_cast<char16_t>(c.arg32(0)));
+    u32 layout = klid_from_hkl(c.arg(1));
+    if (!layout) layout = thread_layout(w32(c).tid);
+    const u32 k = key_for(layout, static_cast<char16_t>(c.arg32(0)));
     if (k != ~0u) return k;
     return static_cast<u64>(-1);
 }
@@ -267,6 +338,7 @@ NTSYS(NtUserVkKeyScanEx) {
 //
 //   k <vk> <1|0> [<ch>] a key down or up (Windows virtual-key code), and what it types on the keyboard it is from,
 //                       which may have another layout than Windows
+//   k 0 1               Android took a shortcut. Its modifiers are no longer a tap or a language switch.
 //   c <codepoint>       a character, as a keyboard with an input method sends it
 //   t <utf-8 text>      characters
 //   m <x> <y> <buttons> [<dx> <dy>]  the pointer, in screen pixels; buttons: 1 left, 2 right, 4 middle; how far a
@@ -296,6 +368,27 @@ void post_input(Window* w, u32 msg, u64 wp, u64 lp) {
     if (msg < 0x200) in.typed = now_ms();
     q.input.push_back(Msg{w->hwnd, msg, wp, lp, static_cast<u32>(now_ms()), in.x, in.y, false});
     q.notify(0x1 /*QS_KEY*/);
+}
+
+// Switch only on release so a third key can still make this a shortcut, such as Ctrl+Shift+S.
+void switch_language(bool with_ctrl, bool right_shift, bool injected) {
+    Window* target = keyboard_target();
+    if (!target || !target->tid) return;
+    const u32 cur = thread_layout(target->tid);
+    // Alt+Shift changes the input language; Ctrl+Right Shift goes to the next layout and Ctrl+Left Shift to the previous, as on Windows.
+    const u32 next = with_ctrl ? (right_shift ? layout_next(cur) : layout_prev(cur)) : layout_next_language(cur);
+    if (!injected && (with_ctrl || next != cur)) {
+        Display& d = display();
+        d.keyboard_notice = next;
+        d.only_keyboard = next == cur;
+        d.ev.notify_all();
+    }
+    if (next == cur) return;
+    Queue& q = queue_of(target->tid);
+    q.layout = next;
+    q.accent = 0;
+    Window* top = target->top();
+    if (top && top != desktop()) post_input(top, 0x51 /*WM_INPUTLANGCHANGE*/, layout_charset(next), layout_handle_of(next));
 }
 
 // A hot key goes to the program that asked for it, and some keys open Start; the others are for the window in front. Hooks for all
@@ -338,16 +431,36 @@ void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injec
     set_key(in.keys, vk, down);
     u32 mods = key_modifiers();
     bool alt = mods & 4, ctrl = mods & 2, is_alt = vk == 0x12 || vk == 0xA4 || vk == 0xA5;
+    const bool is_shift = vk == 0x10 || vk == 0xA0 || vk == 0xA1, is_ctrl = vk == 0x11 || vk == 0xA2 || vk == 0xA3;
+    if (down && (!was_down || !(is_shift || is_ctrl || is_alt))) {
+        // Ctrl+Shift switches keyboards as on Windows; the app's option turns it off for editors that use the chord.
+        static const bool cycle = [] {
+            const char* v = std::getenv("POCKETNT_CTRL_SHIFT_LAYOUT");
+            return v && !std::strcmp(v, "1");
+        }();
+        in.lang_pending = 0;
+        if (mods == 5 && (is_alt || is_shift)) in.lang_pending = 1;
+        if (mods == 3 && (is_ctrl || is_shift) && cycle) in.lang_pending = 2;
+    } else if (!down && in.lang_pending && (is_shift || (in.lang_pending == 1 ? is_alt : is_ctrl))) {
+        // Ctrl+Right Shift goes to the next keyboard, Ctrl+Left Shift to the previous; either Shift if it is the one held.
+        const bool right = vk == 0xA1 || (vk != 0xA0 && vk != 0x10 && (in.keys[0xA1] & 0x80));
+        switch_language(in.lang_pending == 2, right, injected);
+        in.lang_pending = 0;
+    }
     bool is_win = vk == 0x5B || vk == 0x5C;
     if (is_win && down) in.win_alone = !(mods & 7);
     else if (!is_win) in.win_alone = false;
     const bool win_tap = is_win && !down && in.win_alone;
     const u32 ll_owner = ll_key_hook_owner();
     if (!ll_owner && system_key(vk, down, mods, win_tap)) return;
-    if (is_alt && down) in.alt_alone = !ctrl;
+    if (is_alt && down) in.alt_alone = !(mods & 3) && vk != 0xA5;  // the right Alt is AltGr, not a menu key
     else if (!is_alt) in.alt_alone = false;
-    u32 msg = (alt && !ctrl) || is_alt || vk == 0x79 ? (down ? 0x104u : 0x105u) : (down ? 0x100u : 0x101u);
-    const u32 scan = override_scan ? override_scan : (vk == 0x13 ? 0x45 : scan_of_vk(vk));  // Pause has the number of Num Lock, which is an extended key
+    Window* tgt = keyboard_target();
+    const u32 layout = thread_layout(tgt ? tgt->tid : 0);
+    const bool altgr = alt && !ctrl && (in.keys[0xA5] & 0x80) &&
+                       (layout_has_altgr(layout) || (in.types[vk] && layout == layout_default()));
+    u32 msg = (alt && !ctrl && !altgr) || is_alt || vk == 0x79 ? (down ? 0x104u : 0x105u) : (down ? 0x100u : 0x101u);
+    const u32 scan = override_scan ? override_scan : (vk == 0x13 ? 0x45 : scan_of_vk(vk, layout));  // Pause has the number of Num Lock, which is an extended key
     const bool is_ext = (scan >> 8) != 0 || extended || vk == 0x90;
     const bool quiet = raw_key(vk, scan | (extended ? 0xE000 : 0), down);
     u64 lp = 1 | (u64(scan & 0xFF) << 16) | (alt ? 1ull << 29 : 0) | (was_down || !down ? 1ull << 30 : 0) | (down ? 0 : 1ull << 31);
@@ -358,9 +471,9 @@ void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injec
     else if (ll_vk == 0x11) ll_vk = 0xA2;
     else if (ll_vk == 0x12) ll_vk = 0xA4;
     // Messages name Shift, Ctrl and Alt without the side, of which the extended bit and the scan code tell.
-    u8 legacy_vk = (vk >= 0xA0 && vk <= 0xA5) ? static_cast<u8>(0x10 + (vk - 0xA0) / 2) : vk;
+    // What the key types goes with it, as the same key may type something else before the program looks (take_input).
+    const u64 legacy_vk = ((vk >= 0xA0 && vk <= 0xA5) ? static_cast<u8>(0x10 + (vk - 0xA0) / 2) : vk) | (down ? u64(types) << 16 : 0);
     if (ll_owner) {
-        Window* tgt = keyboard_target();
         LlKey lk;
         lk.msg = msg;
         lk.vk = ll_vk;
@@ -378,7 +491,7 @@ void key(u8 vk, bool down, bool extended = false, char16_t types = 0, bool injec
         if (to_ll_hooks(ll_owner, lk, call)) return;
     }
     if (quiet) return;
-    post_input(keyboard_target(), msg, legacy_vk, lp);
+    post_input(tgt, msg, legacy_vk, lp);
 }
 
 // A character that no key stands for comes as the key VK_PACKET, of which TranslateMessage makes WM_CHAR. WM_CHAR alone would do for
@@ -399,12 +512,14 @@ void packet(Window* w, char16_t ch, bool down, u64 extra = 0, Call* call = nullp
 }
 
 void character(u32 ch) {
+    Window* w = keyboard_target();
+    const u32 layout = thread_layout(w ? w->tid : 0);
     // What a key of the layout types comes as that key, also from a keyboard on the screen: hooks for all keys look for keys, games and
     // players have shortcuts, and some fields for a password take nothing else.
     // Not for Remote Desktop: the input method of the other computer would compose the letters again that Android's is done with. The space
     // bar stays a key there, as it does more than to type.
     if (ch >= 0x20 && ch <= 0xFFFF && (ch == ' ' || !ll_key_hook_wants_text())) {
-        const u32 mapped = key_for(static_cast<char16_t>(ch));
+        const u32 mapped = key_for(layout, static_cast<char16_t>(ch));
         if (mapped != ~0u && !(mapped & 0x600)) {
             const u8 vk = static_cast<u8>(mapped & 0xFF);
             const u8* keys = input_state().keys;
@@ -422,7 +537,6 @@ void character(u32 ch) {
         key(static_cast<u8>(ch), false);
         return;
     }
-    Window* w = keyboard_target();
     auto put = [&](u32 unit) {
         packet(w, static_cast<char16_t>(unit), true);
         packet(w, static_cast<char16_t>(unit), false);
@@ -458,6 +572,29 @@ void check_leave(i32 x, i32 y, Window* now) {
     in.over = h;
 }
 
+// The window at the mouse gets a WM_MOUSEMOVE though the user has not moved it.
+static void tell_of_mouse(Window* w) {
+    const Input& in = input_state();
+    if (!w || !w->tid) return check_leave(in.x, in.y, w);
+    Queue& q = queue_of(w->tid);
+    if (!q.input.empty() && q.input.back().still) q.input.pop_back();  // one is enough, for a thread that takes none for a while
+    Msg m = message_now(w->hwnd, 0x200, mouse_keys());
+    m.raw = m.still = true;
+    q.input.push_back(m);
+    q.notify(0x2);
+}
+
+// A program has moved the mouse. What the user moved before stays in the queue: a game adds it up.
+static void mouse_put() {
+    Input& in = input_state();
+    Window* w = window(in.capture);
+    if (!w) {
+        w = window_from_point(in.x, in.y);
+        in.under = w ? w->hwnd : 0;
+    }
+    tell_of_mouse(w);
+}
+
 // A window comes under the mouse by itself: it opens or moves, or the one above it goes. As on Windows it gets a WM_MOUSEMOVE then:
 // Office takes a press only where it saw the mouse before. Whether the mouse has left the other one is known after the hit test.
 void look_under_mouse() {
@@ -467,11 +604,7 @@ void look_under_mouse() {
     Window* w = window_from_point(in.x, in.y);
     if ((w ? w->hwnd : 0) == in.under) return;
     in.under = w ? w->hwnd : 0;
-    if (!w || !w->tid) return check_leave(in.x, in.y, w);
-    Queue& q = queue_of(w->tid);
-    if (!q.input.empty() && q.input.back().still) q.input.pop_back();  // one is enough, for a thread that takes none for a while
-    q.input.push_back(Msg{w->hwnd, 0x200, mouse_keys(), 0, static_cast<u32>(now_ms()), in.x, in.y, true, true});
-    q.notify(0x2);
+    tell_of_mouse(w);
 }
 
 namespace {
@@ -519,6 +652,7 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         if (!((buttons ^ old) & b.bit)) continue;
         any = true;
         in.alt_alone = false;
+        in.lang_pending = 0;
         // RI_MOUSE_LEFT_BUTTON_DOWN 1, _UP 2, and so on for the right and the middle one
         const u32 first = b.bit == 1 ? 1 : b.bit == 2 ? 4 : 0x10;
         const bool quiet = raw_button((buttons & b.bit) ? first : first * 2, 0);
@@ -634,7 +768,12 @@ void input_line(const std::string& line) {
     switch (line[0]) {
     case 'k': {
         unsigned vk = 0, down = 0, ch = 0;
-        if (std::sscanf(a, "%u %u %u", &vk, &down, &ch) >= 2) key(static_cast<u8>(vk), down != 0, false, static_cast<char16_t>(ch));
+        if (std::sscanf(a, "%u %u %u", &vk, &down, &ch) < 2) break;
+        if (!vk && down) {
+            Input& in = input_state();
+            in.alt_alone = in.win_alone = false;
+            in.lang_pending = 0;
+        } else key(static_cast<u8>(vk), down != 0, false, static_cast<char16_t>(ch));
         break;
     }
     case 'c': {
@@ -731,7 +870,10 @@ NTSYS(NtUserSendInput) {
                 packet(keyboard_target(), static_cast<char16_t>(scan), !up, extra, &c);
             } else {
                 const bool extended = flags & 1;
-                if (flags & 8 /*KEYEVENTF_SCANCODE*/) vk = static_cast<u16>(vk_of_scan(scan | (extended ? 0xE000 : 0)));
+                if (flags & 8 /*KEYEVENTF_SCANCODE*/) {
+                    Window* target = keyboard_target();
+                    vk = static_cast<u16>(vk_of_scan(scan | (extended ? 0xE000 : 0), thread_layout(target ? target->tid : w32(c).tid)));
+                }
                 if (vk) key(static_cast<u8>(vk), !up, extended && vk == 0x0D, 0, true, extra, &c,
                             (flags & 8) ? (scan | (extended ? 0xE000u : 0u)) : 0);
             }
@@ -770,19 +912,20 @@ NTSYS(NtUserTranslateMessage) {
     Window* w = window(*gp<u64>(m));
     if (!w) return 0;
     u32 vk = static_cast<u32>(*gp<u64>(m + 0x10));
-    const u8* keys = queue_of(w->tid).keys;
     Queue& q = queue_of(w->tid);
-    const u32 mods = key_modifiers(keys);
-    Typed t = typed_by(vk, mods, keys[0x14] & 1);
-    if (const char16_t ch = input_state().types[vk & 0xFF]; ch && !(mods & 6)) t = {std::u16string(1, ch), false};
+    const u8* keys = q.keys;
+    const u32 layout = thread_layout(w->tid);
+    const u32 mods = typing_modifiers(layout, keys);
+    Typed t = typed_by(layout, vk, mods, keys[0x14] & 1);
+    if (const char16_t ch = q.types[vk & 0xFF]; ch && types_override(layout, mods, keys)) t = {std::u16string(1, ch), false};
     if (vk == 0xE7 && q.packet) t = {std::u16string(1, q.packet), false};
     if (t.text.empty()) return 0;
     const bool alt = msg == 0x104;
-    if (q.accent) t = {with_accent(q.accent, t.text[0]), false};
+    if (q.accent) t = {with_accent(layout, q.accent, t.text[0]), false};
     q.accent = t.dead ? t.text[0] : 0;
     // WM_CHAR, WM_DEADCHAR and the same with Alt
     for (auto ch = t.text.rbegin(); ch != t.text.rend(); ++ch)
-        q.posted.push_front(Msg{w->hwnd, (alt ? 0x106u : 0x102u) + (t.dead ? 1 : 0), *ch, *gp<u64>(m + 0x18), static_cast<u32>(now_ms()), input_state().x, input_state().y, false});
+        q.posted.push_front(message_now(w->hwnd, (alt ? 0x106u : 0x102u) + (t.dead ? 1 : 0), *ch, *gp<u64>(m + 0x18)));
     return 1;
 }
 
@@ -795,13 +938,17 @@ NTSYS(NtUserToUnicodeEx) {
     i32 n = static_cast<i32>(c.arg32(4));
     if (!ks || !buf || n < 1) return 0;
     if (c.arg32(1) & 0x8000) return 0;  // the key goes up
-    const u32 mods = key_modifiers(ks);
-    Typed t = typed_by(vk, mods, ks[0x14] & 1);
-    if (const char16_t ch = input_state().types[vk & 0xFF]; ch && !(mods & 6) && (input_state().keys[vk & 0xFF] & 0x80)) t = {std::u16string(1, ch), false};
+    u32 layout = klid_from_hkl(c.arg(6));
+    if (!layout) layout = thread_layout(w32(c).tid);
+    const u32 mods = typing_modifiers(layout, ks);
+    Typed t = typed_by(layout, vk, mods, ks[0x14] & 1);
     Queue& q = queue_of(w32(c).tid);
+    const Input& in = input_state();
+    const char16_t ch = q.keys[vk & 0xFF] & 0x80 ? q.types[vk & 0xFF] : in.keys[vk & 0xFF] & 0x80 ? in.types[vk & 0xFF] : u'\0';
+    if (ch && types_override(layout, mods, ks)) t = {std::u16string(1, ch), false};
     if (vk == 0xE7 && q.packet) t = {std::u16string(1, q.packet), false};
     if (t.text.empty()) return 0;
-    if (q.accent) t = {with_accent(q.accent, t.text[0]), false};
+    if (q.accent) t = {with_accent(layout, q.accent, t.text[0]), false};
     if (!(c.arg32(5) & 4)) q.accent = t.dead ? t.text[0] : 0;
     const u32 len = std::min<u32>(static_cast<u32>(n), static_cast<u32>(t.text.size()));
     std::memcpy(gp<void>(buf), t.text.data(), len * 2);

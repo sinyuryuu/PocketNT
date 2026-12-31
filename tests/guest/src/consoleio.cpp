@@ -5,7 +5,11 @@
 
 #include <initializer_list>
 
-struct Buffer { ULONG size, gap; void* at; };
+struct Buffer {  // the same for 32-bit programs
+    ULONG size, gap;
+    ULONG64 at;
+    Buffer(ULONG n, ULONG g, void* p) : size(n), gap(g), at(reinterpret_cast<ULONG_PTR>(p)) {}
+};
 struct Request { ULONG64 client; ULONG in, out; Buffer b[3]; };
 
 int main() {

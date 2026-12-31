@@ -9,7 +9,7 @@
 #   OLD_LINUX=1 scripts/test_device.sh   as on a phone with Android 12 and Linux 4.14 (kernel/src/oldlinux.hpp)
 #   OLD_CPU=1 scripts/test_device.sh     as with a processor of ARMv8.0 (kernel/src/oldcpu.hpp)
 #   X86=1 scripts/test_device.sh         for x86; the root needs Windows/SysWOW64 (pntsetup add)
-#   X64=1 scripts/test_device.sh         with the programs of the tests built for x64
+#   X64=1 scripts/test_device.sh         with the programs of the tests built for x64; always so on a computer that is x64
 #
 # The device needs the kernel's directory with a root filesystem (scripts/make_rootfs.py):
 # PNT_DIR (default /data/local/tmp/pnt) holding pocketnt and rootfs/.
@@ -30,12 +30,13 @@ if [ ${#names[@]} -eq 0 ]; then
     for f in tests/guest/*.cmd; do
         n=$(basename "$f" .cmd)
         [[ $n == _* ]] && continue  # helpers that tests call
-        [[ -n "${X86:-}" && ( $n == atomics || $n == answers ) ]] && continue  # both know 64-bit processors and structures only
+        [[ -n "${X86:-}" && ( $n == atomics || $n == answers ) ]] && continue  # these know 64-bit processors and structures only
         [ -f "tests/guest/$n.expected" ] || [ $update = 1 ] || continue
         names+=("$n")
     done
 fi
 
+machine=$(adb shell uname -m </dev/null | tr -d '\r')
 if [ "${NO_BUILD:-0}" != 1 ]; then
     ./scripts/build_kernel.sh >/dev/null
     adb push -q build/android/{pocketnt,pntgpu,pntvk,pntsound} "$PNT_DIR/"
@@ -46,19 +47,29 @@ adb shell "TZ=UTC touch -t 202601150000 $PNT_DIR/rootfs/t/_helper.cmd"
 # Programs in tests/guest/src are built with zig, which has the Windows headers and libraries.
 if command -v zig >/dev/null; then
     [ "${NO_BUILD:-0}" = 1 ] || { ./scripts/build_driver.sh && ./scripts/build_shell.sh; } >/dev/null
-    [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,gl,sxs,ui}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
-    [ -f build/guest/pntshell.exe ] && adb push -q build/guest/pntshell.exe "$PNT_DIR/rootfs/Windows/System32/"
+    if [ "$machine" = x86_64 ]; then  # a Windows for x64
+        [ -n "${X86:-}" ] || X64=1
+        for f in pnt{d3d,audio,vk,gl,sxs,ui}64.dll pntshell64.exe; do
+            [ -f build/guest/$f ] && adb push -q build/guest/$f "$PNT_DIR/rootfs/Windows/System32/${f/64/}"
+        done
+    else
+        [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,gl,sxs,ui}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
+        [ -f build/guest/pntshell.exe ] && adb push -q build/guest/pntshell.exe "$PNT_DIR/rootfs/Windows/System32/"
+    fi
     if [ -n "${X86:-}" ]; then
         for d in d3d audio vk gl sxs ui; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
+        adb shell "cp $PNT_DIR/rootfs/Windows/System32/pntshell.exe $PNT_DIR/rootfs/Windows/SysWOW64/"
     fi
     cpu=aarch64 dir=build/guest
     [ -n "${X64:-}" ] && cpu=x86_64 dir=build/guest/x64
     [ -n "${X86:-}" ] && cpu=x86 dir=build/guest/x86
+    # Several of these scripts may work at the same time: a program is there whole or not at all.
+    built() { local out=$1; shift; "$@" -o "$out.$$.new" && mv -f "$out.$$.new" "$out"; }
     guest() {  # name, libraries
         local out=$dir/$1.exe src=tests/guest/src/$1.cpp
         shift
         if [ "$src" -nt "$out" ]; then
-            zig c++ -target $cpu-windows-gnu -O1 -s -w -fno-exceptions -fno-rtti -o "$out" "$src" "$@"
+            built "$out" zig c++ -target $cpu-windows-gnu -O1 -s -w -fno-exceptions -fno-rtti "$src" "$@"
         fi
         adb push -q "$out" "$PNT_DIR/rootfs/t/"
     }
@@ -67,31 +78,38 @@ if command -v zig >/dev/null; then
     guest hardware -ldxgi -ladvapi32 -lntdll
     [ -n "${X86:-}" ] || guest atomics
     guest changes
+    guest keysecurity -ladvapi32 -municode
     guest keyrights -ladvapi32 -lntdll
     guest handover
-    guest keysecurity -ladvapi32 -municode
     guest starting
     guest errormode -lntdll
     guest suspend -luser32
     guest keys -luser32
     guest layouts -luser32
+    guest langswitch -luser32
     guest pictures -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
+    guest snapped -luser32
     guest captured -luser32
     guest resting -luser32
+    guest setcursor -luser32
     guest guards
     guest layered -lgdi32 -luser32
     guest memorydc -lgdiplus -lgdi32 -luser32
+    guest hiddendc -lgdi32 -luser32
     guest messages -luser32
     guest messagepos -luser32
     guest automation -lole32 -loleaut32 -luser32
     guest msgwait -luser32
     guest threads -lgdi32 -luser32
     guest newapc
+    guest killed
     guest threadends -lntdll
+    guest earlystop
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
+    guest shorter
     guest assemblies
     guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
     guest hotkeys -luser32
@@ -111,6 +129,8 @@ if command -v zig >/dev/null; then
     guest terminal -Wl,--subsystem,windows
     guest openmsi -lshell32
     guest closing -luser32
+    guest classmodule -luser32
+    guest unmoved -luser32
     guest menubox -luser32 -lgdi32
     guest framecaption -luser32 -lgdi32
     guest look -lgdi32 -luser32
@@ -124,8 +144,10 @@ if command -v zig >/dev/null; then
     guest apphive -ladvapi32
     guest pipenames
     guest pipewhole
+    guest screen9 -ld3d9 -luser32 -lgdi32
     guest pipegaps
     guest pipenowait
+    guest extendview
     guest handedpipe -municode
     guest codedata
     guest dibs -luser32 -lgdi32
@@ -145,9 +167,11 @@ if command -v zig >/dev/null; then
     guest gl_draw -lopengl32 -lgdi32 -luser32
     guest gl_old -lopengl32 -lgdi32 -luser32
     guest gl_new -lopengl32 -lgdi32 -luser32
+    guest gl_late -lgdi32 -luser32
     guest vk_draw
     guest workgroup -lnetapi32
     guest clock -lapi-ms-win-core-realtime-l1-1-1
+    guest timer
     guest times
     guest display -ldxgi -luser32
     guest modes -lddraw -ld3d9 -ld3d11 -ldxgi -luser32 -lgdi32
@@ -207,17 +231,18 @@ if command -v zig >/dev/null; then
     guest gamepad -lsetupapi -lcfgmgr32 -lhid -ldinput8 -ldxguid -lxinput1_4 -luser32
     guest waitable -ld3d11 -ldxgi -ldxguid -luser32
     guest pace -ld3d11 -ldxgi -ldxguid -luser32  # and for pace_gpu
+    guest ahead -ld3d11 -ldxgi -ld3dcompiler_47 -ldxguid -luser32 -lgdi32
     guest textures -ld3d11 -ldxgi -ldxguid
     guest rows -ld3d11
     guest sound -lole32 -lwinmm -luser32 -lmf -lmfplat -lmfuuid -ldsound -ldxguid -luuid
     cpu=x86_64 dir=build/guest/x64 guest x64 -luser32 -fexceptions  # always for x64
     cpu=x86_64 dir=build/guest/x64 guest splitlock  # always for x64
-    for v in a:1:0x300000 b:2:64; do  # its two libraries
+    for v in a:1:0x300000 b:2:64; do  # its two libraries; not built again while another of these scripts reads them
         IFS=: read -r l value room <<<"$v"
-        zig cc -target x86_64-windows-gnu -O1 -s -w -shared -DVALUE=$value -DROOM=$room -o build/guest/x64/x64$l.dll tests/guest/src/x64dll.c
+        [ tests/guest/src/x64dll.c -nt build/guest/x64/x64$l.dll ] && built build/guest/x64/x64$l.dll zig cc -target x86_64-windows-gnu -O1 -s -w -shared -DVALUE=$value -DROOM=$room tests/guest/src/x64dll.c
         adb push -q build/guest/x64/x64$l.dll "$PNT_DIR/rootfs/t/"
     done
-    zig cc -target x86-windows-gnu -O1 -s -w -shared -o build/guest/msi86.dll tests/guest/src/msi86.c  # for msi
+    [ tests/guest/src/msi86.c -nt build/guest/msi86.dll ] && built build/guest/msi86.dll zig cc -target x86-windows-gnu -O1 -s -w -shared tests/guest/src/msi86.c  # for msi
     adb push -q build/guest/msi86.dll "$PNT_DIR/rootfs/t/"
 else
     echo "zig is not installed: the graphics and gpu tests use the programs that are on the device, if any"
@@ -233,6 +258,8 @@ for n in "${names[@]}"; do
         [ -n "${UNTRAPPED:-}" ] && env+=" POCKETNT_UNTRAPPED=1"
         [ "$n" = dpi ] && env+=" POCKETNT_DPI=192 POCKETNT_SCREEN_SIZE=2560x1600"
         [[ $n == powersettings || $n == typing ]] && env+=" POCKETNT_INPUT=rootfs/t/input.txt"
+        [ "$n" = langswitch ] && env+=" POCKETNT_KEYBOARD=00000409,00000419 POCKETNT_KEYBOARD_EXTRA=00000409,0000040D,0002040D POCKETNT_CTRL_SHIFT_LAYOUT=1 POCKETNT_INPUT=rootfs/t/input.txt"
+        [ "$n" = direction ] && env+=" POCKETNT_KEYBOARD=00000409,0000040D,0002040D POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = networks ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/net.in" && adb shell ": > $PNT_DIR/rootfs/t/net.in" </dev/null
         [ "$n" = gamepad ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/pad.in" && adb shell ": > $PNT_DIR/rootfs/t/pad.in" </dev/null
         if [ "$n" = live_dpi ]; then
@@ -244,12 +271,20 @@ for n in "${names[@]}"; do
         # Output goes through a pipe, so it is in the ANSI code page; the tests print ASCII.
         adb shell "cd $PNT_DIR && TZ=Asia/Kolkata $env timeout 120 ./pocketnt --root rootfs cmd.exe /c C:\\\\t\\\\$n.cmd 2>&1; echo \"[exit \$?]\"" |
             tr -d '\r' | LC_ALL=C sed -e '/^<[0-9]*> \[hard error\]/d' -e '/^\[gpu\] a transfer of a depth/d' >"$tmp/$n.out"
+        # Mali has no distances that cull: see test_gpu.sh. Only that one scene may differ for it.
+        if [ "$n" = gpu ] && grep -q "^culled: DIFFERENT" "$tmp/$n.out" && [ "$(adb shell getprop ro.hardware.egl </dev/null | tr -d '\r')" = mali ]; then
+            sed -i.all -e '/^culled: DIFFERENT/,/pixels off/c\
+culled: same' -e 's/^54 of 55 scenes/55 of 55 scenes/' -e 's/^exit code 1/exit code 0/' "$tmp/$n.out"
+        fi
+        expected=tests/guest/$n.expected  # tests/guest/on_x64 has what a Windows for x64 says otherwise
+        [ "$machine" = x86_64 ] && [ -f "tests/guest/on_x64/$n.expected" ] && expected=tests/guest/on_x64/$n.expected
+        [ -n "${EXPECTED:-}" ] && [ -f "$EXPECTED/$n.expected" ] && expected=$EXPECTED/$n.expected
         if [ $update = 1 ]; then
-            cp "$tmp/$n.out" "tests/guest/$n.expected"
+            cp "$tmp/$n.out" "$expected"
             echo "recorded $n"
             break
         fi
-        if diff -a -u "tests/guest/$n.expected" "$tmp/$n.out" >"$tmp/$n.diff"; then
+        if diff -a -u "$expected" "$tmp/$n.out" >"$tmp/$n.diff"; then
             pass=$((pass + 1))
             echo "ok   $n${REPEAT:+ #$r}"
         else

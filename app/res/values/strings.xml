@@ -112,6 +112,10 @@
     <string name="awake_on">The screen stays on while PocketNT is open.</string>
     <string name="awake_off">The screen turns off as set in Android, but not while a program such as a video player needs it.</string>
     <string name="bar_keyboard">Keyboard</string>
+    <string name="keyboard_layouts">Additional Windows keyboards</string>
+    <string name="keyboard_ctrl_shift">Ctrl+Shift switches keyboards: Right Shift next, Left Shift previous</string>
+    <string name="keyboard_layouts_restart">Save your work before restarting Windows. Alt+Shift changes languages. Ctrl+Right Shift goes to the next keyboard, Ctrl+Left Shift to the previous one, as on Windows.</string>
+    <string name="keyboard_only">%1$s is the only keyboard for this language. Use Alt+Shift to change languages.</string>
     <string name="keyboard_button">Keyboard button on the screen</string>
     <string name="keyboard_back">Android\'s Back opens the keyboard</string>
     <string name="keyboard_back_on">Back opens the keyboard now. Android\'s Home leaves PocketNT.</string>
@@ -339,6 +343,7 @@
     <string name="clean_doing">Freeing up space…</string>
     <string name="clean_done">%1$s freed</string>
     <string name="display_zoom">Zoom with two fingers</string>
+    <string name="display_three_finger_menu">Three-finger tap opens menu</string>
     <string name="kept_developer">Disable child process restrictions</string>
 
     <!-- About, and the wish for a star on GitHub -->
@@ -356,4 +361,13 @@
     <string name="about_source">Source code on GitHub</string>
     <string name="about_license">License: GNU GPL 3.0</string>
     <string name="about_build" translatable="false">%1$s (%2$d)</string>
+    <string name="external_keys">87 keys</string>
+    <string name="external_pad">Touchpad</string>
+    <string name="external_num">Numpad</string>
+    <string name="external_soft">Soft keys</string>
+    <string name="external_hide">Hide</string>
+    <string name="external_expand">Show</string>
+    <string name="external_resize">Drag to resize the keyboard</string>
+    <string name="external_pad_gestures">Tap to click\nHold, then slide to drag\nTwo fingers to scroll\nTap with two fingers\nto right-click</string>
+    <string name="external_controls">Control Windows from this phone</string>
 </resources>

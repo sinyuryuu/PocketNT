@@ -2,13 +2,14 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 
 #include "spirv.hpp"
 
 namespace dxbc {
 namespace {
 
-bool g_check_buffers = false, g_kill = false, g_work = false, g_no_clip = false, g_no_cull = false;
+bool g_check_buffers = false, g_kill = false, g_work = false, g_no_clip = false, g_no_cull = false, g_no_geometry = false, g_one_viewport = false;
 u32 g_view_bits = 27;
 
 using namespace spv;
@@ -49,6 +50,8 @@ enum Name : u32 {
     N_QUAD_U0, N_QUAD_V0, N_QUAD_U1, N_QUAD_V1, N_QUAD_IN_U, N_QUAD_IN_V, N_TRI_U, N_TRI_V, N_TRI_W, N_TRI_IN, N_LINE_DETAIL, N_LINE_DENSITY,
 };
 
+inline bool is_distance(u32 name) { return name == N_CLIP || name == N_CULL; }  // the next stage may read these as well
+
 enum T : u8 { F, I, U };  // how an instruction reads or writes its registers
 
 struct Index {
@@ -76,9 +79,15 @@ struct Failure {
 
 class Translator {
 public:
-    Translator(const u32* code, u32 words, const Key& key, u32 set, Info& info) : code_(code), end_(words), key_(key), set_(set), info_(info) {}
+    // With a module of someone else's, this shader is a part of what is made there: see merge().
+    Translator(const u32* code, u32 words, const Key& key, u32 set, Info& info, Module* in = nullptr)
+        : m_(in ? *in : own_), inner_(in), code_(code), end_(words), key_(key), set_(set), info_(info) {}
 
     std::vector<u32> run() {
+        body();
+        return entry();
+    }
+    void body() {
         stage_ = Stage(code_[0] >> 16);
         info_ = {};
         info_.stage = stage_;
@@ -88,13 +97,12 @@ public:
         at_ = 2;
         while (at_ < end_) instruction();
         close_function();
-        return entry();
     }
 
-    std::string error;
-
 private:
-    Module m_;
+    Module own_;
+    Module& m_;
+    const bool inner_;
     const u32* code_;
     u32 end_, at_ = 0;
     const Key& key_;
@@ -127,7 +135,7 @@ private:
         u32 mode = 0;         // interpolation
         struct System { u32 name, mask; };
         std::vector<System> system;
-        bool plain = false;   // it has other components too, that go from stage to stage
+        bool plain = false;   // it goes from stage to stage, too: for its other components, or as a distance
     };
     std::map<u32, Reg> in_, out_, pc_;  // pc: patch constants
     u32 in_array_ = 0, out_array_ = 0;
@@ -178,6 +186,7 @@ private:
     }
 
     void prescan() {
+        if (inner_ && stage_ == Stage::Geometry) index_in_ = true;  // its inputs are in an array of ours
         for (u32 at = 2; at < end_; at += length(at)) {
             u32 op = opcode(code_[at]);
             if (op == CALL || op == CALLC || op == LABEL) calls_ = true;
@@ -383,7 +392,7 @@ private:
         case INPUT:
         case INPUT_CONTROL_POINT: {
             if (o.dims == 2) {  // [vertex][register]
-                if (o.idx[1].relative) {
+                if (o.idx[1].relative || inner_) {
                     if (!in_array_) fail("indexed inputs");
                     chain(in_array_, Private, {index(o.idx[0]), index(o.idx[1])});
                     return p;
@@ -531,8 +540,10 @@ private:
         return v;
     }
     u32 builtin_uint(u32 b) {
+        if (inner_ && b == BPrimitiveId) return get(primitive_);
+        if (inner_ && b == BInvocationId) return get(copy_);
         u32 v = builtin(b, Input, m_.sint(), true);
-        if (b == BPrimitiveId && stage_ == Stage::Pixel) m_.cap(2);  // Geometry
+        if (b == BPrimitiveId && stage_ == Stage::Pixel) m_.cap(g_no_geometry ? 3 : 2);  // Geometry, or Tessellation: either will do
         return m_.op(OpBitcast, m_.uint(), {m_.op(OpLoad, m_.sint(), {v})});
     }
     u32 invocation() { return builtin_uint(BInvocationId); }
@@ -548,6 +559,10 @@ private:
         if (r.var || r.link) return r;
         T t = stage_ == Stage::Vertex && i < 32 ? T(key_.in[i] == 1 ? U : key_.in[i] == 2 ? I : F) : F;
         r.link_type = t;
+        if (inner_) {
+            r.var = m_.global(Private, m_.f32(4));
+            return r;
+        }
         if (r.system.empty() || r.plain || arrayed_input()) {
             u32 ty = type(t, 4);
             if (arrayed_input()) ty = m_.array(ty, std::max(vertices_, 1u));
@@ -581,7 +596,16 @@ private:
         r.link_type = t;
         for (auto& s : r.system)
             if (s.name == N_CLIP) info_.clip[i & 31] |= s.mask;
-        bool linked = r.system.empty() || r.plain || (g_no_clip && info_.clip[i & 31]) || key_.link_all || stage_ == Stage::Hull;
+            else if (s.name == N_LAYER || s.name == N_VIEWPORT) info_.layers = true;
+        if (inner_) {
+            r.var = m_.global(Private, m_.f32(4), m_.null(m_.f32(4)));
+            if (!draws_) return r;
+            r.link = m_.global(Output, m_.f32(4));
+            m_.decorate(r.link, Location, {i});
+            info_.outputs |= 1u << (i & 31);
+            return r;
+        }
+        bool linked = r.system.empty() || r.plain || key_.link_all || stage_ == Stage::Hull;
         if (linked) {
             u32 ty = type(t, 4);
             if (stage_ == Stage::Hull) ty = m_.array(ty, std::max(out_points_, 1u));
@@ -657,6 +681,10 @@ private:
                 }
                 case N_VERTEX_ID:
                 case N_INSTANCE_ID: {
+                    if (inner_) {
+                        one(get(s.name == N_VERTEX_ID ? number_ : instances_));
+                        break;
+                    }
                     bool vertex = s.name == N_VERTEX_ID;
                     m_.cap(4427);  // DrawParameters
                     u32 a = m_.op(OpLoad, m_.sint(), {builtin(vertex ? BVertexIndex : BInstanceIndex, Input, m_.sint())});
@@ -670,7 +698,7 @@ private:
                     one(builtin_uint(BSampleId));
                     break;
                 case N_LAYER:
-                    m_.cap(2);
+                    m_.cap(g_no_geometry ? 69 : 2);
                     one(builtin_uint(BLayer));
                     break;
                 case N_VIEWPORT:
@@ -683,7 +711,7 @@ private:
                     break;
                 }
                 case N_CLIP:
-                case N_CULL: continue;  // the rasterizer has used them
+                case N_CULL: continue;  // they came with the register
                 default: fail("system value " + std::to_string(s.name) + " as an input");
                 }
                 u32 k = 0;
@@ -712,14 +740,31 @@ private:
         }
     }
 
+    // A vertex with distances has them in one block with its position, like GLSL's gl_PerVertex. As variables of their own Adreno's driver
+    // (730, 512.615) takes no notice of them, and nothing is clipped or culled.
+    u32 per_vertex_ = 0;
+    void declare_per_vertex(u32 clip, u32 cull) {
+        std::vector<u32> types{m_.f32(4)}, names{BPosition};
+        if (clip) m_.cap(32), types.push_back(m_.array(m_.f32(), clip)), names.push_back(BClipDistance);
+        if (cull) m_.cap(33), types.push_back(m_.array(m_.f32(), cull)), names.push_back(BCullDistance);
+        const u32 block = m_.own_type(OpTypeStruct, types);
+        m_.decorate(block, Block);
+        for (u32 i = 0; i < names.size(); ++i) m_.decorate_member(block, i, BuiltIn, {names[i]});
+        per_vertex_ = m_.global(Output, block);
+    }
+    u32 position() {
+        return per_vertex_ ? m_.op(OpAccessChain, m_.pointer(Output, m_.f32(4)), {per_vertex_, m_.cu(0)}) : builtin(BPosition, Output, m_.f32(4));
+    }
+
     // Copies the output registers to where Vulkan looks for them: at the end, or for each vertex emitted.
-    std::vector<u32> clip_, cull_;  // variables' sizes are known once all is declared
     void store_outputs() {
         if (stage_ == Stage::Hull) return;
-        u32 clip_n = 0, cull_n = 0, clip = 0, cull = 0;
+        for (auto& [i, r] : out_) output(i);  // a geometry shader may emit a vertex before it has written to all of them
+        u32 distances[2] = {}, at[2] = {};  // how many there are that clip and that cull, and how many of them are stored
         for (auto& [i, r] : out_)
-            for (auto& s : r.system) (s.name == N_CLIP ? clip_n : s.name == N_CULL ? cull_n : clip) += s.name == N_CLIP || s.name == N_CULL ? count(s.mask) : 0;
-        clip = 0;
+            for (auto& s : r.system)
+                if (is_distance(s.name) && !(s.name == N_CLIP ? g_no_clip : g_no_cull)) distances[s.name == N_CULL] += count(s.mask);
+        if (!per_vertex_ && (distances[0] || distances[1])) declare_per_vertex(distances[0], distances[1]);
         for (auto& [i, r] : out_) {
             u32 value = 0;
             auto whole = [&] {
@@ -736,12 +781,18 @@ private:
             if (r.link && (r.link != r.var || out_array_)) m_.put(OpStore, {r.link, as(whole(), F, T(r.link_type), 4)});
             for (auto& s : r.system) {
                 switch (s.name) {
-                case N_POSITION: m_.put(OpStore, {builtin(BPosition, Output, m_.f32(4)), whole()}); break;
+                case N_POSITION: m_.put(OpStore, {position(), whole()}); break;
                 case N_LAYER:
                 case N_VIEWPORT: {
-                    if (stage_ != Stage::Geometry) {
-                        m_.ext("SPV_EXT_shader_viewport_index_layer");
-                        m_.cap(5254);
+                    if (s.name == N_VIEWPORT && g_one_viewport) break;
+                    if (stage_ != Stage::Geometry || inner_) {
+                        if (g_spirv >= 0x00010500) {
+                            m_.cap(s.name == N_LAYER ? 69 : 70);  // ShaderLayer, ShaderViewportIndex
+                        } else {
+                            if (!layers_) m_.ext("SPV_EXT_shader_viewport_index_layer");
+                            layers_ = true;
+                            m_.cap(5254);
+                        }
                     } else {
                         m_.cap(s.name == N_LAYER ? 2 : 57);
                     }
@@ -751,16 +802,15 @@ private:
                 }
                 case N_CLIP:
                 case N_CULL: {
-                    bool is_clip = s.name == N_CLIP;
-                    if (is_clip ? g_no_clip : g_no_cull) break;
-                    m_.cap(is_clip ? 32 : 33);
-                    u32 var = builtin(is_clip ? BClipDistance : BCullDistance, Output, m_.array(m_.f32(), is_clip ? clip_n : cull_n));
-                    u32& at = is_clip ? clip : cull;
+                    const bool cull = s.name == N_CULL;
+                    if (!distances[cull]) break;
+                    const u32 member = cull && distances[0] ? 2 : 1;
                     for (u32 c = 0; c < 4; ++c)
-                        if (s.mask >> c & 1) m_.put(OpStore, {m_.op(OpAccessChain, m_.pointer(Output, m_.f32()), {var, m_.cu(at++)}), part(whole(), c, F)});
+                        if (s.mask >> c & 1) m_.put(OpStore, {m_.op(OpAccessChain, m_.pointer(Output, m_.f32()), {per_vertex_, m_.cu(member), m_.cu(at[cull]++)}), part(whole(), c, F)});
                     break;
                 }
                 case N_PRIMITIVE_ID:
+                    if (inner_) break;  // the pixel shader takes it from the register
                     m_.put(OpStore, {builtin(BPrimitiveId, Output, m_.sint()), m_.op(OpBitcast, m_.sint(), {part(whole(), u32(__builtin_ctz(s.mask)), F)})});
                     break;
                 default: break;  // tessellation factors have their own place
@@ -936,6 +986,155 @@ private:
             info_.control_points = out_points_;
         }
     }
+
+    // ---- two shaders in one ----
+    // For a GPU without geometry shaders. The vertex shader and the geometry shader become functions of one vertex shader. It is drawn with
+    // as many vertices as the geometry shader can put out, for each primitive; each of them runs the vertex shader for all vertices of the
+    // primitive, which it fetches itself, then the geometry shader, and keeps the one that it is: a corner of the n-th triangle, line or point.
+    // As a compute shader the same writes down all that comes out, for stream output on a GPU without transform feedback.
+
+    bool draws_ = false, layers_ = false;  // draws_: the outputs go to the rasterizer
+    u32 number_ = 0, instances_ = 0;       // private: the number of the vertex and the instance, as the shader sees them
+    u32 primitive_ = 0, copy_ = 0;         // of the primitive, and of the geometry shader's instance
+    u32 slot_ = 0;                         // which vertex of the primitive it is
+    u32 want_ = 0, corner_ = 0, first_ = 0, done_ = 0;  // the primitive and the corner looked for, the first primitive of this strip
+    u32 strip_[4] = {}, cut_[4] = {};      // vertices in the strip; whether a new one begins
+    u32 record_ = 0, total_ = 0, records_ = 0;
+    std::map<u32, u32> emitters_, cutters_;
+    const std::vector<StreamOut>* writes_ = nullptr;
+
+    u32 get(u32 var) { return m_.op(OpLoad, m_.uint(), {var}); }
+    void set(u32 var, u32 v) { m_.put(OpStore, {var, v}); }
+    u32 own() { return m_.global(Private, m_.uint(), m_.cu(0)); }
+    u32 u(Op o, u32 a, u32 b) { return m_.op(o, m_.uint(), {a, b}); }
+    u32 is_true(Op o, u32 a, u32 b) { return m_.op(o, m_.bool_(), {a, b}); }
+    u32 both(u32 a, u32 b) { return is_true(OpLogicalAnd, a, b); }
+    u32 choose(u32 c, u32 a, u32 b) { return m_.op(OpSelect, m_.uint(), {c, a, b}); }
+    template <typename Then>
+    void when(u32 c, Then then) {
+        u32 yes = m_.id(), no = m_.id();
+        m_.put(OpSelectionMerge, {no, 0});
+        m_.put(OpBranchConditional, {c, yes, no});
+        m_.label(yes);
+        then();
+        m_.put(OpBranch, {no});
+        m_.label(no);
+    }
+    void function(u32 fn) {
+        m_.put(OpFunction, {m_.void_(), fn, 0, m_.type(OpTypeFunction, {m_.void_()})});
+        m_.label(m_.id());
+    }
+    void end() {
+        m_.put(OpReturn, {});
+        m_.put(OpFunctionEnd, {});
+    }
+    u32 emitter(u32 stream) {
+        u32& f = emitters_[stream & 3];
+        return f ? f : f = m_.id();
+    }
+    u32 cutter(u32 stream) {
+        u32& f = cutters_[stream & 3];
+        return f ? f : f = m_.id();
+    }
+    u32 block(u32 set, u32 binding, bool read_only) {
+        u32 v = m_.global(StorageBuffer, words_block(read_only));
+        m_.decorate(v, DescriptorSet, {set});
+        m_.decorate(v, Binding, {binding});
+        return v;
+    }
+    u32 word_at(u32 block, u32 i) { return m_.op(OpAccessChain, m_.pointer(StorageBuffer, m_.uint()), {block, m_.cu(0), i}); }
+    u32 word(u32 block, u32 i) { return m_.op(OpLoad, m_.uint(), {word_at(block, i)}); }
+    // The word with this byte. Past the end there is nought.
+    u32 word_with(u32 block, u32 at, u32 end) {
+        u32 in = is_true(OpULessThan, at, end);
+        return choose(in, word(block, choose(in, u(OpShiftRightLogical, at, m_.cu(2)), m_.cu(0))), m_.cu(0));
+    }
+
+    // One attribute at this byte, as the four components of a register.
+    u32 attribute(const Attribute& a, u32 block, u32 at, u32 end) {
+        std::vector<u32> c;
+        u32 packed = a.shape != Attribute::Even ? word_with(block, at, end) : 0;
+        for (u32 i = 0; i < a.count; ++i) {
+            u32 bits = a.bits, w, from;
+            if (a.shape == Attribute::Even) {
+                u32 p = u(OpIAdd, at, m_.cu(i * bits / 8));
+                w = word_with(block, p, end);
+                from = u(OpShiftLeftLogical, u(OpBitwiseAnd, p, m_.cu(3)), m_.cu(3));
+            } else {
+                static constexpr u8 kBits[2][4] = {{10, 10, 10, 2}, {11, 11, 10, 0}}, kFrom[2][4] = {{0, 10, 20, 30}, {0, 11, 22, 0}};
+                bool floats = a.shape == Attribute::Floats11;
+                bits = kBits[floats][i], from = m_.cu(kFrom[floats][i]), w = packed;
+            }
+            bool sign = a.type == Attribute::Snorm || a.type == Attribute::Sint;
+            u32 v = w;
+            if (bits < 32) v = sign ? m_.op(OpBitcast, m_.uint(), {m_.op(OpBitFieldSExtract, m_.sint(), {m_.op(OpBitcast, m_.sint(), {w}), from, m_.cu(bits)})})
+                                    : m_.op(OpBitFieldUExtract, m_.uint(), {w, from, m_.cu(bits)});
+            switch (a.type) {
+            case Attribute::Float:
+                if (bits < 16) v = u(OpShiftLeftLogical, v, m_.cu(bits == 11 ? 4 : 5));  // without a sign, and less of the rest
+                v = bits == 32 ? m_.op(OpBitcast, m_.f32(), {v}) : part(m_.glsl(UnpackHalf2x16, m_.f32(2), {v}), 0, F);
+                break;
+            case Attribute::Unorm: v = m_.op(OpFDiv, m_.f32(), {m_.op(OpConvertUToF, m_.f32(), {v}), m_.cf(float((1ull << bits) - 1))}); break;
+            case Attribute::Snorm: {
+                u32 f = m_.op(OpConvertSToF, m_.f32(), {m_.op(OpBitcast, m_.sint(), {v})});
+                v = m_.glsl(NMax, m_.f32(), {m_.op(OpFDiv, m_.f32(), {f, m_.cf(float((1ull << (bits - 1)) - 1))}), m_.cf(-1)});
+                break;
+            }
+            default: v = m_.op(OpBitcast, m_.f32(), {v});
+            }
+            c.push_back(v);
+        }
+        bool number = a.type == Attribute::Uint || a.type == Attribute::Sint;
+        while (c.size() < 4) c.push_back(c.size() < 3 ? m_.cf(0) : number ? m_.op(OpBitcast, m_.f32(), {m_.cu(1)}) : m_.cf(1));
+        if (a.swapped) std::swap(c[0], c[2]);
+        return m_.op(OpCompositeConstruct, m_.f32(4), c);
+    }
+
+    // The number in the draw of vertex j of a primitive, by Direct3D's topologies.
+    u32 vertex_of(u32 topology, u32 p, u32 j, u32 primitives) {
+        auto times = [&](u32 n, u32 more) { return u(OpIAdd, u(OpIMul, p, m_.cu(n)), m_.cu(more)); };
+        switch (topology) {
+        case 2: return times(2, j);
+        case 4: return times(3, j);
+        case 10: return times(4, j);
+        case 12: return times(6, j);
+        case 1: case 3: case 11: return times(1, j);
+        }
+        u32 odd = u(OpBitwiseAnd, p, m_.cu(1));
+        if (topology == 5) return j == 0 ? p : j == 1 ? u(OpIAdd, times(1, 1), odd) : u(OpISub, times(1, 2), odd);
+        // A strip with neighbours: the corners are the even ones, and turn for every other triangle.
+        u32 is_odd = is_true(OpINotEqual, odd, m_.cu(0));
+        u32 before = choose(is_true(OpIEqual, p, m_.cu(0)), m_.cu(1), u(OpISub, times(2, 0), m_.cu(2)));
+        u32 after = choose(is_true(OpIEqual, times(1, 1), primitives), times(2, 5), times(2, 6)), beside = times(2, 3);
+        switch (j) {
+        case 0: return times(2, 0);
+        case 1: return choose(is_odd, beside, before);
+        case 2: return choose(is_odd, times(2, 4), times(2, 2));
+        case 3: return after;
+        case 4: return choose(is_odd, times(2, 2), times(2, 4));
+        default: return choose(is_odd, before, beside);
+        }
+    }
+
+    // Writes the registers down, for stream output. `from` gives a register.
+    template <typename From>
+    void write_down(u32 stream, u32 most, u32 stride, From from) {
+        u32 n = get(total_);
+        when(is_true(OpULessThan, n, m_.cu(most)), [&] {
+            u32 at = u(OpIAdd, get(record_), u(OpIAdd, u(OpIMul, n, m_.cu(stride)), m_.cu(1))), k = 1;
+            m_.put(OpStore, {word_at(records_, at), u(OpBitwiseOr, get(cut_[stream]), m_.cu(stream << 1))});
+            set(cut_[stream], m_.cu(0));
+            for (auto& s : *writes_) {
+                if (s.reg == 0xFF) continue;
+                u32 v = from(s.reg);
+                for (u32 c = 0; c < s.count; ++c, ++k)
+                    m_.put(OpStore, {word_at(records_, u(OpIAdd, at, m_.cu(k))), v ? m_.op(OpBitcast, m_.uint(), {part(v, s.first + c, F)}) : m_.cu(0)});
+            }
+            set(total_, u(OpIAdd, n, m_.cu(1)));
+        });
+    }
+
+    static std::vector<u32> merged(Module& m, Translator& v, Translator* g, const Merge& k, Merged& out);
 
     // ---- declarations ----
 
@@ -1137,9 +1336,12 @@ private:
             if (i >= 32) fail("an input register over 31");
             Reg& r = in_[i];
             if (op == DCL_INPUT_PS || op == DCL_INPUT_PS_SIV || op == DCL_INPUT_PS_SGV) r.mode = token >> 11 & 0xF;
-            if (op != DCL_INPUT && op != DCL_INPUT_PS) {
+            if (stage_ == Stage::Pixel && key_.linked_id && op != DCL_INPUT_PS && (code_[at_] & 0xFFFF) == N_PRIMITIVE_ID) {
+                r.plain = true, r.mode = 1;
+            } else if (op != DCL_INPUT && op != DCL_INPUT_PS) {
                 u32 name = code_[at_] & 0xFFFF;
                 if (!arrayed_input()) r.system.push_back({name, o.mask});
+                r.plain |= is_distance(name);
                 if (stage_ == Stage::Vertex && name != N_VERTEX_ID && name != N_INSTANCE_ID) r.system.pop_back();
             } else if (stage_ == Stage::Pixel) r.plain = true;
             if (index_in_ && !arrayed_input() && !in_array_) in_array_ = m_.global(Private, m_.array(m_.f32(4), 32));
@@ -1164,7 +1366,7 @@ private:
             if (i >= 32) fail("an output register over 31");
             bool pc = stage_ == Stage::Hull && phase_ != HS_CONTROL_POINT_PHASE;
             Reg& r = (pc ? pc_ : out_)[i];
-            if (op != DCL_OUTPUT) r.system.push_back({code_[at_] & 0xFFFF, o.mask});
+            if (op != DCL_OUTPUT) r.system.push_back({code_[at_] & 0xFFFF, o.mask}), r.plain |= is_distance(code_[at_] & 0xFFFF);
             else if (stage_ != Stage::Pixel) r.plain = true;
             if (!pc && index_out_ && !out_array_ && stage_ != Stage::Hull) out_array_ = m_.global(Private, m_.array(m_.f32(4), 32));
             break;
@@ -1403,13 +1605,27 @@ private:
             label(no);
             return true;
         }
-        case EMIT: store_outputs(); m_.put(OpEmitVertex, {}); return true;
-        case CUT: m_.put(OpEndPrimitive, {}); return true;
-        case EMITTHENCUT: store_outputs(); m_.put(OpEmitVertex, {}); m_.put(OpEndPrimitive, {}); return true;
+        case EMIT:
+        case CUT:
+        case EMITTHENCUT:
+            if (inner_) {
+                if (op != CUT) m_.op(OpFunctionCall, m_.void_(), {emitter(0)});
+                if (op != EMIT) m_.op(OpFunctionCall, m_.void_(), {cutter(0)});
+                return true;
+            }
+            if (op != CUT) store_outputs(), m_.put(OpEmitVertex, {});
+            if (op != EMIT) m_.put(OpEndPrimitive, {});
+            return true;
         case EMIT_STREAM:
         case CUT_STREAM:
         case EMITTHENCUT_STREAM: {
             u32 s = operand().idx[0].imm;
+            if (inner_) {
+                if (op != CUT_STREAM) m_.op(OpFunctionCall, m_.void_(), {emitter(s)});
+                if (op != EMIT_STREAM) m_.op(OpFunctionCall, m_.void_(), {cutter(s)});
+                return true;
+            }
+            if (s && key_.so.empty()) return true;  // nobody takes it
             if (op != CUT_STREAM) store_outputs();
             if (s) m_.cap(54);  // GeometryStreams
             if (op != CUT_STREAM) s ? m_.put(OpEmitStreamVertex, {m_.cu(s)}) : m_.put(OpEmitVertex, {});
@@ -2049,9 +2265,208 @@ private:
 
 public:
     void prepare() { declare_stream_out(); }
+    static std::vector<u32> merge(Module& m, Translator& v, Translator* g, const Merge& k, Merged& out) { return merged(m, v, g, k, out); }
 };
 
+std::vector<u32> Translator::merged(Module& m, Translator& v, Translator* g, const Merge& k, Merged& out) {
+    constexpr u32 kSet = 3;
+    static constexpr u8 kVertices[] = {0, 1, 2, 2, 3, 3, 0, 0, 0, 0, 4, 4, 6, 6};
+    const u32 in = k.topology < std::size(kVertices) ? kVertices[k.topology] : 0;
+    if (!in) v.fail("a merged shader for this topology");
+    m.cap(1);
+    v.body();
+    if (v.bodies_.empty()) v.begin(), v.close_function();
+    if (g) {
+        g->draws_ = !k.records;
+        g->primitive_ = g->own(), g->copy_ = g->own();
+        for (u32& x : g->strip_) x = g->own();
+        for (u32& x : g->cut_) x = m.global(Private, m.uint(), m.cu(1));
+        g->body();
+        if (g->bodies_.empty()) g->begin(), g->close_function();
+        if (g->vertices_ != in) v.fail("a geometry shader for other primitives");
+        if (!g->in_array_) g->make_input_array();
+        for (auto& [i, r] : g->out_) g->output(i);
+    }
+    Translator& last = g ? *g : v;
+    const u32 kind = g ? g->gs_out_ : 0, corners = g ? (kind == 1 ? 1 : kind == 3 ? 2 : 3) : in == 1 ? 1 : in == 2 || in == 4 ? 2 : 3;
+    const u32 vertices = g ? std::max(g->gs_max_, 1u) : corners, copies = g ? g->gs_instances_ : 1;
+    const u32 most = vertices >= corners ? vertices - corners + 1 : 1;
+    out.vertices_in = in, out.corners = corners, out.copies = copies, out.vertices = most * corners * copies;
+    out.words = 1;
+    for (auto& s : k.so)
+        if (s.reg != 0xFF) out.words += s.count;
+    out.record = 1 + vertices * out.words;
+
+    const u32 params = v.block(kSet, 0, true), indices = k.index_bits ? v.block(kSet, 1, true) : 0;
+    auto param = [&](u32 i) { return v.word(params, m.cu(i)); };
+    if (k.records) {
+        last.records_ = v.block(kSet, 2, false);
+        last.record_ = v.own(), last.total_ = v.own();
+        last.writes_ = &k.so;
+        if (!g) for (u32& x : v.cut_) x = v.own();
+    }
+    std::map<u32, u32> buffers;
+    for (auto& a : k.attributes)
+        if (u32& b = buffers[a.binding]; !b) b = v.block(kSet, 3 + a.binding, true);
+    const u32 array = g ? g->in_array_ : m.global(Private, m.array(m.array(m.f32(4), 32), in));
+    v.number_ = v.own(), v.instances_ = v.own(), v.slot_ = v.own();
+    for (auto& [i, r] : v.in_) v.input(i);
+    for (auto& [i, r] : v.out_) v.output(i);
+
+    // One vertex, from memory into the array.
+    const u32 vertex = m.id();
+    v.function(vertex);
+    for (auto& [i, r] : v.in_) {
+        const Attribute* a = nullptr;
+        for (auto& x : k.attributes)
+            if (x.reg == i && !a) a = &x;
+        u32 value = m.null(m.f32(4));
+        if (a) {
+            u32 at = 8 + 3 * a->binding, n;
+            if (a->per_instance) n = v.u(OpIAdd, param(2), a->step ? v.u(OpUDiv, v.get(v.instances_), m.cu(a->step)) : m.cu(0));
+            else n = v.u(OpIAdd, v.get(v.number_), param(1));
+            u32 byte = v.u(OpIAdd, v.u(OpIAdd, v.u(OpIMul, n, param(at)), param(at + 1)), m.cu(a->offset));
+            value = v.attribute(*a, buffers[a->binding], byte, param(at + 2));
+        }
+        m.put(OpStore, {r.var, value});
+    }
+    v.load_inputs();
+    for (u32 b : v.bodies_) m.op(OpFunctionCall, m.void_(), {b});
+    const u32 slot = v.get(v.slot_);
+    for (auto& [i, r] : v.out_) {
+        u32 from = v.out_array_ ? m.op(OpAccessChain, m.pointer(Private, m.f32(4)), {v.out_array_, m.cu(i)}) : r.var;
+        m.put(OpStore, {m.op(OpAccessChain, m.pointer(Private, m.f32(4)), {array, slot, m.cu(i)}), m.op(OpLoad, m.f32(4), {from})});
+    }
+    v.end();
+
+    if (g && !k.records) g->want_ = g->own(), g->corner_ = g->own(), g->first_ = g->own(), g->done_ = g->own();
+    if (g) {
+        auto registers = [&](u32 i) -> u32 {
+            auto r = g->out_.find(i);
+            if (r == g->out_.end()) return 0;
+            return m.op(OpLoad, m.f32(4), {g->out_array_ ? m.op(OpAccessChain, m.pointer(Private, m.f32(4)), {g->out_array_, m.cu(i)}) : r->second.var});
+        };
+        for (auto [stream, fn] : g->emitters_) {
+            g->function(fn);
+            if (k.records) {
+                g->write_down(stream, vertices, out.words, registers);
+            } else if (!stream) {
+                u32 s = g->get(g->strip_[0]), first = g->get(g->first_), want = g->get(g->want_), c = g->get(g->corner_), last = m.cu(corners - 1);
+                if (corners == 3) {  // the two others change places in every other triangle of a strip
+                    u32 odd = g->is_true(OpINotEqual, g->u(OpBitwiseAnd, g->u(OpISub, want, first), m.cu(1)), m.cu(0));
+                    c = g->choose(g->both(odd, g->is_true(OpINotEqual, c, m.cu(0))), g->u(OpISub, m.cu(3), c), c);
+                }
+                u32 now = g->u(OpIAdd, first, s);
+                u32 it = g->both(g->is_true(OpUGreaterThanEqual, s, c), g->is_true(OpIEqual, now, g->u(OpIAdd, want, c)));
+                g->when(it, [&] { g->store_outputs(); });
+                u32 whole = g->both(g->is_true(OpUGreaterThanEqual, s, last), g->is_true(OpIEqual, now, g->u(OpIAdd, want, last)));
+                g->set(g->done_, g->choose(whole, m.cu(1), g->get(g->done_)));
+                g->set(g->strip_[0], g->u(OpIAdd, s, m.cu(1)));
+            }
+            g->end();
+        }
+        for (auto [stream, fn] : g->cutters_) {
+            g->function(fn);
+            if (k.records) {
+                g->set(g->cut_[stream], m.cu(1));
+            } else if (!stream) {
+                u32 s = g->get(g->strip_[0]), n = m.cu(corners - 1);
+                u32 made = g->choose(g->is_true(OpUGreaterThan, s, n), g->u(OpISub, s, n), m.cu(0));
+                g->set(g->first_, g->u(OpIAdd, g->get(g->first_), made));
+                g->set(g->strip_[0], m.cu(0));
+            }
+            g->end();
+        }
+    }
+
+    const u32 fn = m.id();
+    v.function(fn);
+    u32 primitive, copy = m.cu(0), instance;
+    auto body = [&] {
+        v.set(v.instances_, instance);
+        if (g) g->set(g->primitive_, primitive), g->set(g->copy_, copy);
+        std::vector<u32> numbers;
+        u32 whole = 0;
+        for (u32 j = 0; j < in; ++j) {
+            u32 n = v.vertex_of(k.topology, primitive, j, param(3));
+            if (k.index_bits) {
+                u32 at = v.u(OpIAdd, v.u(OpIMul, v.u(OpIAdd, n, param(0)), m.cu(k.index_bits / 8)), param(6));
+                n = v.word_with(indices, at, param(7));
+                if (k.index_bits == 16) n = m.op(OpBitFieldUExtract, m.uint(), {n, v.u(OpShiftLeftLogical, v.u(OpBitwiseAnd, at, m.cu(2)), m.cu(3)), m.cu(16)});
+                u32 goes_on = v.is_true(OpINotEqual, n, m.cu(k.index_bits == 16 ? 0xFFFF : ~0u));
+                whole = whole ? v.both(whole, goes_on) : goes_on;
+            }
+            numbers.push_back(n);
+        }
+        auto run = [&] {
+            for (u32 j = 0; j < in; ++j) {
+                v.set(v.number_, numbers[j]);
+                v.set(v.slot_, m.cu(j));
+                m.op(OpFunctionCall, m.void_(), {vertex});
+            }
+            if (g) {
+                for (u32 b : g->bodies_) m.op(OpFunctionCall, m.void_(), {b});
+                return;
+            }
+            for (u32 c = 0; c < corners; ++c) {
+                u32 j = in == 4 ? c + 1 : in == 6 ? 2 * c : c;
+                v.write_down(0, vertices, out.words, [&](u32 i) -> u32 {
+                    if (!v.out_.count(i)) return 0;
+                    return m.op(OpLoad, m.f32(4), {m.op(OpAccessChain, m.pointer(Private, m.f32(4)), {array, m.cu(j), m.cu(i)})});
+                });
+            }
+        };
+        // Where a strip begins anew there is no primitive. What comes behind it is taken to begin with an even one: where it does not, its
+        // triangles turn the other way, and a strip with neighbours is another one; and those left out are counted in the primitives' numbers.
+        // To know better, each would have to look back.
+        if (whole) v.when(whole, run);
+        else run();
+    };
+    if (k.records) {
+        u32 id = v.part(m.op(OpLoad, m.uint(3), {v.builtin(BGlobalInvocationId, Input, m.uint(3))}), 0, U);
+        v.when(v.is_true(OpULessThan, id, param(4)), [&] {
+            u32 all = v.u(OpIAdd, id, param(5)), each = v.u(OpIMul, param(3), m.cu(copies));
+            instance = v.u(OpUDiv, all, each);
+            u32 rest = v.u(OpUMod, all, each);
+            primitive = v.u(OpUDiv, rest, m.cu(copies)), copy = v.u(OpUMod, rest, m.cu(copies));
+            u32 record = v.u(OpIMul, id, m.cu(out.record));
+            v.set(last.record_, record);
+            body();
+            m.put(OpStore, {v.word_at(last.records_, record), v.get(last.total_)});
+        });
+        m.mode(17, {64, 1, 1});
+    } else {
+        u32 id = m.op(OpBitcast, m.uint(), {m.op(OpLoad, m.sint(), {v.builtin(BVertexIndex, Input, m.sint())})});
+        instance = m.op(OpBitcast, m.uint(), {m.op(OpLoad, m.sint(), {v.builtin(BInstanceIndex, Input, m.sint())})});
+        u32 each = m.cu(out.vertices), one = m.cu(most * corners), rest = v.u(OpUMod, id, each), mine = v.u(OpUMod, rest, one);
+        primitive = v.u(OpUDiv, id, each), copy = v.u(OpUDiv, rest, one);
+        g->set(g->want_, v.u(OpUDiv, mine, m.cu(corners)));
+        g->set(g->corner_, v.u(OpUMod, mine, m.cu(corners)));
+        body();
+        // Nothing came out for this one: its primitive is a point outside of the picture.
+        v.when(v.is_true(OpIEqual, g->get(g->done_), m.cu(0)), [&] {
+            m.put(OpStore, {g->position(), m.constant(m.f32(4), {m.cf(2), m.cf(2), m.cf(2), m.cf(1)})});
+        });
+    }
+    v.end();
+    return m.finish(k.records ? 5 : 0, fn);
+}
+
 }  // namespace
+
+bool merge(const Part& vertex, const Part* geometry, const Merge& k, std::vector<u32>& out, Merged& is, std::string& error) {
+    Module m;
+    Translator v(vertex.code, vertex.words, *vertex.key, vertex.set, *vertex.info, &m);
+    std::optional<Translator> g;
+    if (geometry) g.emplace(geometry->code, geometry->words, *geometry->key, geometry->set, *geometry->info, &m);
+    try {
+        out = Translator::merge(m, v, g ? &*g : nullptr, k, is);
+    } catch (const Failure& f) {
+        error = f.why;
+        return false;
+    }
+    return true;
+}
 
 void write_older() { g_spirv = 0x00010400; }
 void check_buffers() { g_check_buffers = true; }
@@ -2059,6 +2474,8 @@ void texels_in_view(u32 log2) { g_view_bits = log2; }
 void kill_pixels() { g_kill = true; }
 void clip_in_pixels(bool clip, bool cull) { g_no_clip = clip, g_no_cull = cull; }
 void work_on_inputs() { g_work = true; }
+void no_geometry() { g_no_geometry = true; }
+void one_viewport() { g_one_viewport = true; }
 
 bool translate(const u32* code, u32 words, const Key& key, u32 set, std::vector<u32>& out, Info& info, std::string& error) {
     if (words < 2) {

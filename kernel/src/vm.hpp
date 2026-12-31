@@ -64,6 +64,7 @@ public:
     // and that programs see as reserved memory. It goes with the view.
     NTSTATUS map_view(u64& base, u64 size, u32 type, u32 prot, int fd, u64 offset, bool shared,
                       std::shared_ptr<Section> section, u64 zero_bits = 0, u64 committed = 0, u64 behind = 0);
+    NTSTATUS extend_section(Section& section, u64& size);
     NTSTATUS unmap_view(u64 base, bool leave_placeholder = false);
     std::shared_ptr<Section> section_at(u64 addr);
     std::vector<std::shared_ptr<Section>> sections();  // of all views
@@ -96,9 +97,10 @@ private:
         u32 prot;   // meaningful when committed
         u32 type;   // MEM_PRIVATE, MEM_MAPPED, MEM_IMAGE
         bool shared = false;  // a view: what is written to it goes to the section
+        bool extendible = false;  // reserved tail of a file view, until explicitly committed or decommitted
         bool reset_hint = false;  // advised reclaimable via MEM_RESET
-        bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
         bool changed = false;  // of an image: it could be written to since it was mapped, and may differ from the file
+        bool marked = false;      // reserved, but part of the mapping around it, and closed by marks on its pages
     };
     struct Alloc {
         u64 size;

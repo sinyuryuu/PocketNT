@@ -424,9 +424,11 @@ void spawn_init(const std::vector<std::string>& kernel_args) {
 }
 
 bool gpu_available() {
-    static const bool yes = !gpu_program().empty();
+    static const bool yes = !gpu_program().empty() || std::getenv("POCKETNT_GPU_HOST");  // on the Mac around this Linux
     return yes;
 }
+
+bool gpu_tried() { return std::getenv("POCKETNT_GPU_HOST") || gpu_program().ends_with("/libpntgpu.so"); }
 
 static int request(decltype(Request::what) what, const std::vector<int>& fds) {
     if (fds.size() + 3 > kMaxFds) return -1;

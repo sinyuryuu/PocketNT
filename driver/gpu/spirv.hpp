@@ -90,10 +90,10 @@ public:
     u32 splat(u32 scalar, u32 t, u32 n) { return n == 1 ? scalar : constant(t, std::vector<u32>(n, scalar)); }
     u32 null(u32 t) { return unique(OpConstantNull, t, {}); }
     // A struct or array type of its own, for decorations that must not be shared.
-    u32 own_type(Op op, std::initializer_list<u32> a) {
+    u32 own_type(Op op, const std::vector<u32>& a) {
         u32 r = id();
         std::vector<u32> w{r};
-        w.insert(w.end(), a);
+        w.insert(w.end(), a.begin(), a.end());
         put(types_, op, w);
         return r;
     }

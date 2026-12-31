@@ -1,6 +1,7 @@
 # Roadmap
 
-The aim: run real Windows software on Android, more of it with each version, and run it well.
+The aim: run real Windows software on Android, more of it with each version, and run it well. Computers with Linux and Macs come second, with
+the same kernel; they are in beta.
 
 Two decisions stand:
 
@@ -246,7 +247,7 @@ Larger pieces, which would hold up the fixes:
 - Nitro PDF ([#248](https://github.com/everettjf/PocketNT/issues/248)), and the [verification of developers](https://developer.android.com/developer-verification), which Android will ask for everywhere in 2027.
 
 Without a version yet: touches that reach programs as touches ([#698](https://github.com/everettjf/PocketNT/issues/698)), and several desktops ([#696](https://github.com/everettjf/PocketNT/issues/696)). Resource Monitor ([#126](https://github.com/everettjf/PocketNT/issues/126)) needs the kernel's trace events, which PocketNT does not have. USB devices, a camera ([#282](https://github.com/everettjf/PocketNT/issues/282)) and the phone's SD card are asked for as well. PocketNT on
-Linux computers ([#247](https://github.com/everettjf/PocketNT/issues/247)) is planned for 0.5.0.
+Linux computers ([#247](https://github.com/everettjf/PocketNT/issues/247)) and Macs came with 0.5.0, below.
 
 ## 0.3.0: Games (done)
 
@@ -271,7 +272,20 @@ a keyboard with all the keys of a PC, and the GPU in Task Manager.
 
 A small one: in 0.3.2 File Explorer did not open ([#691](https://github.com/everettjf/PocketNT/issues/691)).
 
-## 0.3.5: What 0.3.2 has left open
+## 0.5.1: Repairs (done)
+
+Most of it comes from contributors: 45 pull requests, among them Edge's menus, files that kept the end of an old text, File Explorer on
+Exynos phones, keyboards of several languages, and less memory for the desktop. Our own part is a fault in pipes that made `git clone` fail,
+and full-screen games with Direct3D 9. The [changelog](../CHANGELOG.md) has them all.
+
+## 0.5.2: Direct3D 9 on the GPU, and what is still open
+
+**Direct3D 9 on the GPU.** The processor draws it now, which is right but far too slow for games: the demo of PES 2011 gets into the match at one
+frame in two seconds. The driver has to offer Windows' runtime the interface of Direct3D 9 beside that of 10 and 11.
+
+**Graphics drivers** from open pull requests, which need tests on Adreno, Mali and PowerVR: compiled shaders that are kept ([#789](https://github.com/everettjf/PocketNT/pull/789)), commands in
+batches ([#790](https://github.com/everettjf/PocketNT/pull/790)), 64-bit drivers as ARM64EC code ([#791](https://github.com/everettjf/PocketNT/pull/791)), and textures as ASTC ([#807](https://github.com/everettjf/PocketNT/pull/807)).
+
 
 **Windows:** the panels of MetaTrader's Expert Advisors ([#605](https://github.com/everettjf/PocketNT/issues/605)).
 
@@ -279,7 +293,7 @@ A small one: in 0.3.2 File Explorer did not open ([#691](https://github.com/ever
 
 - Douyin and Soda Music ([#627](https://github.com/everettjf/PocketNT/issues/627)) on phones other than ours, Argus ([#533](https://github.com/everettjf/PocketNT/issues/533)), Steam's menus and the
   border of its window ([#529](https://github.com/everettjf/PocketNT/issues/529)).
-- Two large pictures in an embedded browser, in 32-bit programs ([#610](https://github.com/everettjf/PocketNT/issues/610)); 32-bit programs that hang when they end ([#628](https://github.com/everettjf/PocketNT/issues/628)).
+- Two large pictures in an embedded browser, in 32-bit programs ([#610](https://github.com/everettjf/PocketNT/issues/610)).
 - What packers find different from Windows ([#613](https://github.com/everettjf/PocketNT/issues/613), [#433](https://github.com/everettjf/PocketNT/issues/433)), as far as it is a plain fault of ours. Protections are not worked around.
 - Office's setup that ends with 30015-11 ([#634](https://github.com/everettjf/PocketNT/issues/634), [#637](https://github.com/everettjf/PocketNT/issues/637)): the same step that stops Paint, see below.
 - Pictures in the phone's camera folder that Paint.NET does not open ([#644](https://github.com/everettjf/PocketNT/issues/644)); Kontakt's window ([#645](https://github.com/everettjf/PocketNT/issues/645)).
@@ -313,17 +327,20 @@ out may not help there.
 
 **Done when** each point is fixed or has a reason in its issue, all tests pass on both phones, and an installation from nothing works.
 
-## 0.5.0: Computers
+## 0.5.0: Computers (done, in beta)
 
 The same kernel on computers with Linux ([#247](https://github.com/everettjf/PocketNT/issues/247)) and on Macs with an Apple chip. The phone versions go on meanwhile.
 
-- **The command line** for [ARM64 Linux](linux.md) and for the [Mac](macos.md) is written and tested, and in the source. There are no downloads of it yet.
-- **The Windows desktop in a window on the Mac** is written and tested, too: a guided installation, input methods, the clipboard, the Mac's keys. Windows' own
-  programs and most of the [list](programs.md) were tried there. Before it is a download it needs Apple's notarization, and tests of sleeping and waking.
-- **x64 Linux**, first the command line.
-- **The desktop on Linux**, sound, and the GPU: on Linux through its Vulkan driver, on the Mac through Metal.
+What was finished for a 0.3.5 is in it, too. Linux and the Mac stay in beta until more computers than ours have
+run it.
 
-## 0.3.x: More games
+- **The command line** for [Linux](linux.md), on ARM64 and x64, and for the [Mac](macos.md).
+- **The Windows desktop in a window** on both: a guided installation, input methods, the clipboard, full screen, sound. Windows' own programs and
+  most of the [list](programs.md) were tried on the Mac.
+- **The GPU**: on Linux through its Vulkan driver, on the Mac through Metal. On Linux it has been tried with Mesa's software driver only; what
+  drivers of AMD, Intel and NVIDIA do, those who have them will have to tell.
+
+## 0.5.x: More games
 
 
 1. A list of ten free games, for ARM64 and x64, each measured, so that progress can be seen. Unity games are among them, since they run
@@ -386,7 +403,7 @@ Apart from what the next versions are about:
 - Edge's own PDF viewer stays empty ([#112](https://github.com/everettjf/PocketNT/issues/112)): its process asks for 64 GB of addresses in one
   piece, and an Android process has 512 GB in all, which are divided already. Another PDF program works.
 - Programs cannot share textures with each other that they draw with Direct3D 11 on the GPU. Inside one program it works.
-- A 32-bit program that ends one of its own threads by force while that computes (`TerminateThread`) can hang when it ends: the translator's lock stays taken.
+- On GPUs without `VK_EXT_vertex_attribute_divisor`, an indirect draw takes new per-instance data for every instance, whatever step the program asked for.
 - The 32-bit Firefox ends now and then in its first start, about once in ten times in our tests. It starts the next time.
 - The only devices are the computer, its processors, the display adapter, the disk, the network, the sound and game controllers: programs that look for USB
   devices or printers find none.

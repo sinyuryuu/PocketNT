@@ -33,7 +33,7 @@ the libraries with it, cannot tell the difference.
 So we did not write new versions of Windows' libraries. We use Microsoft's own, which users download from Microsoft, and wrote what is below
 them: a kernel. It is an ordinary Android program, without root and without special rights.
 
-<Diagram name="architecture" alt="PocketNT's architecture, from top to bottom: programs; Windows' own DLLs; system calls; PocketNT; Android" />
+<Diagram name="architecture" alt="PocketNT's architecture, from top to bottom: programs; Windows' own DLLs; system calls; PocketNT; and below it Android, Linux (beta) or macOS (beta)" />
 
 That line, high enough to be small and low enough to be exact, decides everything else. There are
 [hundreds of system calls](/docs/architecture) to answer, but only one set of them, instead of tens of thousands of functions in thousands of

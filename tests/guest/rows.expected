@@ -10,6 +10,10 @@
  BGRA, 45x21, 4 levels: even, wrong 0 0 0 0
  BGRA, 64x8, 1 level: even, wrong 0 0 0 0
  BGRA, 1x1, 1 level: even, wrong 0 0 0 0
+ twelve bytes, 43x9, 1 level: even, wrong 0 0 0 0
+ twelve bytes, 45x21, 4 levels: even, wrong 0 0 0 0
+ twelve bytes, 64x8, 1 level: even, wrong 0 0 0 0
+ twelve bytes, 1x1, 1 level: even, wrong 0 0 0 0
  sixteen bytes, 43x9, 1 level: even, wrong 0 0 0 0
  sixteen bytes, 45x21, 4 levels: even, wrong 0 0 0 0
  sixteen bytes, 64x8, 1 level: even, wrong 0 0 0 0

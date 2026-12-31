@@ -252,6 +252,28 @@ static void look_at_icons(HWND list) {
     }
 }
 
+// With Refresh the shell arranges all icons, unless it knows that the user has placed them. It knows once one was dragged, but forgets it when the
+// desktop ends without being told that Windows ends: Start does not tell it, and Android may end everything at any time. The shell switches the
+// arranging on and off within one message, and the icons go back before it looks where they are. When the user sorts them the list is empty then, and
+// Auto arrange stays on.
+static void stay(HWND list, UINT msg, const STYLESTRUCT &style) {
+    static std::vector<POINT> before;
+    static LONG when;
+    if (msg == WM_STYLECHANGING && style.styleNew & ~style.styleOld & LVS_AUTOARRANGE) {
+        before.clear();
+        when = GetMessageTime();
+        const int count = static_cast<int>(DefSubclassProc(list, LVM_GETITEMCOUNT, 0, 0));
+        for (int i = 0; i < count; i++) before.push_back(icon_place(list, i));
+    } else if (msg == WM_STYLECHANGED && style.styleOld & ~style.styleNew & LVS_AUTOARRANGE) {
+        const std::vector<POINT> places = std::move(before);
+        before.clear();
+        if (places.empty() || GetMessageTime() != when) return;
+        const LRESULT grid = DefSubclassProc(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_SNAPTOGRID, 0) & LVS_EX_SNAPTOGRID;  // as in put_back
+        for (size_t i = 0; i < places.size(); i++) DefSubclassProc(list, LVM_SETITEMPOSITION32, i, reinterpret_cast<LPARAM>(&places[i]));
+        DefSubclassProc(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_SNAPTOGRID, grid);
+    }
+}
+
 // Icons go where they are dragged, and are there again the next time. The whole drag happens within the message that the button is down. What is dropped on the
 // desktop itself the shell leaves where it was, so those that are selected are moved here; the list puts them on its grid.
 static LRESULT CALLBACK dragging(HWND list, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR) {
@@ -260,6 +282,11 @@ static LRESULT CALLBACK dragging(HWND list, UINT msg, WPARAM wp, LPARAM lp, UINT
         return 0;
     }
     if (msg == WM_PAINT && GetTickCount64() >= g_loaded_by) SetTimer(list, kLook, 1000, nullptr);
+    if ((msg == WM_STYLECHANGING || msg == WM_STYLECHANGED) && static_cast<int>(wp) == GWL_STYLE) {
+        const LRESULT done = DefSubclassProc(list, msg, wp, lp);
+        stay(list, msg, *reinterpret_cast<const STYLESTRUCT *>(lp));
+        return done;
+    }
     // On a tablet the desktop was seen with names alone: the list had lost its pictures. It gets those back that it had.
     if (msg == WM_PAINT) {
         static IUnknown *pictures;

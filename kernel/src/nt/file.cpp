@@ -465,7 +465,7 @@ NTSYS(NtWriteFile) {
         // FILE_WRITE_TO_END_OF_FILE, or a file opened to append (FILE_APPEND_DATA without FILE_WRITE_DATA).
         if (off == -1 || ((f->access & 6) == 4 && !(f->access & 0x52000000))) {
             struct stat sb;
-            fstat(f->fd, &sb);
+            if (fstat(f->fd, &sb) != 0) return errno_status(errno);
             at = sb.st_size;
         } else {
             at = (off == -2 || !off_ptr) ? f->pos() : static_cast<u64>(off);
@@ -871,8 +871,21 @@ NTSYS(NtSetInformationFile) {
             f->set_pos(*gp<u64>(buf));
             break;
         }
-        case 19:   // FileAllocationInformation
+        case 19: {  // FileAllocationInformation: a smaller size cuts the file. CreateFile sets 0 for TRUNCATE_EXISTING
+            if (f->dev != Device::Disk) break;
+            if (c.arg32(3) < 8) return st::INFO_LENGTH_MISMATCH;
+            if (!(file_rights(f->access) & 0x2)) return st::ACCESS_DENIED;  // FILE_WRITE_DATA
+            const i64 size = *gp<i64>(buf);
+            if (f->directory || size < 0) return st::INVALID_PARAMETER;
+            struct stat sb;
+            if (fstat(f->fd, &sb) != 0) return errno_status(errno);
+            if (size >= sb.st_size) break;
+            if (file_has_section(f->fd)) return 0xC0000243;  // STATUS_USER_MAPPED_FILE
+            const i64 end = std::min<i64>(align_up(size, 4096), sb.st_size);  // whole clusters stay, but the file never grows
+            if (ftruncate(f->fd, end) != 0) return errno_status(errno);
+            f->changed = true;
             break;
+        }
         case 20:   // FileEndOfFileInformation
             PN_TRACE("    %s: end at %lld", f->host_path.c_str(), (long long)*gp<int64_t>(buf));
             if (ftruncate(f->fd, *gp<int64_t>(buf)) != 0) return errno_status(errno);
@@ -1170,13 +1183,23 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     bool first = !f->listed;
     if (!f->listed || restart) {
         f->entries.clear();
-        if (f->pipe_dir) {
+        f->mask = mask_ptr ? read_ustr(mask_ptr) : u"";
+        if (!f->pipe_dir && !f->mask.empty() && f->mask != u"." && f->mask != u".." && f->mask.find_first_of(u"*?<>\"") == f->mask.npos &&
+            entry_named(f->host_path, narrow(f->mask), f->entries)) {
+            // Programs ask for a single file more often than for all: that is known without reading the folder.
+        } else if (f->pipe_dir) {
             for (auto& p : pipe_list()) f->entries.push_back(narrow(p.first));
         } else {
             DIR* d = opendir(f->host_path.c_str());
             if (!d) return errno_status(errno);
             while (dirent* e = readdir(d)) f->entries.emplace_back(e->d_name);
             closedir(d);
+            // Every folder but a drive's first has these two, also an empty one. Linux has them in all of them, the Mac's shared ones in none.
+            std::u16string path = f->nt_path;
+            while (path.ends_with(u'\\')) path.pop_back();
+            const bool first_one = path.ends_with(u':') || (path.starts_with(u"\\Device\\") && path.find(u'\\', 8) == path.npos);
+            std::erase_if(f->entries, [](const std::string& n) { return n == "." || n == ".."; });
+            if (!first_one) f->entries.insert(f->entries.end(), {".", ".."});
         }
         std::sort(f->entries.begin(), f->entries.end(), [](const std::string& a, const std::string& b) {
             auto rank = [](const std::string& n) { return n == "." ? 0 : n == ".." ? 1 : 2; };  // programs count on these coming first
@@ -1185,7 +1208,6 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
         });
         f->listed = true;
         f->next_entry = 0;
-        f->mask = mask_ptr ? read_ustr(mask_ptr) : u"";
         PN_TRACE("    list %s for '%s'", f->host_path.c_str(), narrow(f->mask).c_str());
     }
     u64 at = buf, prev = 0;
@@ -1746,10 +1768,11 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
             if (!f) return s;
             if (!disc_fill(f->host_path)) return 0xC0000006 /* STATUS_IN_PAGE_ERROR */;
             struct stat sb;
-            fstat(f->fd, &sb);
+            if (fstat(f->fd, &sb) != 0) return errno_status(errno);
             if (!size) size = sb.st_size;
             if (!size) return 0xC0000156;  // STATUS_MAPPED_FILE_SIZE_ZERO
-            if (size > static_cast<u64>(sb.st_size) && wants_write(f->access)) ftruncate(f->fd, size);
+            if (size > static_cast<u64>(sb.st_size) && wants_write(f->access) && ftruncate(f->fd, size) != 0)
+                return errno_status(errno);
             sec->use_file(reopen_file(f->fd));
             sec->host_path = f->host_path;
             sec->nt_path = f->nt_path;
@@ -1832,7 +1855,8 @@ NTSTATUS map_section(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bi
     if (sec->image) {
         // The translator of 32-bit programs keeps the address of a page of its own in 32 bits. Above 4 GB they were also those of a page
         // that the program can have, and its code there was run as ARM64 code, untranslated. The end is out of the program's way.
-        if (g_wow && !base && !zero_bits && sec->nt_path.find(u"\\xtajit") != std::u16string::npos)
+        // An x64 processor needs none: wow64cpu.dll goes to the program's code and back, which has an address of its in 32 bits.
+        if (g_wow && !base && !zero_bits && (sec->nt_path.find(u"\\xtajit") != std::u16string::npos || upcase(sec->nt_path).ends_with(u"\\WOW64CPU.DLL")))
             zero_bits = 0xFFFFFFFF, sec->last = true;
         s = map_image(sec, base, zero_bits);
         if (!nt_success(s)) return s;
@@ -1934,12 +1958,9 @@ NTSYS(NtExtendSection) {  // handle, size (in and out)
     if (!sec) return s;
     if (sec->host_path.empty() || sec->image) return st::SECTION_NOT_EXTENDED;
     u64 size = *gp<u64>(c.arg(1));
-    struct stat sb;
-    if (fstat(sec->fd, &sb) != 0) return errno_status(errno);
-    if (size > static_cast<u64>(sb.st_size) && ftruncate(sec->fd, size) != 0) return st::SECTION_NOT_EXTENDED;
-    sec->size = std::max(sec->size, size);
-    *gp<u64>(c.arg(1)) = sec->size;
-    return st::SUCCESS;
+    s = AddressSpace::get().extend_section(*sec, size);
+    if (nt_success(s)) *gp<u64>(c.arg(1)) = size;
+    return s;
 }
 
 NTSYS(NtUnmapViewOfSection) { return unmap_view(c.arg(0), c.arg(1), false); }

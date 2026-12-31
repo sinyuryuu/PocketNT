@@ -9,6 +9,7 @@
 //                     i <x> <y> <width> <height>             where the caret is; zeros: none
 //                     c <x> <y> <buttons>                    the pointer, where it is now
 //                     k <left> <top> <right> <bottom>        where a mouse can go: a program may keep it in
+//                     L <klid> <only>                        keyboard after a switch, or the only one for Ctrl+Shift
 //                     n <count>                              visible top-level windows
 //                     p <text>                               the clipboard's text (\n, \\ escaped)
 //                     a 1                                    a program records: the microphone is needed
@@ -267,11 +268,11 @@ void show_glass(Window* w, const Rect& r0) {
 
 // A window without a bitmap of its own (WS_EX_NOREDIRECTIONBITMAP) shows what is behind it where its
 // children have drawn nothing: the desktop's icons are such a layer. A frame with a caption is DWM's, and never like that.
-bool see_through(Window* w) { return (w->exstyle() & 0x200000) && !w->overlays && (w->style() & WS_CAPTION) != WS_CAPTION; }
+bool see_through(Window* w) { return w->no_bitmap() && !w->overlays; }
 
 // The same where a tree of visuals is all there is to see: docks, tips and the like have round corners and glass. One with a
 // caption would have a backdrop by DWM (Mica) under its visuals, and has its surface instead.
-bool visuals_alone(Window* w) { return (w->exstyle() & 0x200000) && w->overlays && (w->style() & WS_CAPTION) != WS_CAPTION; }
+bool visuals_alone(Window* w) { return w->no_bitmap() && w->overlays; }
 
 // A child of the shell's that it has made itself.
 bool shells_own(Window* w) {
@@ -487,13 +488,15 @@ u64 g_waits = 0;  // when a window below is shown however it looks, 0 without on
 bool awaits_picture(Window* w) {
     constexpr u64 kDrawn = 1, kLongest = 1000;
     if (w->blank_until == kDrawn || w->layered || w->overlays || has_layers(w) || w->own_picture || (w->style() & WS_CAPTION) == WS_CAPTION) return false;
+    const bool bare = w->no_bitmap();
+    if (bare && shm_untouched(w->surf, u64(w->surf_w) * w->surf_h * 4)) return true;
     const u64 now = now_ms();
     // One without a surface of its own (WS_EX_NOREDIRECTIONBITMAP) has nothing to show before that, however long it takes.
-    if (!w->blank_until) w->blank_until = w->exstyle() & 0x00200000 ? ~0ull : now + kLongest;
+    if (!w->blank_until) w->blank_until = bare ? ~0ull : now + kLongest;
     bool blank = now < w->blank_until;
     for (i32 y = 0; blank && y < w->surf_h; y += 8) {
         const u32* row = w->surf + size_t(y) * w->surf_w;
-        blank = std::all_of(row, row + w->surf_w, [](u32 c) { return c == kUndrawn; });
+        blank = std::all_of(row, row + w->surf_w, [&](u32 c) { return c == kUndrawn || (bare && !c); });  // it may have had a caption before
     }
     if (!blank) w->blank_until = kDrawn;
     else if (w->blank_until != ~0ull) g_waits = g_waits ? std::min(g_waits, w->blank_until) : w->blank_until;
@@ -871,6 +874,12 @@ bool signalled(const char16_t* event) {
     return cell && cell->state;
 }
 
+bool exists(const char16_t* object) {
+    std::lock_guard lk(wait_mutex());
+    ke::Guard g;
+    return ke::find_name(object);
+}
+
 // The desktop's process is a program like others, and can crash; Windows starts it again, too. Not when it fails at once.
 std::atomic<int> g_edge{0};  // what it was told last of the screen's round corners
 
@@ -897,6 +906,8 @@ i64 now_us() {
     clock_gettime(CLOCK_MONOTONIC, &t);
     return i64{t.tv_sec} * 1000000 + t.tv_nsec / 1000;
 }
+
+volatile sig_atomic_t g_told_to_end;  // SIGTERM came: the display of the session has ended (linux/desktop)
 
 [[noreturn]] void compose_loop(bool write_file) {
     const char* path = write_file ? std::getenv("POCKETNT_SCREEN") : nullptr;
@@ -930,6 +941,8 @@ i64 now_us() {
         {
             UserGuard g;
             arrange(all);
+            if (u32 klid = std::exchange(display().keyboard_notice, 0u))
+                lines.push_back(numbers('L', {static_cast<i32>(klid), display().only_keyboard}));
             if (g_waits && now_ms() >= g_waits) g_waits = 0, damage(Rect{0, 0, screen_w(), screen_h()});
             // A window is about to paint itself for its new size, or after it has scrolled.
             if (const u64 now = now_ms(); now < display().not_before) {
@@ -1034,6 +1047,10 @@ i64 now_us() {
             ke::kill_all();
             _exit(0);
         }
+        if (g_told_to_end) {  // from outside: at once, with all programs
+            ke::kill_all();
+            _exit(0);
+        }
         u64 t = now_ms();
         if (path && unwritten && t - written >= 200) {
             write_bmp(path);
@@ -1076,6 +1093,9 @@ i64 now_us() {
                 display().services = 3;
                 logon = run_program("r\t--no-console\t--system\tpntshell.exe\tlogon", true);
                 run_program("r\t--no-console\t--system\tservices.exe", true);
+                // Our desktop asks for this service as it comes up, and sleeps for half a second if it does not run by then. It cannot start
+                // it in time itself: programs are held back until the automatic services run (nt/sync.cpp).
+                if (exists(u"\\Sessions\\1\\BaseNamedObjects\\PocketNT.Shell")) run_program("r\t--no-console\t--system\tsc.exe\tstart\tAppinfo", true);
             }
         }
         sounds.look(t);
@@ -1498,6 +1518,9 @@ void host_main(int liveness, int liveness_write, int w, int h, const std::string
         if (s < 0 || ::bind(s, reinterpret_cast<sockaddr*>(&a), len) != 0 || ::listen(s, 4) != 0)
             fatal("session socket %s: %s", socket.c_str(), strerror(errno));
         std::thread(accept_all, s).detach();
+        static ShmEvent* ev;
+        ev = &display().ev;
+        signal(SIGTERM, [](int) { g_told_to_end = true, ev->notify_all(); });
         compose_loop(false);
     }
     if (const char* in = std::getenv("POCKETNT_INPUT")) std::thread(follow_input_file, std::string(in)).detach();

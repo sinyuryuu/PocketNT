@@ -207,7 +207,11 @@ svg[stroke="currentColor"] {
 /* OMT_UI_FOUNDATION_END */
 /* Soft Keyboard v3 */
         #softKeyboard {
-            --kb-expanded-key-height: calc(var(--kb-configured-row-height, 38px) + var(--soft-key-height, 30px) - 30px);
+            /* Preserve the saved dock height (two 30px rows plus four configured rows).
+               Each control row gets an eighth, the four typing rows share the rest. */
+            --rows-height: calc(60px + 4 * min(var(--kb-configured-row-height, 38px), max(21px, (100dvh - 128px) / 4)));
+            --soft-key-height: clamp(23px, calc(var(--rows-height) / 8), 28px);
+            --kb-expanded-key-height: calc((var(--rows-height) - 2 * var(--soft-key-height)) / 4);
             display: none;
             background: var(--omt-surface);
             border-top: 1px solid var(--omt-border-soft);
@@ -872,10 +876,19 @@ body.theme-light :is(.files-panel, .split-sessions-window, .floating-keyboard) {
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body { margin:0; overflow:hidden; color:var(--omt-text); font:14px sans-serif; background:transparent; }
 #dock:not(.floating-keyboard) { position:absolute; inset:auto 0 0; }
+.external #dock #softKeyboard {
+    /* Share the space below the toolbar without changing the height of the dock. */
+    --rows-height: calc(100dvh - 16px);
+    --soft-key-height: clamp(28px, calc(var(--rows-height) / 8), 44px);
+}
+.external #dock #softKeyboard .kb-undock, .external .kb-height-settings { display:none; }
+.external #dock #softKeyboard .kb-bottom {
+    grid-template-columns: 17.64fr 12.64fr 12.64fr 26.8fr 12.64fr 17.64fr;
+}
+.external #dock #softKeyboard .kb-aligned-row .kb-space { grid-column:auto; }
 #dock:not(.floating-keyboard) > :not(#softKeyboard) { display:none; }
 #softKeyboard { display:block !important; }
 #win { touch-action:none; }
-#softKeyboard { --kb-expanded-key-height:min(var(--kb-configured-row-height,38px), max(21px, calc((100dvh - 128px) / 4))); }
 #dock .floating-keyboard-resize {
     width:36px; height:36px; top:auto; bottom:-5px; z-index:3;
     clip-path:polygon(0 68%,68% 68%,68% 0,100% 0,100% 100%,0 100%);
@@ -891,8 +904,59 @@ html,body { margin:0; overflow:hidden; color:var(--omt-text); font:14px sans-ser
 #keyPopup.kp-win-grid .kp-item { font:11px sans-serif; }
 #keyPopup.kp-win-grid .kp-item:not(.sel) { background:var(--omt-surface-raised); }
 #keyPopup.kp-win-grid .kp-item.sel { background:var(--omt-surface); }
-#softKeyboard #kbControls .kb-key { padding:0; white-space:nowrap; font-size:clamp(10px,3vw,12px); }
-#dock.floating-keyboard #kbControls .kb-key { font-size:10px; }
+/* Match the native keyboard, touchpad and toolbar in both themes. */
+body {
+    --omt-surface:#151b26; --omt-surface-raised:#2c394c; --omt-surface-hover:#1c2839;
+    --omt-border-soft:#2b394f; --omt-text:#f1f5f9; --omt-muted:#bcccdc; --omt-subtle:#a4b7cc;
+    --omt-accent:#7dd3fc; --omt-accent-soft:#153e59; --omt-accent-ink:#0a0d12;
+    --key-bed:#0a0d12;
+}
+body.theme-light {
+    --omt-surface:#f1f5f9; --omt-surface-raised:#fff; --omt-surface-hover:#cad8e6;
+    --omt-border-soft:#cbd5e1; --omt-border:#bcccdc; --omt-border-strong:#94a3b8;
+    --omt-text:#15283a; --omt-muted:#364d63; --omt-subtle:#52677d;
+    --omt-accent:#175885; --omt-accent-soft:#d8eafa; --omt-accent-ink:#fff;
+    --key-bed:#e3eaf1;
+}
+#dock #softKeyboard { background:var(--key-bed); border-top-color:transparent; }
+#dock #softKeyboard .kb-key { background:var(--omt-surface-raised); border-color:transparent; }
+#dock #softKeyboard .kb-key:is(.kb-special,.kb-mod,.kb-space,.kb-shift,.kb-symbol-toggle) {
+    background:var(--omt-surface-hover);
+}
+#dock #softKeyboard .kb-key.kb-enter { background:#155d80; color:white; }
+#dock #softKeyboard .kb-key:is(:active,.active-touch,.active,.locked) {
+    background:#0369a1; color:white; border-color:transparent; box-shadow:none;
+}
+/* Size legends from the dock, which can be much narrower than the viewport. */
+#softKeyboard {
+    --key-unit:var(--dock-unit,1vw);
+    --control-size:clamp(9px,min(4 * var(--key-unit),.43 * var(--soft-key-height)),16px);
+    --letter-size:clamp(10px,min(5.4 * var(--key-unit),.43 * var(--kb-expanded-key-height)),22px);
+}
+#softKeyboard .kb-key {
+    font-family:system-ui,sans-serif;
+    font-weight:400;
+    font-size:clamp(10px,min(4 * var(--key-unit),.37 * var(--kb-expanded-key-height)),18px);
+    padding:0;
+}
+#softKeyboard #kbControls .kb-key {
+    white-space:nowrap;
+    font-size:var(--control-size);
+}
+#softKeyboard #kbControls .kb-icon { font-size:calc(1.24 * var(--control-size)); }
+#softKeyboard #kbControls .kb-key svg { width:calc(1.18 * var(--control-size)); height:calc(1.18 * var(--control-size)); }
+#softKeyboard .kb-key.kb-letter { gap:clamp(1px,calc(.05 * var(--kb-expanded-key-height)),3px); }
+#softKeyboard .kb-key.kb-letter .kb-main { font-size:var(--letter-size); font-weight:500; }
+#softKeyboard .kb-key.kb-letter .kb-alt {
+    font-size:max(7px,calc(.56 * var(--letter-size)));
+    font-weight:400;
+}
+#softKeyboard .kb-letters .kb-special,
+#softKeyboard .kb-letters .kb-space,
+#softKeyboard .kb-numpad .kb-special { font-size:clamp(9px,min(3.85 * var(--key-unit),.34 * var(--kb-expanded-key-height)),16px); }
+#softKeyboard .kb-letters .kb-icon svg { width:1.25em; height:1.25em; }
+#softKeyboard .kb-numpad .kb-number { font-size:var(--letter-size); font-weight:500; }
+#softKeyboard .kb-symbol-scroll .kb-key:not(.sym-multi) { font-size:var(--letter-size); font-weight:500; }
 #dock .floating-keyboard-grip { left:21px; }
 #dock .floating-keyboard-close { right:21px; }
 .floating-keyboard { bottom:auto; right:auto; }
@@ -928,7 +992,12 @@ html,body { margin:0; overflow:hidden; color:var(--omt-text); font:14px sans-ser
                         <button class="kb-key kb-special kb-icon" data-lp="repeat" data-act="soft-key" data-arg-key="ArrowDown" data-i18n-title="softkey_arrow_down">&#x2193;</button>
                         <button class="kb-key kb-special kb-icon" data-lp="repeat" data-act="soft-key" data-arg-key="ArrowRight" data-i18n-title="softkey_arrow_right">&#x2192;</button>
                         <button class="kb-key kb-special" data-lp="repeat" data-act="soft-key" data-arg-key="PageDown" data-i18n="softkey_page_down" data-i18n-title="softkey_page_down">PgDn</button>
-                        <button class="kb-key kb-mod" id="win" data-lp="combos" data-grid="win">Win</button>
+                        <button class="kb-key kb-mod" id="win" data-lp="combos" data-grid="win" aria-label="Windows">
+                            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" style="pointer-events:none" aria-hidden="true">
+                                <rect width="7" height="7"/><rect x="9" width="7" height="7"/>
+                                <rect y="9" width="7" height="7"/><rect x="9" y="9" width="7" height="7"/>
+                            </svg>
+                        </button>
                         <button class="kb-key kb-special kb-icon" data-act="toggle-settings-panel" data-i18n-title="softkey_settings">&#x2699;</button>
                     </div>
                 </div>
@@ -974,6 +1043,18 @@ html,body { margin:0; overflow:hidden; color:var(--omt-text); font:14px sans-ser
                     <button data-act="toggle-settings-panel" data-i18n="close">Close</button>
                 </div>
                 <div class="st-body">
+                    <div class="st-row">
+                        <span id="themeTitle"></span>
+                        <div class="st-seg" id="keyboardTheme" role="group" aria-labelledby="themeTitle">
+                            <button data-mode="1"></button>
+                            <button data-mode="2"></button>
+                            <button data-mode="0"></button>
+                        </div>
+                    </div>
+                    <label class="st-toggle">
+                        <input type="checkbox" id="castSafeLeft">
+                        <span id="castSafeLeftLabel"></span>
+                    </label>
                     <label class="st-toggle">
                         <input type="checkbox" id="prefer">
                         <span id="preferLabel"></span>
@@ -3324,8 +3405,7 @@ class SoftKeyboard {
     }
 
     _applyKeyRowsHeight(height) {
-        // Four equal rows and the three existing 2px gaps. Floating resize
-        // adds its own offset via --soft-key-height, as before.
+        // The saved value includes three 2px gaps. CSS redistributes the usable height.
         document.getElementById('softKeyboard')?.style.setProperty('--kb-configured-row-height', (height - 6) / 4 + 'px');
     }
 
@@ -3527,7 +3607,7 @@ class SoftKeyboard {
 
         // Symbols, numbers, punctuation, space, undock, Android IME and Enter.
         const r4 = mkRow(false);
-        r4.classList.add('kb-aligned-row');
+        r4.classList.add('kb-aligned-row', 'kb-bottom');
         r4.appendChild(mkFnKey(this._keyboardTHtml('softkey_symbols'), () => this.toggleSymbolLayer(), { cls: 'kb-symbol-toggle', lp: 'numbers' }));
         r4.appendChild(mkFnKey('123', () => this.showNumberPad()));
         r4.appendChild(mkLetter('.'));
@@ -4641,6 +4721,27 @@ i18n.setLanguage(zh ? 'zh' : 'en');
 i18n.apply();
 byId('about').textContent = zh ? '关于' : 'About';
 byId('about').onclick = () => Phone.about();
+byId('castSafeLeftLabel').textContent = zh ? '投屏键盘左侧避让安全区' : 'Left safe area for casting keyboard';
+byId('castSafeLeft').checked = Phone.castSafeLeft();
+byId('castSafeLeft').onchange = e => Phone.setCastSafeLeft(e.target.checked);
+byId('themeTitle').textContent = zh ? '色彩模式' : 'Color mode';
+const themeChoices = byId('keyboardTheme').querySelectorAll('button');
+const themeNames = zh ? ['跟随', '亮色', '暗色'] : ['System', 'Light', 'Dark'];
+for (const button of themeChoices) {
+    const mode = Number(button.dataset.mode);
+    button.textContent = themeNames[mode];
+    button.onclick = () => Phone.setKeyboardTheme(mode);
+}
+window.refreshKeyboardTheme = () => {
+    const mode = Phone.keyboardTheme();
+    document.body.classList.toggle('theme-light', Phone.lightKeyboard());
+    for (const button of themeChoices) {
+        const selected = Number(button.dataset.mode) === mode;
+        button.classList.toggle('active', selected);
+        button.setAttribute('aria-pressed', String(selected));
+    }
+};
+window.refreshKeyboardTheme();
 byId('autoLabel').textContent = zh ? '竖屏自动显示键盘' : 'Open automatically in portrait';
 byId('preferLabel').textContent = zh ? '默认使用内建软键盘' : 'Use the built-in keyboard by default';
 byId('prefer').checked = Phone.preferred();
@@ -4712,6 +4813,8 @@ function send(seq) {
 }
 
 const dock = byId('dock');
+const embedded = Phone.embedded();
+document.documentElement.classList.toggle('external', embedded);
 const orientation = () => innerWidth > innerHeight ? 'landscape' : 'portrait';
 const setting = name => orientation() + '.' + name;
 let floating;
@@ -4750,7 +4853,7 @@ fadeLevel.onchange = () => localStorage.setItem(setting('fade'), fadeLevel.value
 function arrange() {
     kb._applyKeyRowsHeight(kb._readKeyRowsHeight());
     const saved = localStorage.getItem(setting('floating'));
-    floating = saved === null ? orientation() === 'landscape' : saved === '1';
+    floating = !embedded && (saved === null ? orientation() === 'landscape' : saved === '1');
     dock.classList.toggle('floating-keyboard', floating);
     if (floating) place(Number(localStorage[setting('kbLeft')] ?? innerWidth), Number(localStorage[setting('kbTop')] ?? innerHeight),
         Number(localStorage[setting('kbWidth')] ?? 365));
@@ -4804,7 +4907,7 @@ const kb = new window.__omtSoftKeyboard.SoftKeyboard({
         Phone.paste(text);
         return true;
     },
-    normalFloatingKeyboardMode: () => floating,
+    normalFloatingKeyboardMode: () => embedded ? undefined : floating,
     toggleNormalFloatingKeyboard: () => setFloating(!floating),
     jsArg: v => JSON.stringify(String(v ?? '')),
     t: (key, vars) => i18n.t(key, vars), tHtml: (key, vars) => i18n.tHtml(key, vars),
@@ -4819,9 +4922,16 @@ window.resetKeys = () => {
 };
 window.addEventListener('blur', window.resetKeys);
 window.addEventListener('resize', arrange);
-window.refreshKeys = arrange;
+window.refreshKeys = () => {
+    byId('castSafeLeft').checked = Phone.castSafeLeft();
+    arrange();
+};
 // A resize is the result of dragging. Restoring saved geometry here would undo the drag.
-new ResizeObserver(report).observe(dock);
+new ResizeObserver(([entry]) => {
+    const unit = entry.contentRect.width / 100;
+    if (unit > 0) dock.style.setProperty('--dock-unit', unit + 'px');
+    report();
+}).observe(dock);
 new MutationObserver(report).observe(dock, {attributes:true, subtree:true, childList:true});
 
     const ACTIONS = {

@@ -4,6 +4,7 @@
 #include <GL/gl.h>
 #include <GL/glext.h>
 #include <stdio.h>
+#include <string.h>
 
 #define NEEDS(X) X(CREATESHADER, CreateShader) X(SHADERSOURCE, ShaderSource) X(COMPILESHADER, CompileShader) X(GETSHADERINFOLOG, GetShaderInfoLog) X(GETSHADERIV, GetShaderiv) \
     X(CREATEPROGRAM, CreateProgram) X(ATTACHSHADER, AttachShader) X(LINKPROGRAM, LinkProgram) X(GETPROGRAMIV, GetProgramiv) X(GETPROGRAMINFOLOG, GetProgramInfoLog) X(USEPROGRAM, UseProgram) \
@@ -256,6 +257,26 @@ static void depths() {  // of several samples, copied to one
     well("depths");
 }
 
+// Matrices of every size made from matrices of every size.
+static void matrices() {
+    static char text[20000];
+    char* t = text + sprintf(text, "fout vec4 c; uniform float one; void main() { c = vec4(0.0, 1.0, 0.0, 1.0); int at = 0;\n");
+    for (int from = 0; from < 9; ++from) {
+        const int fc = from / 3 + 2, fr = from % 3 + 2;
+        t += sprintf(t, "mat%dx%d m%d; for (int i = 0; i < %d; ++i) for (int k = 0; k < %d; ++k) m%d[i][k] = one * float(10 * i + k + 5);\n", fc, fr, from, fc, fr, from);
+        for (int to = 0; to < 9; ++to) {
+            const int c = to / 3 + 2, r = to % 3 + 2;
+            t += sprintf(t, "{ mat%dx%d x = mat%dx%d(m%d); for (int i = 0; i < %d; ++i) for (int k = 0; k < %d; ++k) if (x[i][k] != (i < %d && k < %d ? float(10 * i + k + 5) : i == k ? 1.0 : 0.0)) c = vec4(1.0, %d.0 / 255.0, %d.0 / 255.0, 1.0); }\n",
+                         c, r, c, r, from, c, r, fc, fr, from, to);
+        }
+    }
+    strcpy(t, "}");
+    const GLuint p = program(kAll, text);
+    glUniform1f(glGetUniformLocation(p, "one"), 1);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    look("matrices of matrices", 10, 10);
+}
+
 int main() {
     WNDCLASSW c{};
     c.style = CS_OWNDC, c.lpfnWndProc = DefWindowProcW, c.lpszClassName = L"gl";
@@ -288,5 +309,6 @@ int main() {
     fresh(), geometry(), layers();
     fresh(), captured(), parts(), colors();
     fresh(), wide(), depths();
+    fresh(), matrices();
     printf("done: %x\n", glGetError());
 }

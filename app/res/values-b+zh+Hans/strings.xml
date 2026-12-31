@@ -100,6 +100,10 @@
     <string name="awake_on">PocketNT 打开时屏幕保持常亮。</string>
     <string name="awake_off">屏幕按 Android 的设置关闭；视频播放器等程序需要时仍保持常亮。</string>
     <string name="bar_keyboard">键盘</string>
+    <string name="keyboard_layouts">更多 Windows 键盘</string>
+    <string name="keyboard_ctrl_shift">Ctrl+Shift 切换键盘：右 Shift 下一个，左 Shift 上一个</string>
+    <string name="keyboard_layouts_restart">重启 Windows 前请先保存。Alt+Shift 切换语言。和 Windows 上一样，Ctrl+右 Shift 切到下一个键盘，Ctrl+左 Shift 切到上一个。</string>
+    <string name="keyboard_only">这种语言只有“%1$s”这一个键盘。用 Alt+Shift 切换语言。</string>
     <string name="keyboard_button">屏幕上的键盘按钮</string>
     <string name="keyboard_back">用 Android 的返回键打开键盘</string>
     <string name="keyboard_back_on">现在返回键用来打开键盘。离开 PocketNT 请按主屏幕键。</string>
@@ -304,6 +308,7 @@
     <string name="clean_doing">正在清理…</string>
     <string name="clean_done">已清理 %1$s</string>
     <string name="display_zoom">双指缩放</string>
+    <string name="display_three_finger_menu">三指轻点打开菜单</string>
     <string name="kept_developer">停止限制子进程</string>
 
     <!-- About, and the wish for a star on GitHub -->
@@ -336,4 +341,13 @@
     <string name="external_return_short">手机</string>
     <string name="external_touchpad_title">触控板模式</string>
     <string name="external_touchpad_hint">单指移动 · 点击左键 · 双指滚动或右键 · 长按拖拽</string>
+    <string name="external_keys">87 键</string>
+    <string name="external_pad">触摸板</string>
+    <string name="external_num">数字键盘</string>
+    <string name="external_soft">软键盘</string>
+    <string name="external_hide">隐藏</string>
+    <string name="external_expand">展开</string>
+    <string name="external_resize">拖动调整键盘宽度</string>
+    <string name="external_pad_gestures">轻点单击\n长按后滑动拖移\n双指滑动滚屏\n双指轻点右击</string>
+    <string name="external_controls">手机控制</string>
 </resources>

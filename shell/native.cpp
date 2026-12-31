@@ -54,13 +54,15 @@ static void wait_for_room() {
 }
 
 int run(bool all) {
-    const std::wstring net = framework(L"FrameworkArm64"), ngen = net + L"\\ngen.exe";
+    // Windows for ARM64 has .NET for its own processor beside the one for x64.
+    const std::wstring x64 = framework(L"Framework64"), arm64 = framework(L"FrameworkArm64");
+    const bool arm = GetFileAttributesW((arm64 + L"\\ngen.exe").c_str()) != INVALID_FILE_ATTRIBUTES;
+    const std::wstring net = arm ? arm64 : x64, ngen = net + L"\\ngen.exe";
     if ((!all && done() >= kList) || GetFileAttributesW(ngen.c_str()) == INVALID_FILE_ATTRIBUTES) return 0;
     ULARGE_INTEGER room;
     if (!GetDiskFreeSpaceExW(windows().c_str(), &room, nullptr, nullptr) || room.QuadPart < 1ull << 30) return 1;
     // The registry has ngen's own type library where Windows keeps .NET for x64.
-    const std::wstring x64 = framework(L"Framework64");
-    for (const wchar_t *name : {L"\\mscoree.tlb", L"\\mscorlib.tlb"}) CopyFileW((net + name).c_str(), (x64 + name).c_str(), TRUE);
+    if (arm) for (const wchar_t *name : {L"\\mscoree.tlb", L"\\mscorlib.tlb"}) CopyFileW((net + name).c_str(), (x64 + name).c_str(), TRUE);
     int failed = 0;
     DWORD ready = 0, size = sizeof ready;  // a session may end before all are done
     RegGetValueW(HKEY_LOCAL_MACHINE, kKey, L"NativeImagesReady", RRF_RT_REG_DWORD, nullptr, &ready, &size);

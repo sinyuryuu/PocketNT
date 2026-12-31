@@ -1,3 +1,4 @@
+#ifdef __aarch64__
 // void pn_enter(const uint64_t regs[33]);  x0..x30, sp, pc
 // Loads the Windows register state and jumps to it. x16 and x17 are intra-procedure
 // scratch registers in the Windows ABI, so they carry no state into the new context.
@@ -30,3 +31,4 @@ pn_enter:
     .size pn_enter, .-pn_enter
 
     .section .note.GNU-stack,"",%progbits
+#endif

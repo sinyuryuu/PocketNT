@@ -1,4 +1,4 @@
-// pntsetup makes a PocketNT root filesystem from a Windows 11 ARM64 image: an ISO, .esd or .wim file. The app runs
+// pntsetup makes a PocketNT root filesystem from an image of Windows 11, for ARM64 or x64: an ISO, .esd or .wim file. The app runs
 // it on the phone; it works on a computer just as well.
 //
 //   pntsetup list IMAGE                                  the editions, one a line, separated by tabs
@@ -53,8 +53,8 @@ const char* const kParts[] = {
     "Windows/System32/config/SYSTEM", "Windows/System32/config/SOFTWARE", "Windows/System32/config/DEFAULT",
     "Windows/System32/config/SAM", "Windows/System32/config/SECURITY",
     // Installers ask the Windows Update Agent whether Windows waits for a restart. It ends the program if these are missing.
-    "Windows/UUS/uusp.json", "Windows/UUS/arm64/UusBrain.dll", "Windows/UUS/arm64/wuapicore.dll", "Windows/UUS/arm64/wupscore.dll",
-    "Windows/UUS/arm64/wutrust.dll", "Windows/UUS/arm64/en-US/wuapicore.dll.mui", "Windows/UUS/arm64/{lang}/wuapicore.dll.mui",
+    "Windows/UUS/uusp.json", "Windows/UUS/{cpu}/UusBrain.dll", "Windows/UUS/{cpu}/wuapicore.dll", "Windows/UUS/{cpu}/wupscore.dll",
+    "Windows/UUS/{cpu}/wutrust.dll", "Windows/UUS/{cpu}/en-US/wuapicore.dll.mui", "Windows/UUS/{cpu}/{lang}/wuapicore.dll.mui",
     "ProgramData/Microsoft/Windows/Start Menu"};
 const char* const kEmpty[] = {
     "Users/user/AppData/Local/Temp", "Users/user/AppData/Roaming", "Users/user/Desktop", "Users/user/Documents",
@@ -174,12 +174,13 @@ void choose_x86(Entry& root, const Node& image, const std::string& lang) {
     common_controls(root, image, lang, "x86", "Windows/SysWOW64");
 }
 
-Entry choose(const Node& image, const std::string& lang, bool edge) {
+Entry choose(const Node& image, const std::string& lang, const std::string& cpu, bool edge) {
     Entry root;
     const Node* system = at(image, "Windows/System32");
     if (!system) fail("This edition is not a complete Windows.");
     files_by_type(root.path("Windows/System32"), *system);
     for (std::string part : kParts) {
+        if (const size_t i = part.find("{cpu}"); i != std::string::npos) part.replace(i, 5, cpu);
         if (const size_t i = part.find("{lang}"); i != std::string::npos) part.replace(i, 6, lang);
         if (const Node* n = at(image, part)) root.path(part).put(*n);
     }
@@ -189,7 +190,7 @@ Entry choose(const Node& image, const std::string& lang, bool edge) {
         for (const char* what : {"NTUSER.DAT", "AppData/Roaming/Microsoft"})
             if (const Node* n = at(image, std::string("Users/Default/") + what)) root.path(std::string(user) + what).put(*n);
 
-    common_controls(root, image, lang, "arm64", "Windows/System32");
+    common_controls(root, image, lang, cpu, "Windows/System32");
     choose_x86(root, image, lang);
     // WPF looks for the lists of fonts that make up its own here on every 64-bit Windows.
     if (const Node* wpf = at(image, "Windows/Microsoft.NET/FrameworkArm64/v4.0.30319/WPF"))
@@ -283,7 +284,13 @@ int thread_count() {
 const Wim::Edition& edition(const Wim& wim, const char* index) {
     for (auto& e : wim.editions())
         if (e.index == std::atoi(index)) {
+            // The kernel runs the Windows of its own processor. On a computer of another kind this makes roots for both.
+#if defined(__linux__) && defined(__aarch64__)
             if (e.architecture != 12) fail("This edition is not for ARM64. PocketNT needs Windows 11 for Arm.");
+#elif defined(__linux__) && defined(__x86_64__)
+            if (e.architecture != 9) fail("This edition is not for x64. PocketNT needs Windows 11 for x64.");
+#endif
+            if (e.architecture != 12 && e.architecture != 9) fail("This edition is neither for ARM64 nor for x64.");
             return e;
         }
     fail("The image has no edition %s.", index);
@@ -294,7 +301,7 @@ void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resu
 void install(const Wim& wim, const char* index, const std::string& out, bool edge) {
     const Wim::Edition& e = edition(wim, index);
     const std::unique_ptr<Node> image = wim.tree(e.index);
-    unpack(choose(*image, e.language.empty() ? "en-US" : e.language, edge), wim, out);
+    unpack(choose(*image, e.language.empty() ? "en-US" : e.language, e.architecture == 9 ? "amd64" : "arm64", edge), wim, out);
 }
 
 bool whole(const std::string& path, u64 size, const Sha1& hash) {

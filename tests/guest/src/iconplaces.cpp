@@ -1,5 +1,5 @@
 // Icons of the desktop are moved, not dragged with the mouse, and the desktop is ended and starts again. They are where they were, and a folder
-// that came meanwhile lies on none of them. Waits for the desktop.
+// that came meanwhile lies on none of them. Then one is dragged, and Refresh after the next start leaves all where they are. Waits for the desktop.
 #include <windows.h>
 #include <commctrl.h>
 #include <shlobj.h>
@@ -104,6 +104,36 @@ static void folder(int i, bool there) {
     SHChangeNotify(there ? SHCNE_MKDIR : SHCNE_RMDIR, SHCNF_PATHW | SHCNF_FLUSH, path, nullptr);
 }
 
+// Two columns to the left, as with a hand.
+static void drag(POINT at) {
+    POINT from{at.x + 24, at.y + 24};
+    ClientToScreen(g_list, &from);
+    const int width = 2 * LOWORD(SendMessageW(g_list, LVM_GETITEMSPACING, FALSE, 0));
+    SetCursorPos(from.x, from.y);
+    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+    for (int i = 1; i <= 10; ++i) {
+        Sleep(30);
+        SetCursorPos(from.x - width * i / 10, from.y);
+        mouse_event(MOUSEEVENTF_MOVE, 0, 0, 0, 0);  // without a movement the shell takes it for a click
+    }
+    Sleep(200);
+    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+    Sleep(1000);
+}
+
+static void end_desktop() {
+    HANDLE p = shell(PROCESS_TERMINATE | SYNCHRONIZE);
+    TerminateProcess(p, 0);
+    WaitForSingleObject(p, 5000);
+    CloseHandle(p);
+}
+
+static void start_desktop() {
+    wait(10, [] { return !IsWindow(g_list); });
+    ShellExecuteW(nullptr, nullptr, L"C:\\Windows\\System32\\pntshell.exe", nullptr, nullptr, SW_SHOWNORMAL);
+    wait(30, find_list);
+}
+
 int main() {
     wchar_t *path = nullptr;
     wait(30, find_list);
@@ -125,24 +155,33 @@ int main() {
     InvalidateRect(g_list, nullptr, FALSE);
     Sleep(4000);
 
-    HANDLE p = shell(PROCESS_TERMINATE | SYNCHRONIZE);
-    TerminateProcess(p, 0);
-    WaitForSingleObject(p, 5000);
-    CloseHandle(p);
+    end_desktop();
     folder(0, true);
-    wait(10, [] { return !IsWindow(g_list); });
-    ShellExecuteW(nullptr, nullptr, L"C:\\Windows\\System32\\pntshell.exe", nullptr, nullptr, SW_SHOWNORMAL);
-    wait(30, find_list);
-    const bool back = wait(20, [&] {
+    start_desktop();
+    auto in_place = [&] {
         if (!ours(index, now)) return false;
         for (int i = 1; i < 5; ++i)
             if (abs(now[i].x - moved[i].x) > 2 || abs(now[i].y - moved[i].y) > 2) return false;
         return true;
-    });
-    printf("after the desktop started again: in their places %s\n", yes(back));
+    };
+    printf("after the desktop started again: in their places %s\n", yes(wait(20, in_place)));
     const bool there = wait(10, [&] { return ours(index, now, 0); });
     Sleep(2000);
     printf("one that came meanwhile: there %s, icons on top of each other %d\n", yes(there), on_top());
+
+    // Windows' desktop knows that the user has placed an icon, but not at the next start, as it did not hear that Windows ends.
+    ours(index, now);
+    drag(now[4]);
+    ours(index, moved);
+    printf("one is dragged: elsewhere %s\n", yes(moved[4].x < now[4].x - 50));
+    Sleep(4000);
+    end_desktop();
+    start_desktop();
+    wait(20, in_place);
+    Sleep(17000);  // as above
+    PostMessageW(GetParent(g_list), WM_COMMAND, 0x7103, 0);  // Refresh
+    Sleep(4000);
+    printf("after another start and Refresh: in their places %s\n", yes(in_place()));
     for (int i = 0; i < 5; ++i) folder(i, false);
     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\PocketNT\\Icons");
     return 0;

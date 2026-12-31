@@ -70,15 +70,17 @@ int main() {
     int good = 0, refused = 0;
     const BYTE* self = reinterpret_cast<BYTE*>(GetModuleHandleW(nullptr));
     const WORD own = *reinterpret_cast<const WORD*>(self + *reinterpret_cast<const LONG*>(self + 0x3C) + 4);
+    USHORT process = 0, native = 0;
+    IsWow64Process2(GetCurrentProcess(), &process, &native);
     for (WORD machine : {WORD{IMAGE_FILE_MACHINE_I386}, WORD{IMAGE_FILE_MACHINE_AMD64}, WORD{0xAA64}}) {
         if (machine == own) continue;
         for (bool code : {false, true}) {
             const wchar_t* file = code ? L"C:\\Windows\\Temp\\rescode.dll" : L"C:\\Windows\\Temp\\resonly.dll";
             make(file, machine, code);
-            if (code) {  // mapped only: the loader would report it to the user. 32-bit programs have ARM64 images too, Windows' own.
+            if (code) {  // mapped only: the loader would report it to the user. 32-bit programs have the computer's images too, Windows' own.
                 HANDLE f = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
                 HANDLE map = CreateFileMappingW(f, nullptr, PAGE_READONLY | SEC_IMAGE, 0, 0, nullptr);
-                refused += map ? own == IMAGE_FILE_MACHINE_I386 && machine == 0xAA64 : GetLastError() == ERROR_BAD_EXE_FORMAT;
+                refused += map ? own == IMAGE_FILE_MACHINE_I386 && machine == native : GetLastError() == ERROR_BAD_EXE_FORMAT;
                 if (map) CloseHandle(map);
                 CloseHandle(f);
                 DeleteFileW(file);

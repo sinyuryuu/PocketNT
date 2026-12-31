@@ -275,6 +275,7 @@
     <string name="clean_doing">正在清理…</string>
     <string name="clean_done">已清理 %1$s</string>
     <string name="display_zoom">雙指縮放</string>
+    <string name="display_three_finger_menu">三指輕點開啟選單</string>
     <string name="programs_basics">基本程式</string>
     <string name="programs_everyday">日常工具</string>
     <string name="program_find">依名稱尋找檔案</string>
@@ -308,4 +309,13 @@
     <string name="external_return_short">手機</string>
     <string name="external_touchpad_title">觸控板模式</string>
     <string name="external_touchpad_hint">單指：移動 · 輕觸：點擊 · 雙指：捲動 / 右鍵 · 長按：拖曳</string>
+    <string name="external_keys">87 鍵</string>
+    <string name="external_pad">觸控板</string>
+    <string name="external_num">數字鍵盤</string>
+    <string name="external_soft">軟鍵盤</string>
+    <string name="external_hide">隱藏</string>
+    <string name="external_expand">展開</string>
+    <string name="external_resize">拖曳調整鍵盤寬度</string>
+    <string name="external_pad_gestures">輕點按一下\n長按後滑動拖曳\n雙指滑動捲動\n雙指輕點按右鍵</string>
+    <string name="external_controls">手機控制</string>
 </resources>

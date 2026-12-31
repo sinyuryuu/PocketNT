@@ -43,6 +43,7 @@ bool Client::connect() {
     header_ = reinterpret_cast<gpu::Header*>(p);
     ring_ = reinterpret_cast<u8*>(p) + gpu::kHeader;
     head_ = header_->head;
+    wait_wakes_ = (b & 1) != 0;
     return true;
 }
 
@@ -93,20 +94,24 @@ void Client::push() {
     __atomic_store_n(&header_->head, head_, __ATOMIC_RELEASE);
 }
 
-u32 Client::flush() {
+u32 Client::flush(bool wake_now) {
     auto* c = command<gpu::FlushCmd>(gpu::Op::Flush);
     c->serial = serial_;
     push();
     __atomic_store_n(&header_->submitted, serial_, __ATOMIC_RELEASE);
-    wake();
+    if (wake_now) wake();
     return serial_++;
 }
 
 bool Client::wait(u32 serial) {
-    if (int(serial - serial_) >= 0) flush();
-    for (int i = 0; i < 500; ++i) {
-        if (done(serial)) return true;
-        YieldProcessor();
+    const bool flushed = int(serial - serial_) >= 0;
+    if (flushed) flush(!wait_wakes_);
+    if (flushed) __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (!__atomic_load_n(&header_->sleeping, __ATOMIC_RELAXED)) {
+        for (int i = 0; i < 500; ++i) {
+            if (done(serial)) return true;
+            YieldProcessor();
+        }
     }
     while (!done(serial)) {
         if (header_->lost) return false;

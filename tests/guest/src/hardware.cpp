@@ -47,6 +47,12 @@ static int bits(uint64_t m) {
     return n;
 }
 
+#ifdef _M_ARM64
+constexpr bool kArm = true;
+#else
+constexpr bool kArm = false;
+#endif
+
 static void cpu() {
     std::wstring name, ident, vendor;
     bool have_name = reg_sz(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", name);
@@ -54,7 +60,7 @@ static void cpu() {
     bool have_vendor = reg_sz(L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"VendorIdentifier", vendor);
     printf("cpu name: %s\n", have_name ? "present" : "missing");
     printf("cpu vendor: %s\n", have_vendor ? "present" : "missing");
-    printf("cpu identifier: %s\n", have_ident && wcsstr(ident.c_str(), L"Family 8 Model") ? "valid" : "invalid");
+    printf("cpu identifier: %s\n", have_ident && wcsstr(ident.c_str(), kArm ? L"Family 8 Model" : L" Family ") ? "valid" : "invalid");
 
     char brand[128] = {};
     ULONG got = 0;

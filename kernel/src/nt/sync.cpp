@@ -381,7 +381,7 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
     waiter.all = all;
     waiter.thread = me;
     for (;;) {
-        if (me && me->ending) return st::THREAD_IS_TERMINATING;
+        if (me && ends_in_call(*me)) return st::THREAD_IS_TERMINATING;
         if (alertable && me && !me->apcs.empty()) {
             waiter.leave();
             lk.unlock();
@@ -493,7 +493,7 @@ NTSYS(NtWaitForAlertByThreadId) {
     Waiter waiter;
     waiter.alert = me;
     for (;;) {
-        if (me->ending) return st::THREAD_IS_TERMINATING;
+        if (ends_in_call(*me)) return st::THREAD_IS_TERMINATING;
         if (me->id_alert) {
             me->id_alert = false;
             return st::ALERTED;

@@ -32,7 +32,11 @@ final class KeyRow extends HorizontalScrollView {
         float d = getResources().getDisplayMetrics().density;
         for (int i = 0; i < KEYS.length; i++) {
             int key = KEYS[i];
-            TextView t = new TextView(ctx);
+            TextView t = key != -PanelView.WIN ? new TextView(ctx) : new TextView(ctx) {
+                @Override protected void onDraw(android.graphics.Canvas canvas) {
+                    drawWinKey(this, canvas);
+                }
+            };
             t.setText(NAMES[i]);
             t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
             t.setGravity(Gravity.CENTER);
@@ -56,6 +60,21 @@ final class KeyRow extends HorizontalScrollView {
         panel.onLatched(this::showLatched);
         color();
         setVisibility(View.GONE);
+    }
+
+    static void drawWinKey(TextView key, android.graphics.Canvas canvas) {
+        float cx = key.getWidth() / 2f, cy = key.getHeight() / 2f;
+        float size = Math.min(7 * key.getResources().getDisplayMetrics().density, Math.min(cx, cy) * .66f);
+        // A centered, single-line TextView can have a large negative scroll offset.
+        cx += key.getScrollX();
+        cy += key.getScrollY();
+        float gap = Math.max(.5f, size / 10);
+        android.graphics.Paint paint = key.getPaint();
+        paint.setColor(key.getCurrentTextColor());
+        canvas.drawRect(cx - size, cy - size, cx - gap, cy - gap, paint);
+        canvas.drawRect(cx + gap, cy - size, cx + size, cy - gap, paint);
+        canvas.drawRect(cx - size, cy + gap, cx - gap, cy + size, paint);
+        canvas.drawRect(cx + gap, cy + gap, cx + size, cy + size, paint);
     }
 
     /** In the colours of now. */

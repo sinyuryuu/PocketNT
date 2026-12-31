@@ -41,7 +41,7 @@ export default function Software({software}: {software: List}) {
   const reported = software.reported.filter((p) => wanted(p.name));
   const shown = software.programs.filter((p: Program) => (kind === 'all' || p[kind]) && wanted(p.name));
   return (
-    <Layout title="Software that runs" description="Windows programs tested with PocketNT on Android, for ARM64, x64 and x86: what to download, what was tried, and what does not work.">
+    <Layout title="Software that runs" description="Windows programs tested with PocketNT, for ARM64, x64 and x86: what to download, what was tried, and what does not work.">
       <main className={styles.wrap}>
         <h1>Software that runs</h1>
         <p className={styles.lead}>

@@ -12,12 +12,14 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
 #include "../../../driver/common/sound.hpp"
+#include "../counter.hpp"
 #include "../log.hpp"
 #include "../oldlinux.hpp"
 #include "../spawn.hpp"
@@ -43,6 +45,7 @@ struct Root {
     ShmLock heap;
     u64 id;
     u64 bump;
+    Counter counter;
     u64 bins[kBins];  // free blocks by size class, linked through their first word
     u64 slots[SLOT_COUNT];
 };
@@ -323,6 +326,22 @@ void shm_free(u64 p) {
     r->bins[h->bin] = b;
 }
 
+bool shm_untouched(const void* at, u64 size) {
+    if (!in_session(reinterpret_cast<u64>(at))) return false;
+    const u64 p = reinterpret_cast<u64>(at) - g_session_base, end = p + size;
+    // The whole pages. (mincore would miss those that are swapped out.)
+    const u64 a = std::min(end, align_up(p, kPage)), e = std::max(a, align_down(end, kPage));
+    const i64 data = lseek(kSessionFd, static_cast<off_t>(a), SEEK_DATA);
+    if (data < 0 ? errno != ENXIO : static_cast<u64>(data) < e) return false;  // ENXIO: none from there to the end of the file
+    // The pages at both ends are shared, with the block's head for one: there it counts what they hold.
+    const auto zeros = [](u64 from, u64 to) {
+        u32 px[kPage / 4];
+        const auto n = static_cast<ssize_t>(to - from);
+        return pread(kSessionFd, px, to - from, static_cast<off_t>(from)) == n && std::all_of(px, px + n / 4, [](u32 c) { return !c; });
+    };
+    return zeros(p, a) && zeros(e, end);
+}
+
 u64& session_slot(int i) { return root()->slots[i]; }
 
 bool session_has(Slot i) { return root()->slots[i] != 0; }
@@ -423,7 +442,7 @@ void session_init(int w, int h, const std::string& socket, const std::vector<std
     const char* joined = getenv("POCKETNT_SESSION");
     if (joined && fcntl(kSessionFd, F_GETFD) >= 0) {
         join_session(joined);
-        if (root()->magic == kMagic) return;
+        if (root()->magic == kMagic) return check_counter(root()->counter, false);
         fatal("the session's memory is not ours");
     }
     int fd = static_cast<int>(syscall(SYS_memfd_create, "pocketnt-session", 0));
@@ -444,6 +463,7 @@ void session_init(int w, int h, const std::string& socket, const std::vector<std
     Root* r = root();
     r->bump = align_up(g_session_base + sizeof(Root), kPage);
     getentropy(&r->id, sizeof r->id);
+    check_counter(r->counter, true);
     r->magic = kMagic;
     char at[24];
     snprintf(at, sizeof at, "%llx", static_cast<unsigned long long>(g_session_base));

@@ -1,6 +1,9 @@
 #include "hardware.hpp"
+#include "cpu_x64.hpp"
 
+#ifdef __aarch64__
 #include <asm/hwcap.h>
+#endif
 #include <fcntl.h>
 #include <sys/auxv.h>
 #include <sys/statvfs.h>
@@ -292,6 +295,13 @@ HostCpuInfo build_cpu() {
     if (soc.empty()) soc = !info.hardware.empty() ? info.hardware : !info.model.empty() ? info.model : info.processor;
     if (soc.empty()) soc = "ARMv8 Processor";
     out.name = soc;
+#ifdef __x86_64__
+    const ProcessorX64& cpu = cpu_x64();
+    out.vendor = cpu.vendor;
+    if (!cpu.name.empty()) out.name = cpu.name;
+    std::snprintf(ident, sizeof ident, "%s Family %u Model %u Stepping %u", out.vendor == "AuthenticAMD" ? "AMD64" : "Intel64", cpu.family, cpu.model, cpu.stepping);
+    out.identifier = ident;
+#endif
 
     // Max clocks, and the capacities the scheduler uses to tell big from little cores.
     out.max_mhz.resize(n);
@@ -346,9 +356,13 @@ HostCpuInfo build_cpu() {
     }
 
     // Caches from sysfs, shared by their shared_cpu_list.
+#ifdef __x86_64__
+    const u32 default_line_i = 64, default_line_d = 64;
+#else
     u64 ctr = 0;
     __asm__("mrs %0, ctr_el0" : "=r"(ctr));
     const u32 default_line_i = 4u << (ctr & 15), default_line_d = 4u << ((ctr >> 16) & 15);
+#endif
     std::set<std::tuple<u64, u8, u32>> seen;
     for (u32 i = 0; i < n; ++i) {
         for (u32 k = 0; k < 8; ++k) {
@@ -398,7 +412,7 @@ HostSystemInfo build_system() {
     };
     out.manufacturer = prop_or({"ro.product.manufacturer"}, {"/sys/class/dmi/id/sys_vendor"}, "PocketNT");
     out.model = prop_or({"ro.product.model"}, {"/sys/class/dmi/id/product_name", "/proc/device-tree/model",
-                                               "/sys/firmware/devicetree/base/model"}, "ARM64 system");
+                                               "/sys/firmware/devicetree/base/model"}, kX64 ? "x64 system" : "ARM64 system");
     out.board_manufacturer = out.manufacturer;
     out.board_product = prop_or({"ro.product.board", "ro.board.platform"}, {"/sys/class/dmi/id/board_name"}, out.model.c_str());
     out.board_version = prop_or({"ro.product.device"}, {"/sys/class/dmi/id/board_version"}, "");

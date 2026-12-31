@@ -3,6 +3,21 @@
 PocketNT is one program, `pocketnt`, that plays the part of the Windows kernel for the
 Windows code it loads. This page follows a program from start to its first window.
 
+![From top to bottom: unmodified programs; Windows' own DLLs; system calls, caught with seccomp; PocketNT with its kernel, drivers and shell; and below it Android, Linux (beta) or macOS (beta)](images/architecture.svg)
+
+Most of it is written for a phone. [On computers](#on-computers), which are in beta, the kernel is the same, and what lies below it is not:
+
+| | Android | Linux (beta) | macOS (beta) |
+| --- | --- | --- | --- |
+| Processor | ARM64 | ARM64, x64 | Apple chips |
+| Linux below the kernel | the phone's | the computer's | a small one that PocketNT brings, in a virtual machine |
+| x64 programs | Prism | on x64, the processor itself; on ARM64, Prism | Prism |
+| 32-bit programs | Prism | on x64, the processor itself; on ARM64, Prism | Prism |
+| GPU | the phone's Vulkan driver | the system's Vulkan driver | Metal, through MoltenVK |
+| Sound | AAudio | PipeWire, PulseAudio or ALSA | Core Audio |
+| Window | `app/` | `linux/desktop`, with SDL | `macos/app`, with AppKit |
+| Drive C: | files in the app's folder | files in a folder | a disk in one file |
+
 ## One Windows process, one host process
 
 Each Windows process is a Linux process running its own copy of `pocketnt`. Windows code
@@ -143,7 +158,8 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
 - each thread gets a `CHPEV2_CPUAREA_INFO` and a second stack, for the translator;
 - where a thread is to go on at an x64 address, after an exception, for instance, it goes to `KiUserEmulationDispatcher`;
 - a thread in translated code is not stopped where it is: the kernel rings the translator's doorbell, and the thread stops at the
-  next x64 instruction where its registers are known;
+  next x64 instruction where its registers are known. One that another thread terminates ends there, too: the translator would wait
+  for it otherwise, or for a lock that it had;
 - the translator marks pages whose code it has translated as clean (`NtSetInformationVirtualMemory`). A write to one, by the program or by
   the kernel for it, raises an exception that the translator handles: it forgets that code, and the write is done again. Without this
   it would translate code beside data anew each time it runs;
@@ -161,7 +177,8 @@ into the process of an x64 program. System DLLs run in their x64 view, whose cod
 has both: the 32-bit side below 4 GB, the 64-bit one above, but for `xtajit.dll` at the end of the 4 GB.
 `wow64.dll` turns most system calls into those of 64 bits; what it passes on as it is, the
 kernel reads and writes in the 32-bit layout (`g_wow`): the parameters of window messages and hooks, requests to devices
-such as sockets, attributes and headers of messages between ports. The drivers for graphics and sound are also built
+such as sockets, attributes and headers of messages between ports. A thread that another one terminates is first suspended the
+way `SuspendThread` does it, outside of the translator. The drivers for graphics and sound are also built
 for x86 (`pntd3d32.dll`, `pntaudio32.dll`), as are `pntsxs32.dll` and `pntui32.dll`.
 
 **Job objects.** Processes can be put into jobs, with their limits and notifications. The limit on the
@@ -220,7 +237,8 @@ GDI. It lives in `kernel/src/win32k`.
   other threads (`message.cpp`).
 - **Painting** (`paint.cpp`, `dc.cpp`, `draw.cpp`, `gdi.cpp`). Every top-level window has a
   surface in the session that programs draw into through DCs; the kernel draws the non-client
-  area (frame, caption, menu bar, scroll bars) unless a theme does.
+  area (frame, caption, menu bar, scroll bars) unless a theme does. One without a bitmap of its own
+  (`WS_EX_NOREDIRECTIONBITMAP`) starts empty, and takes no memory before something is drawn on it.
 - **The session host** (`host.cpp`). A process without Windows code. It composes the surfaces into
   the frame buffer, takes input in, has the visual style loaded, and cleans up after processes
   that died. When the session ends it asks every program first (`WM_QUERYENDSESSION`), and waits
@@ -390,3 +408,22 @@ hand a file to Android.
 Joliet run only then: they make the tree of the disc beside the root, in `rootfs.disc`, with files of the right size that take no space, and note at each
 file where on the disc its contents are. So names, sizes and lists are those of ordinary files. Reading reads from the image; a file that is mapped, as
 programs are, is copied first, once. Drive E: is there for every process while a disc is in it, and refuses to be written to.
+
+## On computers
+
+The kernel is the same everywhere. What depends on the processor is behind `cpu.hpp`: `trap_arm64.cpp` and `enter_arm64.S`, `trap_x64.cpp` and
+`enter_x64.S`. The windows are those of the desktop on the phone: the shell draws all of it into one picture in shared memory, and another program
+shows that and sends back keys and the mouse.
+
+**Linux.** `pocketnt` runs on it as on Android. `linux/desktop` is that other program, with SDL, and under the name `pntsound` the sound of a
+session. Some of Windows' numbers for system calls on x64 are of calls that Linux shows no filter (`uretprobe`, `uprobe`): `ntdll.dll` gets others
+for them. 32-bit programs run on an x64 processor itself, through Windows' own `wow64cpu.dll`; each of their threads gets a selector for FS
+once, without which real processors refuse it whatever its base is. Before Windows hears of a GPU, `pntgpu` tries its driver in a process of its
+own, since a driver that fails often takes the process along.
+
+**Mac.** There is no Linux below, so PocketNT brings one, in a virtual machine of the Mac's own hypervisor. `macos/guest` is its only program
+that is always there, `macos/host` the Mac's side, and vsock connects the two. `C:` is a disk in a file; the Mac's folders come through virtiofs. The
+picture of the desktop, and the memory that Direct3D shares with `pntgpu`, are files in one such folder that both sides have mapped, so nothing is
+copied: `pntgpu` runs on the Mac, outside of the machine, and draws with MoltenVK. Metal has neither geometry shaders nor stream output. The
+vertex and the geometry shader become one vertex shader there that fetches its vertices itself, and a compute shader writes down
+what is streamed out. When the Mac wakes up, the Linux is told what time it is.

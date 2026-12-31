@@ -82,8 +82,8 @@ std::vector<ListedDevice> find_devices() {
     };
     const HostSystemInfo& sys = host_system();
     const HostCpuInfo& cpu = host_cpu();
-    add({u"COMPUTER", kComputer, u"Computer", u"ARM64-based PC", widen(sys.model), widen(sys.manufacturer)});
-    for (u32 i = 0; i < g_config.cpus; ++i) add({u"PROCESSOR", kProcessor, u"Processor", u"ARM64 Processor", widen(cpu.name), widen(cpu.vendor)});
+    add({u"COMPUTER", kComputer, u"Computer", kX64 ? u"x64-based PC" : u"ARM64-based PC", widen(sys.model), widen(sys.manufacturer)});
+    for (u32 i = 0; i < g_config.cpus; ++i) add({u"PROCESSOR", kProcessor, u"Processor", kX64 ? u"Intel Processor" : u"ARM64 Processor", widen(cpu.name), widen(cpu.vendor)});
     // The names that Direct3D has for the adapter, and EnumDisplayDevices.
     const auto [adapter, id] = win32k::dxgk::shown_adapter();
     ListedDevice& disp = add({id, kDisplay, u"Display", adapter, u"", u"PocketNT"});
@@ -93,13 +93,17 @@ std::vector<ListedDevice> find_devices() {
     disp.driver.push_back({u"DriverDate", u"1-1-2026"});
     if (win32k::gpu_enabled()) {
         const HostGpuInfo& hw = host_gpu_info();
-        char id_buf[96];
-        std::snprintf(id_buf, sizeof id_buf, "PCI\\VEN_%04X&DEV_%04X&SUBSYS_00000000&REV_00",
-                      hw.valid ? hw.vendor_id : 0x1010u, hw.valid ? hw.device_id : 0x4E54u);
+        const u32 vid = hw.valid ? hw.vendor_id : 0x1010u, did = hw.valid ? hw.device_id : 0x4E54u;
+        char id_buf[96], short_buf[64];
+        std::snprintf(id_buf, sizeof id_buf, "PCI\\VEN_%04X&DEV_%04X&SUBSYS_00000000&REV_00", vid, did);
+        std::snprintf(short_buf, sizeof short_buf, "PCI\\VEN_%04X&DEV_%04X", vid, did);
+        const std::u16string match_id = widen(id_buf);
+        disp.values[0].second = match_id + u'\0' + widen(short_buf) + u'\0' + disp.values[0].second;
+        disp.values.push_back({u"CompatibleIDs", std::u16string(u"PCI\\CC_030000") + u'\0' + u"PCI\\CC_0300"});
         const std::u16string bios = hw.valid ? u"PocketNT Vulkan " + widen(hw.driver_name + (hw.driver_info.empty() ? "" : " " + hw.driver_info))
                                              : std::u16string(u"PocketNT");
         disp.values.push_back({u"LocationInformation", u"PCI bus 0, device 0, function 0"});
-        disp.driver.push_back({u"MatchingDeviceId", widen(id_buf)});
+        disp.driver.push_back({u"MatchingDeviceId", match_id});
         disp.driver.push_back({u"HardwareInformation.AdapterString", adapter});
         disp.driver.push_back({u"HardwareInformation.ChipType", adapter});
         disp.driver.push_back({u"HardwareInformation.DacType", u"Integrated"});
@@ -260,7 +264,36 @@ constexpr Guid kClassProps = {0x259abffc, 0x47ce50a7, 0xc96808af, 0x6633d7a7};  
 constexpr Guid kDisplayProps = {0x60b193cb, 0x4d0f5276, 0x73f1fc96, 0xc63eadab};  // 60b193cb-5276-4d0f-96fc-f173abad3ec6
 constexpr Guid kInterfaceProps = {0x026e516e, 0x414bb814, 0x6d85cd83, 0x2248ef6f};  // 026e516e-b814-414b-83cd-856d6fef4822
 constexpr Guid kMonitorInterface = {0xe6f07b5f, 0x4a90ee97, 0xf53376b0, 0xa7eaf47b};  // e6f07b5f-ee97-4a90-b076-33f57bf4eaa7
+constexpr Guid kDisplayArrival = {0x1ca05180, 0x450aa699, 0x4fde0c9a, 0x89dd3dbe};  // 1ca05180-a699-450a-9a0c-de4fbe3ddd89
+constexpr Guid kDisplayAdapter = {0x5b45201d, 0x4f3bf2f2, 0xff30bb85, 0x9935951f};  // 5b45201d-f2f2-4f3b-85bb-30ff1f953599
 constexpr Guid kName = {0xb725f130, 0x101a47ef, 0x6002f1a5, 0xaceb9e8c};  // b725f130-47ef-101a-a5f1-02608c9eebac
+
+std::u16string display_interface_path(const Guid& cls) {
+    const char16_t* suffix = cls == kDisplayArrival ? u"#{1ca05180-a699-450a-9a0c-de4fbe3ddd89}"
+                             : cls == kDisplayAdapter ? u"#{5b45201d-f2f2-4f3b-85bb-30ff1f953599}"
+                                                      : nullptr;
+    if (!suffix) return {};
+    if (win32k::gpu_enabled()) {
+        const HostGpuInfo& hw = host_gpu_info();
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "PCI#VEN_%04X&DEV_%04X&SUBSYS_00000000&REV_00#0000",
+                      hw.valid ? hw.vendor_id : 0x1010u, hw.valid ? hw.device_id : 0x4E54u);
+        return u"\\\\?\\" + widen(buf) + suffix;
+    }
+    return std::u16string(u"\\\\?\\ROOT#BASICRENDER#0000") + suffix;
+}
+
+bool match_display_interface(const std::u16string& name, Guid& out_cls) {
+    const std::u16string up = upcase(name);
+    for (const Guid& cls : {kDisplayArrival, kDisplayAdapter}) {
+        const std::u16string p = upcase(display_interface_path(cls));
+        if (!p.empty() && (up == p || (p.size() > 4 && up == p.substr(4)))) {
+            out_cls = cls;
+            return true;
+        }
+    }
+    return false;
+}
 constexpr Property kOfDevice[] = {{2, u"DeviceDesc", kString}, {3, u"HardwareID", kStrings}, {4, u"CompatibleIDs", kStrings}, {6, u"Service", kString},
                                   {9, u"Class", kString}, {10, u"ClassGUID", kGuid}, {11, u"Driver", kString}, {12, u"ConfigFlags", kUint32},
                                   {13, u"Mfg", kString}, {14, u"FriendlyName", kString}, {15, u"LocationInformation", kString},
@@ -454,9 +487,10 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
         for (const ListedDevice& d : *look_again())
             if (options & 0x80 ? upcase(d.cls) == filter : options & 1 ? upcase(d.id).starts_with(filter + u"\\") : !(options & 0x7E)) all.push_back(d.id);
         a = list(all);
-    } else if (code == 0x470807) {  // the interfaces of a class: the monitor and controllers have any
+    } else if (code == 0x470807) {  // the interfaces of a class: the display, monitor, and controllers have any
         const Guid cls = f.guid();
         if (cls == kMonitorInterface) a = is_removed(kMonitorId) ? text(u"", kStrings) : list({monitor_path()});
+        else if (const std::u16string disp_path = display_interface_path(cls); !disp_path.empty()) a = list({disp_path});
         else a = text(pad_interfaces(reinterpret_cast<const u8*>(&cls)), kStrings);
     } else if (code == 0x47080B) {  // the names of all of a kind: options, kind, index
         const u32 kind = f.word(), index = f.word();
@@ -478,6 +512,20 @@ NTSTATUS cmapi_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& in
         const Devices listed = listed_devices();
         const std::vector<ListedDevice>& all = *listed;  // the first is the root, and parents come before their children
         const ListedDevice* d = kind == kDevice ? find_device(all, name) : nullptr;
+        Guid disp_iface{};
+        const bool is_disp_iface = !d && kind != kClass && match_display_interface(name, disp_iface);
+        if (is_disp_iface) {
+            for (const ListedDevice& one : all)
+                if (one.cls == kDisplay) { d = &one; break; }
+            if (d && code == 0x470813) {
+                const Guid set = f.guid();
+                const u32 pid = f.word();
+                if (set == kInterfaceProps && pid == 3) a = value<u8>(kBoolean, 0xFF);
+                else if (set == kInterfaceProps && pid == 4) a = value(kGuid, disp_iface);
+                else a = device_property(*d, set, pid);
+                return answer(a);
+            }
+        }
         const std::u16string key = d ? u"Enum\\" + d->id : u"Control\\Class\\" + name;
         if (code == 0x47084B && d != &all[0] && (d || is_removed(name)))  // uninstall: most have removed it before
             return words({8, remove_device(name, true) ? 0 : static_cast<u32>(st::UNSUCCESSFUL)});

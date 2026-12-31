@@ -31,12 +31,14 @@ if [ "${1:-}" = guest ]; then
     if [ ${#names[@]} = 0 ]; then
         for f in tests/guest/*.expected; do
             n=$(basename "$f" .expected)
-            case $n in gpu | graphics | direct3d | video | sound | vk_smoke | vk_triangle | vk_objects | vk_draw) ;; *) names+=("$n") ;; esac
+            [[ -n ${X86:-} && ( $n == atomics || $n == answers ) ]] && continue  # there is none for 32 bits
+            case $n in pace_gpu | video | vk_smoke | vk_triangle | vk_objects | vk_draw) ;; *) names+=("$n") ;; esac
         done
     fi
     [ ${#names[@]} -ge "$jobs" ] || jobs=${#names[@]}
     cp "${BUSYBOX:?a static BusyBox for ARM64}" "$work/busybox"
     [ "${NO_BUILD:-0}" = 1 ] || ./scripts/build_driver.sh >/dev/null
+    export EXPECTED=tests/guest/on_macos  # what the Mac's GPU has not got
     export NO_BUILD=1 PNT_DIR=/data PATH="$here/scripts/local/macos:$PATH"
     export POCKETNT_CPUS=$(($(sysctl -n hw.ncpu) / jobs > 2 ? $(sysctl -n hw.ncpu) / jobs : 2)) POCKETNT_MEMORY=${POCKETNT_MEMORY:-4}
     for ((j = 0; j < jobs; j++)); do
@@ -56,6 +58,8 @@ if [ "${1:-}" = guest ]; then
     bad=0
     for p in $(jobs -p); do wait "$p" || bad=1; done
     cat "$work"/*.log
+    ran=$(cat "$work"/*.log | grep -cE '^(ok  |FAIL) ')
+    [ "$ran" -ge ${#names[@]} ] || { echo "only $ran of ${#names[@]} tests ran"; bad=1; }
     exit $bad
 fi
 

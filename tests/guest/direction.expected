@@ -1,0 +1,11 @@
+bidi 1
+input language change: hkl 040d040d charset 177
+shift down scan 36 ctrl 1 shift 1 left 0 right 1
+shift up scan 36 ctrl 1 shift 0 left 0 right 0
+character: 05e9
+ctrl+right shift: 0000040D 040d040d changes 1 last 040d040d
+shift down scan 2a ctrl 1 shift 1 left 1 right 0
+shift up scan 2a ctrl 1 shift 0 left 0 right 0
+character: 05e9
+ctrl+left shift: 0000040D 040d040d changes 1 last 040d040d
+[exit 0]

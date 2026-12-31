@@ -43,11 +43,11 @@ static DWORD WINAPI other(void* device) {  // asks the daemon while the main thr
 }
 
 int main() {
+    HMODULE icd = nullptr;
 #ifdef __x86_64__
-    HMODULE icd = LoadLibraryW(L"pntvk64.dll");
-#else
-    HMODULE icd = LoadLibraryW(L"pntvk.dll");
+    icd = LoadLibraryW(L"pntvk64.dll");  // beside the one for ARM64
 #endif
+    if (!icd) icd = LoadLibraryW(L"pntvk.dll");
     g_proc = reinterpret_cast<decltype(g_proc)>(reinterpret_cast<void*>(GetProcAddress(icd, "vk_icdGetInstanceProcAddr")));
     if (!g_proc) return std::puts("no pntvk.dll"), 1;
     Handle instance = nullptr, gpus[8] = {}, device = nullptr;

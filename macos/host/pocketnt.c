@@ -182,7 +182,8 @@ static int run(int count, char** arguments, bool plain) {
 static void usage(void) {
     fputs("usage: pocketnt [--disk FILE] [options] PROGRAM [ARGS...]\n"
           "       pocketnt [--disk FILE] --stop    turns the virtual machine off, with all that runs in it\n"
-          "  --disk FILE    the disk with Windows (default: windows.img beside this program)\n"
+          "  --disk FILE    the disk with Windows (default: that of the app this program is in, ~/Library/Application Support/\n"
+          "                 PocketNT/windows.img; otherwise windows.img beside it)\n"
           "  --cwd PATH     current directory of Windows (default C:\\Users\\user)\n"
           "  --drive D=DIR  another drive\n"
           "  --log FILE -v  what the kernel does\n"
@@ -206,7 +207,10 @@ int main(int argc, char** argv) {
 
     const char* disk = getenv("POCKETNT_DISK");
     char beside[PATH_MAX + 16];
-    snprintf(beside, sizeof beside, "%s/windows.img", home);
+    // In the app it has the app's Windows: nothing may be written into the app itself.
+    const char *inside = strstr(home, ".app/Contents/Resources/pocketnt"), *user = getenv("HOME");
+    if (inside && user && *user) snprintf(beside, sizeof beside, "%s/Library/Application Support/PocketNT/windows.img", user);
+    else snprintf(beside, sizeof beside, "%s/windows.img", home);
     int i = 1;
     if (argc > 2 && !strcmp(argv[1], "--disk")) disk = argv[2], i = 3;
     if (i >= argc || !strcmp(argv[i], "--help") || !strcmp(argv[i], "-h")) usage();

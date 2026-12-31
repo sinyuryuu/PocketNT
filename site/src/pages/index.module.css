@@ -29,3 +29,9 @@
 .limits dt { font-weight: 600; }
 .limits dd { margin: 0; color: var(--soft); }
 @media (max-width: 520px) { .limits > div { grid-template-columns: 1fr; } .title { margin-top: 28px; } }
+.systems { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin: 0 0 32px; }
+.systems > div { border: 1px solid var(--line); border-radius: 10px; background: var(--card); padding: 20px 22px; }
+.systems h3 { font-size: 22px; margin: 0 0 10px; }
+.systems p { margin: 0 0 10px; }
+.systems p:last-child { margin: 0; }
+.beta { display: inline-block; vertical-align: 3px; margin-left: 6px; padding: 1px 10px; border-radius: 20px; background: #ffd23f; color: #33302b; font-size: 14px; font-weight: 700; line-height: 22px; letter-spacing: 0; }

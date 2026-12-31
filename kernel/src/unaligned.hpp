@@ -5,6 +5,11 @@
 
 namespace pn {
 
+#ifdef __x86_64__
+inline void room_for_detours(u64, u64) {}
+inline void room_behind(u64, u64) {}
+#else
+
 // The translator writes ARM64's ordered loads and stores for x64's memory order. Before ARMv8.4 they need aligned addresses, where x64
 // does not, and each such access is a signal. Where it happens again and again, the instruction becomes a jump to a detour that
 // does the same with a barrier and an ordinary access, which can be at any address.
@@ -29,5 +34,7 @@ void change_code(u64 at, u32 w);
 // A signal can find a thread inside a detour. This brings it back to where the translator believes it to be: at the instruction, or
 // behind it when its work is done. After a fault, the instruction is put back too: the translator may look at it.
 void leave_detour(ucontext_t* uc, bool fault);
+
+#endif
 
 }  // namespace pn

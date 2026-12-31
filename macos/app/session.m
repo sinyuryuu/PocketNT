@@ -43,9 +43,9 @@
 
 - (void)run:(NSArray<NSString*>*)program { [self send:[@"r\t" stringByAppendingString:[program componentsJoinedByString:@"\t"]]]; }
 
-- (void)tellTime {
+- (void)tellTime:(int64_t)more {
     dispatch_async(_out, ^{
-        const uint64_t t = now();
+        const uint64_t t = now() + (uint64_t)(more * 1000000);
         [self tellSession:PNT_TIME with:&t size:sizeof t];
     });
 }

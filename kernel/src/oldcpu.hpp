@@ -8,6 +8,13 @@
 
 namespace pn {
 
+#ifdef __x86_64__
+inline bool old_cpu() { return false; }
+inline bool no_atomics() { return false; }
+inline void pieces_mapped(u64, u64) {}
+inline void pieces_unmapped(u64) {}
+#else
+
 // Windows 11 is made for ARMv8.1 and later: its libraries use the atomic instructions that came with it everywhere, and
 // some of ARMv8.3. Phones with Cortex-A53, A57, A72 or A73 (Snapdragon 680, for example) are ARMv8.0, where those
 // instructions are illegal. The kernel does their work there. POCKETNT_OLD_CPU=1 makes a newer phone behave as such a one.
@@ -19,6 +26,8 @@ unsigned long processor_features();
 // Does what the atomic instruction at pc does and goes on behind it. False: it is another instruction. The program's
 // memory is used as it is: a fault in it arrives as a signal while this runs.
 bool run_atomic(ucontext_t* uc);
+// Replaces a trapped LDAPR in-place or detours a hot LSE instruction to an LL/SC piece.
+void patch_atomic_site(u64 pc, u32 raw);
 bool atomic_only_reads(u32 instruction);
 // The same for an address that is not aligned, which processors before ARMv8.4 refuse and x64 programs count on.
 bool run_unaligned_atomic(ucontext_t* uc);
@@ -45,5 +54,7 @@ void pieces_unmapped(u64 start);
 // A signal can find a thread inside such a piece. This brings it back to where the program believes to be: before the
 // instruction, or behind it when its work is done.
 void leave_piece(ucontext_t* uc);
+
+#endif
 
 }  // namespace pn

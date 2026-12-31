@@ -1,10 +1,10 @@
-// The process that has Android's audio. It mixes what the session's programs play into one stream
+// The process that has the system's audio. It mixes what the session's programs play into one stream
 // and hands the microphone to those that record. The kernel starts it when a stream starts to run
 // (kernel/src/win32k/host.cpp), with the session's sound memory as descriptor 3; when nothing has
-// run for a while it ends by itself.
+// run for a while it ends by itself. The system's part is behind device.hpp: aaudio.cpp for Android,
+// sdl.cpp for Linux, vsock.cpp for the Linux in the virtual machine on a Mac.
 //
 // POCKETNT_SOUND=file.wav writes what would be heard into a file instead, at the same speed.
-#include <aaudio/AAudio.h>
 #include <errno.h>
 #include <linux/futex.h>
 #include <math.h>
@@ -19,28 +19,37 @@
 
 #include <algorithm>
 #include <bit>
+#include <memory>
 
-#include "../common/sound.hpp"
-
-namespace {
+#include "device.hpp"
 
 using namespace sound;
 
 Shared* g_shared;
+
+namespace {
+
 std::atomic<bool> g_failed{false};  // a stream broke off: open it anew
 
 long futex(std::atomic<uint32_t>& w, int op, uint32_t val, const timespec* ts = nullptr) {
     return syscall(SYS_futex, reinterpret_cast<uint32_t*>(&w), op, val, ts, nullptr, 0);
 }
 
+float value(const std::atomic<uint32_t>& bits) { return std::bit_cast<float>(bits.load(std::memory_order_relaxed)); }
+
+}  // namespace
+
 void ticked() {
     g_shared->tick.fetch_add(1);
     futex(g_shared->tick, FUTEX_WAKE, 0x7FFFFFFF);
 }
 
-float value(const std::atomic<uint32_t>& bits) { return std::bit_cast<float>(bits.load(std::memory_order_relaxed)); }
+void broke() {
+    g_failed = true;
+    g_shared->wake.fetch_add(1);
+    futex(g_shared->wake, FUTEX_WAKE, 1);
+}
 
-// The next `n` frames of everything that plays.
 void mix(Frame* out, uint32_t n) {
     memset(out, 0, n * sizeof(Frame));
     for (uint32_t i = 0; i < kStreams; ++i) {
@@ -70,7 +79,6 @@ void mix(Frame* out, uint32_t n) {
     for (int c = 0; c < 2; ++c) g_shared->peak[c] = std::bit_cast<uint32_t>(peak[c]);
 }
 
-// `n` recorded frames for everybody who records; null: silence.
 void record(const float* mono, uint32_t n) {
     for (uint32_t i = 0; i < kStreams; ++i) {
         Stream& s = g_shared->streams[i];
@@ -90,70 +98,7 @@ void record(const float* mono, uint32_t n) {
     }
 }
 
-aaudio_data_callback_result_t play_callback(AAudioStream*, void*, void* data, int32_t n) {
-    mix(static_cast<Frame*>(data), static_cast<uint32_t>(n));
-    ticked();
-    return AAUDIO_CALLBACK_RESULT_CONTINUE;
-}
-
-aaudio_data_callback_result_t record_callback(AAudioStream*, void*, void* data, int32_t n) {
-    record(static_cast<const float*>(data), static_cast<uint32_t>(n));
-    ticked();
-    return AAUDIO_CALLBACK_RESULT_CONTINUE;
-}
-
-void error_callback(AAudioStream*, void*, aaudio_result_t) {  // headphones came or went
-    g_failed = true;
-    g_shared->wake.fetch_add(1);
-    futex(g_shared->wake, FUTEX_WAKE, 1);
-}
-
-AAudioStream* try_stream(bool recording, bool low_latency) {
-    AAudioStreamBuilder* b = nullptr;
-    if (AAudio_createStreamBuilder(&b) != AAUDIO_OK) return nullptr;
-    AAudioStreamBuilder_setDirection(b, recording ? AAUDIO_DIRECTION_INPUT : AAUDIO_DIRECTION_OUTPUT);
-    AAudioStreamBuilder_setSampleRate(b, kRate);
-    AAudioStreamBuilder_setChannelCount(b, recording ? 1 : 2);
-    AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
-    AAudioStreamBuilder_setSharingMode(b, AAUDIO_SHARING_MODE_SHARED);
-    if (low_latency) AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
-    AAudioStreamBuilder_setFramesPerDataCallback(b, kPeriod);
-    AAudioStreamBuilder_setDataCallback(b, recording ? record_callback : play_callback, nullptr);
-    AAudioStreamBuilder_setErrorCallback(b, error_callback, nullptr);
-    if (!recording) {
-        AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
-        AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);
-    }
-    AAudioStream* s = nullptr;
-    aaudio_result_t r = AAudioStreamBuilder_openStream(b, &s);
-    AAudioStreamBuilder_delete(b);
-    const char* stage = r == AAUDIO_OK ? "start" : "open";
-    if (r == AAUDIO_OK) r = AAudioStream_requestStart(s);
-    if (r != AAUDIO_OK) {
-        fprintf(stderr, "[sound] %s %s (%s): %s\n", stage, recording ? "microphone" : "speaker",
-                low_latency ? "low latency" : "default", AAudio_convertResultToText(r));
-        if (s) AAudioStream_close(s);
-        return nullptr;
-    }
-    if (!recording) {
-        AAudioStream_setBufferSizeInFrames(s, std::max(AAudioStream_getFramesPerBurst(s) * 2, static_cast<int32_t>(kPeriod * 2)));
-        g_shared->latency = AAudioStream_getBufferSizeInFrames(s) + kPeriod;
-    }
-    return s;
-}
-
-AAudioStream* open_stream(bool recording) {
-    if (auto* stream = try_stream(recording, true)) return stream;
-    // Keep the mixer's sample format and callback period when the fast path is unavailable.
-    return try_stream(recording, false);
-}
-
-void close_stream(AAudioStream*& s) {
-    if (!s) return;
-    AAudioStream_requestStop(s);
-    AAudioStream_close(s);
-    s = nullptr;
-}
+namespace {
 
 uint64_t now_ns() {
     timespec t;
@@ -195,7 +140,7 @@ struct Wav {
 
 }  // namespace
 
-int main() {
+int sound_main() {
     void* p = mmap(nullptr, kSize, PROT_READ | PROT_WRITE, MAP_SHARED, 3, 0);
     if (p == MAP_FAILED) return 1;
     g_shared = static_cast<Shared*>(p);
@@ -205,7 +150,7 @@ int main() {
     g_shared->latency = 0;
     g_shared->wanted = 0;
     g_shared->alive = 1;
-    AAudioStream *out = nullptr, *in = nullptr;
+    std::unique_ptr<Device> out, in;
     uint64_t last_out = now_ns(), last_in = 0, last_look = 0, clock_at = now_ns(), retry_out = 0, retry_in = 0;
     for (;;) {
         uint32_t seen = g_shared->wake;
@@ -224,12 +169,12 @@ int main() {
         if (now - last_look > 1000000000ull) last_look = now;
         if (plays) last_out = now;
         if (records) last_in = now;
-        if (g_failed.exchange(false)) close_stream(out), close_stream(in);
-        // The phone's audio sleeps when nothing has played for some seconds.
-        if (out && now - last_out > 3000000000ull) close_stream(out);
-        if (in && now - last_in > 1000000000ull) close_stream(in);
-        if (!file && plays && !out && now >= retry_out && !(out = open_stream(false))) retry_out = now + 2000000000ull;
-        if (!file && records && !in && now >= retry_in && !(in = open_stream(true))) retry_in = now + 2000000000ull;
+        if (g_failed.exchange(false)) out.reset(), in.reset();
+        // The system's audio sleeps when nothing has played for some seconds.
+        if (out && now - last_out > 3000000000ull) out.reset();
+        if (in && now - last_in > 1000000000ull) in.reset();
+        if (!file && plays && !out && now >= retry_out && !(out = open_device(false))) retry_out = now + 2000000000ull;
+        if (!file && records && !in && now >= retry_in && !(in = open_device(true))) retry_in = now + 2000000000ull;
         if (!plays && !records && now - std::max(last_out, last_in) > 10000000000ull) {
             wav.header();
             g_shared->alive = 0;

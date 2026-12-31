@@ -86,6 +86,8 @@ void fill(Dc& d, const Rect& r0, u32 pixel, u32 rop) {
         Rect r = intersect(r0, k);
         if (r.empty()) continue;
         done = unite(done, r);
+        // The desktop's window is painted black, and nobody sees that: where nothing was drawn before, it is so already and takes no memory.
+        if (!pixel && code == 0xF0 && b.external && r.width() == b.width && shm_untouched(b.row(r.top), u64(r.height()) * b.width * 4)) continue;
         for (i32 y = r.top; y < r.bottom; ++y) {
             u32* row = b.row(y);
             if (code == 0xF0) std::fill(row + r.left, row + r.right, pixel);
@@ -218,12 +220,19 @@ i32 text_width(FontInstance& f, const char16_t* s, size_t n, bool glyphs) {
 // One glyph with its picture's corner at gx, gy. Says what it covers of `all`.
 static Rect put_glyph(Dc& d, const Glyph& g, i32 gx, i32 gy, u32 pixel, const Rect& all) {
     Bitmap& bm = *d.surface;
+    if (g.width <= 0 || g.height <= 0 || g.alpha.size() < size_t(g.width) * g.height) return Rect{};
+    const bool has_pixels = (bm.dib_bits && !bm.shadow) || bm.external || !bm.pixels.empty();
+    if (bm.width <= 0 || bm.height <= 0 || !has_pixels) return Rect{};
     const bool mono = bm.bpp == 1;  // no smoothing: a point is on or off
     if (mono) pixel = (pixel >> 16 & 0xFF) + (pixel >> 8 & 0xFF) + (pixel & 0xFF) > 382 ? 0xFFFFFF : 0;
-    const Rect box = intersect(Rect{gx, gy, gx + g.width, gy + g.height}, all);
-    if (!box.empty()) for (const Rect& b : d.clips) {
+    const Rect surf{0, 0, bm.width, bm.height};
+    const Rect box = intersect(Rect{gx, gy, gx + g.width, gy + g.height}, intersect(all, surf));
+    if (!box.empty()) for (const Rect& clip : d.clips) {
+        const Rect b = intersect(clip, surf);
+        if (b.empty()) continue;
         const i32 yy0 = std::max(0, b.top - gy), yy1 = std::min(g.height, b.bottom - gy);
         const i32 xx0 = std::max(0, b.left - gx), xx1 = std::min(g.width, b.right - gx);
+        if (yy0 >= yy1 || xx0 >= xx1) continue;
         for (i32 yy = yy0; yy < yy1; ++yy) {
             u32* row = bm.row(gy + yy) + gx;
             const u8* a = g.alpha.data() + size_t(yy) * g.width;
@@ -263,6 +272,7 @@ Painter::Painter(Window* w, bool whole) {
     if (!w || w->dead || !really_visible(w)) return;
     Window* t = w->canvas();
     ensure_surface(t);
+    if (!t || !t->surf || t->surf_w <= 0 || t->surf_h <= 0) return;
     d.surface = std::make_shared<Bitmap>();
     d.surface->width = t->surf_w;
     d.surface->height = t->surf_h;
@@ -524,8 +534,7 @@ void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rg
             const u32* __restrict in = frame.row(from.top + static_cast<i32>(i64(y - at.top) * from.height() / at.height())) + from.left;
             if (same) {
                 in += r.left - at.left;
-                if (!rgba && opaque)
-                    for (i32 i = 0; i < n; ++i) out[i] = in[i] | opaque;
+                if (!rgba && opaque) over_row(out, in, n, opaque);
                 else if (!rgba) std::memcpy(out, in, size_t(n) * 4);
                 else swap_rb_row(out, in, n, opaque);
                 continue;

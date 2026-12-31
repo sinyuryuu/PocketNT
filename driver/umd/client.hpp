@@ -41,13 +41,21 @@ public:
     }
 
     u32 serial() const { return serial_; }  // of the submission that is being put together
-    u32 flush();                            // returns the number of the submission it has ended
+    u32 flush(bool wake_now = true);        // returns the number of the submission it has ended
     bool done(u32 serial) const { return int(header_->completed - serial) >= 0; }
     bool wait(u32 serial);                  // flushes if it has to
     bool known(u32 allocation) {  // to the kernel: Escape::Known
         u32 b = 0;
         u64 p = 0;
         return escape(gpu::Escape::Known, allocation, b, p) && b;
+    }
+    // Waits, for at most that many microseconds, until the kernel has read all frames that were presented: Escape::Shown. Returns for
+    // how many microseconds the last one has been in its window: 0 if it came there only now, or has not yet.
+    u32 shown(u32 limit = ~0u) {
+        u32 b = 0;
+        u64 p = 0;
+        escape(gpu::Escape::Shown, limit, b, p);
+        return b;
     }
     bool lost() const { return header_->lost; }
 
@@ -69,6 +77,7 @@ private:
     gpu::Header* header_ = nullptr;
     u8* ring_ = nullptr;
     u32 head_ = 0, pending_ = 0, serial_ = 1;
+    bool wait_wakes_ = false;
     std::vector<u8*> bases_{nullptr};
 
     struct Range { u32 arena, offset, size; };

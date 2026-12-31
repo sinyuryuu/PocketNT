@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "file.hpp"
 #include "image.hpp"
 #include "log.hpp"
 #include "oldcpu.hpp"
@@ -185,6 +186,7 @@ void AddressSpace::apply(u64 start, u64 end, u32 state, u32 prot) {
     split_at(start);
     split_at(end);
     for (auto it = regions_.lower_bound(start); it != regions_.end() && it->first < end; ++it) {
+        it->second.extendible = false;
         it->second.state = state;
         it->second.prot = prot;
         it->second.reset_hint = false;
@@ -712,8 +714,35 @@ NTSTATUS AddressSpace::map_view(u64& base, u64 size, u32 type, u32 prot, int fd,
     if (committed && committed < len) {
         mprotect(reinterpret_cast<void*>(start + committed), len - committed, PROT_NONE);
         apply(start + committed, start + len, MEM_RESERVE, 0);
+        regions_.at(start + committed).extendible = true;
     }
     base = start;
+    return st::SUCCESS;
+}
+
+NTSTATUS AddressSpace::extend_section(Section& section, u64& size) {
+    std::lock_guard lk(mu_);
+    struct stat sb;
+    if (fstat(section.fd, &sb) != 0) return errno_status(errno);
+    if (size > static_cast<u64>(sb.st_size) && ftruncate(section.fd, size) != 0) return st::SECTION_NOT_EXTENDED;
+    const u64 backed = std::max(static_cast<u64>(sb.st_size), size);
+    section.size = std::max(section.size, size);
+    size = section.size;
+
+    // Growing the file alone leaves the reserved part of each view inaccessible on the host.
+    // Only expose pages backed by the section, keeping the protection and sharing of each view.
+    const u64 available = std::min(size, backed);
+    for (const auto& [base, view] : allocs_) {
+        if (view.section.get() != &section || view.offset >= available) continue;
+        const u64 end = base + std::min(view.size, align_up(available - view.offset, kPage));
+        for (auto it = regions_.lower_bound(base); it != regions_.end() && it->first < end; ++it) {
+            const Region& r = it->second;
+            if (!r.extendible) continue;
+            const u64 first = it->first, last = std::min(r.end, end);
+            if (mprotect(reinterpret_cast<void*>(first), last - first, host_prot(r.alloc_prot)) != 0) return st::SECTION_NOT_EXTENDED;
+            apply(first, last, MEM_COMMIT, r.alloc_prot);
+        }
+    }
     return st::SUCCESS;
 }
 

@@ -1,0 +1,23 @@
+hidden
+  the same size: 1, 0
+  the same place: 1, 0
+  neither: 1, 0
+  moved: 1, 1
+  sized: 1, 1
+  before the other window: 1, 1
+  a new frame: 1, 1
+  shown: 1, 1
+  hidden: 1, 1
+  sized, and again when told: 1, 1
+visible
+  the same size: 1, 0
+  the same place: 1, 0
+  neither: 1, 0
+  moved: 1, 1
+  sized: 1, 1
+  before the other window: 1, 1
+  a new frame: 1, 1
+  hidden: 1, 1
+  shown: 1, 1
+  sized, and again when told: 1, 1
+[exit 0]

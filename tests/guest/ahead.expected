@@ -1,0 +1,15 @@
+result: 0
+last frame: shown
+picture: right
+order: kept
+processor and GPU: side by side
+a frame is seen: as soon as it is drawn
+The GPU is the slower one:
+result: 0
+last frame: shown
+picture: right
+order: kept
+a frame is seen: as soon as it is drawn
+A second device draws with the processor:
+WARP's frame beside the GPU's: at once
+[exit 0]

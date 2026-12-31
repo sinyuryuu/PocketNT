@@ -59,4 +59,17 @@ int main() {
     look("below them again");
     DestroyWindow(wall);
     look("gone");
+
+    // What a program draws into the window itself nobody sees, but the program can read it.
+    HDC dc = GetDC(top);
+    HBRUSH red = CreateSolidBrush(RGB(200, 0, 0)), black = CreateSolidBrush(0);
+    RECT part{20, 20, 180, 80}, strip{0, 40, 200, 60}, all{0, 0, 200, 100}, dot{90, 45, 110, 55};
+    FillRect(dc, &part, red);
+    FillRect(dc, &strip, black);
+    printf("red with a black strip: %06lx %06lx %06lx %06lx\n", GetPixel(dc, 100, 39), GetPixel(dc, 100, 40), GetPixel(dc, 100, 59), GetPixel(dc, 100, 60));
+    FillRect(dc, &all, black);
+    FillRect(dc, &dot, red);
+    printf("black with a red dot: %06lx %06lx %06lx\n", GetPixel(dc, 100, 30), GetPixel(dc, 100, 50), GetPixel(dc, 100, 60));
+    ReleaseDC(top, dc);
+    look("and on the screen");
 }

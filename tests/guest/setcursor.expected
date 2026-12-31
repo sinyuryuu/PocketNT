@@ -1,0 +1,13 @@
+onto the first: moves 1 and 0, left 0 and 0, last at 40,30
+to the same place: moves 0 and 0, left 0 and 0, last at -1,-1
+three times: moves 1 and 0, left 0 and 0, last at 70,30
+onto the second: moves 0 and 1, left 1 and 0, last at 50,60
+away while it has the mouse: moves 0 and 1, left 0 and 0, last at -200,100
+a game heard 35
+then the mouse rests: moves 0 and 0, left 0 and 0, last at -1,-1
+off both: moves 0 and 0, left 1 and 0, last at -1,-1
+a tooltip: 1
+a timer finds the mouse at 240,230
+the mouse rests: it is there
+a letter finds the mouse at 240,230
+[exit 0]

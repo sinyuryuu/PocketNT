@@ -56,6 +56,7 @@ public final class MainActivity extends PanelActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        KeyboardLayouts.ensureDefaults(this);
         turn();
         boolean fresh = state == null && !session.running();
         session.attach(this);
@@ -274,6 +275,7 @@ public final class MainActivity extends PanelActivity {
         matchExternalTile();
 
         addKeyboardSwitches();
+        barButton(R.string.keyboard_layouts, R.drawable.ic_menu_keyboard, () -> KeyboardLayouts.show(this));
         addScreenKeysButton();
         addDockButton();
         barButton(R.string.bar_own_window, R.drawable.ic_menu_window, this::popOut);
@@ -1077,6 +1079,11 @@ public final class MainActivity extends PanelActivity {
         tlp.topMargin = dp(12);
         root.addView(zoomBox, tlp);
 
+        CheckBox threeFingerMenuBox = new CheckBox(dlgCtx);
+        threeFingerMenuBox.setText(R.string.display_three_finger_menu);
+        threeFingerMenuBox.setChecked(savedThreeFingerMenu());
+        root.addView(threeFingerMenuBox, tlp);
+
         CheckBox clearBox = new CheckBox(dlgCtx);
         clearBox.setText(R.string.display_clear);
         clearBox.setChecked(staysClear());
@@ -1160,6 +1167,7 @@ public final class MainActivity extends PanelActivity {
                             .putInt(PREF_THEME, mode)
                             .putInt(profile + PREF_SHAPE, shapes.getCheckedRadioButtonId() - 1)
                             .putBoolean(PREF_ZOOM, zoomBox.isChecked())
+                            .putBoolean(PREF_THREE_FINGER_MENU, threeFingerMenuBox.isChecked())
                             .putInt("lies", ways.getCheckedRadioButtonId() - 1)
                             .putInt(profile + TYPING_HEIGHT, heightChoice[0])
                             .putBoolean("stay clear", clearBox.isChecked())
@@ -1171,6 +1179,7 @@ public final class MainActivity extends PanelActivity {
                     if (panel != null) panel.typingHeight(typingHeight());
                     if (panel != null) panel.setSmoothWhenZoomed(smooth);
                     if (panel != null) panel.setZoomable(savedZoom());
+                    if (panel != null) panel.setThreeFingerMenu(savedThreeFingerMenu());
                     if (panel != null) panel.setStretched(savedStretch());
                     session.external().syncSettings();
                     turn();

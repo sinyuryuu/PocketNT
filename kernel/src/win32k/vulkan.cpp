@@ -14,6 +14,7 @@
 #include <sys/time.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <cstring>
 #include <ctime>
@@ -33,7 +34,24 @@ using namespace ::pntvk;
 
 namespace {
 
-std::mutex g_vk_mu;
+// Serves in the order of arrival. A thread that waits for a fence asks again every few milliseconds, and a std::mutex could let it in
+// each time while the others stood still.
+class TurnLock {
+public:
+    void lock() {
+        const u32 mine = next_++;
+        for (u32 now; (now = serving_) != mine;) serving_.wait(now);
+    }
+    void unlock() {
+        ++serving_;
+        serving_.notify_all();
+    }
+
+private:
+    std::atomic<u32> next_{0}, serving_{0};
+};
+
+TurnLock g_vk_mu;
 int g_vk_sock = -1;
 Header* g_vk_header = nullptr;
 u64 g_vk_ring_at = 0;

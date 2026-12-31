@@ -11,6 +11,7 @@
 #include "../nls.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
+#include "keyboard.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -19,7 +20,7 @@ namespace {
 
 constexpr u32 kServerMsgs[] = {
     0x0002, 0x0006, 0x000b, 0x000c, 0x000f, 0x0010, 0x0011, 0x0013, 0x0014, 0x0018, 0x0020, 0x0021,
-    0x0024, 0x0046, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
+    0x0024, 0x0046, 0x0050, 0x0051, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
     0x00a3, 0x00a5, 0x0100, 0x0104, 0x0105, 0x0106, 0x0112, 0x001f, 0x007b, 0x0205, 0x020a, 0x020e, 0x0313,
     0x0317,
 };
@@ -346,6 +347,24 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         case 0xF120: show_window(c, w, 9); break;                                         // SC_RESTORE
         case 0xF130: shell_task_list(); break;                                            // SC_TASKLIST
         }
+        return 0;
+    }
+    case 0x50: {  // WM_INPUTLANGCHANGEREQUEST: activate the layout and tell the window
+        const u32 next = klid_from_hkl(lp);
+        if (!next) return 0;
+        Queue& q = queue_of(w->tid);
+        if (next == thread_layout(w->tid)) return 0;
+        q.layout = next;
+        q.accent = 0;
+        Window* top = w->top();
+        if (top && top != desktop()) send_message(c, top, 0x51, layout_charset(next), layout_handle_of(next));
+        return 0;
+    }
+    case 0x51: {  // WM_INPUTLANGCHANGE: a child can destroy itself or its siblings while handling it.
+        std::vector<u64> children;
+        for (Window* k = w->first_child(); k; k = k->next()) children.push_back(k->hwnd);
+        for (u64 h : children)
+            if (Window* k = window(h)) send_message(c, k, 0x51, wp, lp);
         return 0;
     }
     case 0x100:  // WM_KEYDOWN

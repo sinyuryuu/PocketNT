@@ -1,10 +1,10 @@
 // Processes, threads and the trap engine.
 //
 // Windows code runs natively on host threads. A seccomp filter lets system calls from the
-// kernel's own code through and turns every other `svc` into SIGSYS. The SIGSYS handler
-// reads the Windows system service number from the `svc` immediate and dispatches it.
+// kernel's own code through and turns every other one into SIGSYS. The SIGSYS handler
+// reads the number of the Windows service from the `svc` instruction (ARM64) or from rax (x64)
+// and dispatches it.
 #pragma once
-namespace pn { extern bool g_ec; }
 #include <setjmp.h>
 #include <signal.h>
 #include <ucontext.h>
@@ -16,6 +16,7 @@ namespace pn { extern bool g_ec; }
 #include <vector>
 #include <string>
 
+#include "cpu.hpp"
 #include "hostinfo.hpp"
 #include "image.hpp"
 #include "object.hpp"
@@ -57,6 +58,7 @@ struct Thread : Object {
     Thread() : Object(ObjType::Thread) {}
     u64 tid = 0;
     u64 teb = 0;          // 0 once it has ended: others read it, and what it points to, with wait_mutex() held
+    u64 first_teb = 0;    // the same, and stays
     u64 stack_base = 0;   // high end
     u64 stack_alloc = 0;  // allocation base
     u64 start = 0, param = 0;
@@ -76,15 +78,16 @@ struct Thread : Object {
     int suspend_count = 0;
     bool ending = false;                        // another thread terminated it
     u32 ending_status = 0;
+    bool terminates = false, doomed = false;    // it is about to terminate another one, or to be terminated (NtTerminateThread, 32-bit programs)
     std::atomic<ucontext_t*> in_call{nullptr};  // of the system call it is in
     ucontext_t* halted = nullptr;               // of where it is suspended
     std::unique_ptr<Context> set_context;       // to go on with instead
-    int rings = 0;                              // how often it was asked to come out of x64 code (trap.cpp)
+    std::chrono::steady_clock::time_point rung{};  // since when it is asked to come out of x64 code (trap.cpp)
     bool started = true;                        // false until a thread created here first runs
     Context first{};                            // what it starts with
     sigjmp_buf exit_jmp;
     void* altstack = nullptr;
-    u64 host_scs[512] = {};  // x18 target for host code (shadow call stack, if used)
+    u64 host_scs[kX64 ? 1 : 512] = {};  // x18 target for host code (shadow call stack, if used)
     bool waitable() const override { return true; }
     bool signaled(Thread*) const override { return exited || (remote && remote->signaled(nullptr)); }
     bool shared() const override { return remote != nullptr; }
@@ -111,7 +114,7 @@ Process& process();
 // Before the kernel writes into the program's memory in a way that must not fault.
 void about_to_write(u64 addr, u64 len);
 std::shared_ptr<Process> process_ref();
-extern thread_local Thread* t_self;
+extern constinit thread_local Thread* t_self;
 
 // A Windows system call in progress.
 struct Call {
@@ -119,11 +122,21 @@ struct Call {
     Thread* th;
     bool replaced = false;  // handler loaded a new context; x0 must not be overwritten
 
+    u64& result() { return uc_result(uc); }
+    u64 sp() const { return uc_sp(uc); }
+#ifdef __x86_64__
+    // As a function's, with the first one moved to where the instruction leaves it. The others are behind the return address into
+    // the program and the room that it keeps for the first four.
+    u64 arg(int i) {
+        static constexpr int kFirst[] = {REG_R10, REG_RDX, REG_R8, REG_R9};
+        return i < 4 ? greg(uc, kFirst[i]) : *reinterpret_cast<u64*>(sp() + 8 + static_cast<u64>(i) * 8);
+    }
+#else
     u64& x(int i) { return reinterpret_cast<u64*>(uc->uc_mcontext.regs)[i]; }
-    u64 sp() const { return uc->uc_mcontext.sp; }
     u64 arg(int i) {
         return i < 8 ? x(i) : *reinterpret_cast<u64*>(uc->uc_mcontext.sp + static_cast<u64>(i - 8) * 8 + (g_ec ? 16 : 0));
     }
+#endif
     u32 arg32(int i) { return static_cast<u32>(arg(i)); }
     // A BOOLEAN: only its low byte is defined, the rest of the register or stack slot is garbage.
     bool flag(int i) { return static_cast<u8>(arg(i)) != 0; }
@@ -152,6 +165,8 @@ NTSTATUS resume_thread(Thread& th, u32& previous);
 NTSTATUS thread_context(Thread& th, Context& out);
 NTSTATUS set_thread_context(Thread& th, const Context& in);
 void terminate_thread(const std::shared_ptr<Thread>& th, u32 status);
+// Another thread terminated it: its wait ends, unless it is the translator's, which must not keep its locks. wait_mutex() held.
+bool ends_in_call(const Thread& th);
 [[noreturn]] void exit_process(u32 status);
 // Child processes (nt/spawn.cpp): a handle's remote process, or null; starts a child's thread.
 std::shared_ptr<Process> remote_process(u64 handle);

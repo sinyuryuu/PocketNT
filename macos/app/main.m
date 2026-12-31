@@ -59,6 +59,7 @@ static void failed(const char* text) {
     g_failed = failed;
     if ([NSFileManager.defaultManager fileExistsAtPath:_disk]) [self open];
     else install_windows(_home, _disk, ^{ [self open]; });
+    [self lookForUpdates:nil];
     if (!g_test) [NSApp activateIgnoringOtherApps:YES];
 }
 
@@ -174,6 +175,58 @@ static void failed(const char* text) {
     failed([NSString stringWithFormat:@"Windows has ended. The virtual machine's log is in %s, that of Windows in ~/Library/Logs/PocketNT.", g_machine.folder].UTF8String);
 }
 
+// ---- new versions ----
+
+// The address that the page of the latest release leads to ends in its version. At most once a day, unless the user asks.
+static NSString* const kLatest = @"https://github.com/everettjf/PocketNT/releases/latest";
+
+- (void)lookForUpdates:(id)sender {
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSString* pretend = g_test ? NSProcessInfo.processInfo.environment[@"POCKETNT_PRETEND_LATEST"] : nil;
+    if (!sender && !pretend) {
+        const NSTimeInterval since = -[[d objectForKey:@"LookedForUpdates"] ?: NSDate.distantPast timeIntervalSinceNow];
+        if (g_test || [d boolForKey:@"NoUpdates"] || (since >= 0 && since < 24 * 3600)) return;
+    }
+    if (pretend) return [self latest:pretend asked:false];
+    NSMutableURLRequest* r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:kLatest] cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+    r.HTTPMethod = @"HEAD";
+    [[NSURLSession.sharedSession dataTaskWithRequest:r completionHandler:^(NSData* data, NSURLResponse* answer, NSError* error) {
+        NSString* page = answer.URL.path ?: @"", *v = nil;
+        const NSRange at = [page rangeOfString:@"/releases/tag/v"];
+        if (at.length) v = [page substringFromIndex:NSMaxRange(at)];
+        if (!v.length || [v rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789."].invertedSet].length) v = nil;
+        dispatch_async(dispatch_get_main_queue(), ^{ [self latest:v asked:sender != nil]; });
+    }] resume];
+}
+- (void)latest:(NSString*)v asked:(bool)asked {
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    NSString* mine = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
+    if (v && !g_test) [d setObject:NSDate.date forKey:@"LookedForUpdates"];
+    const bool newer = v && [v compare:mine options:NSNumericSearch] == NSOrderedDescending;
+    if (g_test) {
+        if (newer) printf("new version %s\n", v.UTF8String), fflush(stdout);
+        return;
+    }
+    if (!asked && (!newer || [v isEqual:[d stringForKey:@"SkippedUpdate"]])) return;
+    NSAlert* a = [NSAlert new];
+    if (!newer) {
+        a.messageText = v ? @"You have the latest version" : @"GitHub does not answer";
+        a.informativeText = [NSString stringWithFormat:@"This is PocketNT %@.", mine];
+        [a runModal];
+        return;
+    }
+    a.messageText = [NSString stringWithFormat:@"PocketNT %@ is out", v];
+    a.informativeText = [NSString stringWithFormat:@"You have %@. Put the new app in the place of the old one: Windows, your programs and files stay.", mine];
+    [a addButtonWithTitle:@"Open Download Page"], [a addButtonWithTitle:@"Later"], [a addButtonWithTitle:@"Skip This Version"];
+    const NSModalResponse r = [a runModal];
+    if (r == NSAlertFirstButtonReturn) [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:kLatest]];
+    if (r == NSAlertThirdButtonReturn) [d setObject:v forKey:@"SkippedUpdate"];
+}
+- (void)turnUpdates:(id)sender {
+    NSUserDefaults* d = NSUserDefaults.standardUserDefaults;
+    [d setBool:![d boolForKey:@"NoUpdates"] forKey:@"NoUpdates"];
+}
+
 // ---- the clipboard ----
 
 - (void)take:(NSDictionary<NSPasteboardType, NSData*>*)what {
@@ -228,7 +281,7 @@ static void failed(const char* text) {
 - (void)toFront { [self giveClipboard], [_session send:@"f"]; }
 - (void)windowDidResignKey:(NSNotification*)n { [_desk letGo]; }
 - (void)windowDidChangeOcclusionState:(NSNotification*)n { if (!g_test) _desk.seen = _window.occlusionState & NSWindowOcclusionStateVisible; }
-- (void)woken:(NSNotification*)n { [_session tellTime]; }
+- (void)woken:(NSNotification*)n { [_session tellTime:0]; }
 - (BOOL)windowShouldClose:(NSWindow*)w { return [NSApp terminate:nil], NO; }
 
 // Windows shuts down as from Start: programs may ask what to do with work that is not saved, and stop it.
@@ -273,6 +326,8 @@ static void failed(const char* text) {
     };
     NSMenu* m = add(@"PocketNT");
     [m addItemWithTitle:@"About PocketNT" action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    [m addItemWithTitle:@"Check for a New Version…" action:@selector(lookForUpdates:) keyEquivalent:@""].target = self;
+    [m addItemWithTitle:@"Check Once a Day" action:@selector(turnUpdates:) keyEquivalent:@""].target = self;
     [m addItem:NSMenuItem.separatorItem];
     [m addItemWithTitle:@"Hide PocketNT" action:@selector(hide:) keyEquivalent:@"h"];
     [m addItemWithTitle:@"Hide Others" action:@selector(hideOtherApplications:) keyEquivalent:@"h"].keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
@@ -294,7 +349,10 @@ static void failed(const char* text) {
     [m addItemWithTitle:@"PocketNT on a Mac" action:@selector(help:) keyEquivalent:@""].target = self;
     NSApp.mainMenu = bar;
 }
-- (BOOL)validateMenuItem:(NSMenuItem*)i { return i.action == @selector(help:) || _there; }
+- (BOOL)validateMenuItem:(NSMenuItem*)i {
+    if (i.action == @selector(turnUpdates:)) i.state = [NSUserDefaults.standardUserDefaults boolForKey:@"NoUpdates"] ? NSControlStateValueOff : NSControlStateValueOn;
+    return i.action == @selector(help:) || i.action == @selector(lookForUpdates:) || i.action == @selector(turnUpdates:) || _there;
+}
 
 // ---- tests (scripts/test_macos_app.sh): POCKETNT_APP_TEST=1, and one command in each line of the input ----
 
@@ -314,6 +372,8 @@ static void failed(const char* text) {
     else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
     else if ([verb isEqual:@"setup"]) test_setup(f);
     else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
+    else if ([verb isEqual:@"woken"]) [self woken:nil];
+    else if ([verb isEqual:@"late"]) [_session tellTime:-f[0].longLongValue];  // the clock of the machine is so many seconds late
     else if ([verb isEqual:@"type"]) [_desk insertText:rest replacementRange:NSMakeRange(NSNotFound, 0)];
     else if ([verb isEqual:@"mark"]) [_desk setMarkedText:rest selectedRange:NSMakeRange(0, 0) replacementRange:NSMakeRange(NSNotFound, 0)];
     else if ([verb isEqual:@"key"] && f.count == 3) {  // code, modifiers, character

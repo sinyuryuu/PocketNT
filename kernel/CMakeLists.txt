@@ -11,7 +11,10 @@ file(GLOB POCKETNT_SOURCES CONFIGURE_DEPENDS src/*.cpp src/*.S src/nt/*.cpp src/
 add_executable(pocketnt ${POCKETNT_SOURCES})
 
 # x18 holds the Windows TEB while Windows code runs; the kernel must never use it.
-target_compile_options(pocketnt PRIVATE -ffixed-x18 -fno-sanitize=shadow-call-stack
+if(NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  target_compile_options(pocketnt PRIVATE -ffixed-x18 -fno-sanitize=shadow-call-stack)
+endif()
+target_compile_options(pocketnt PRIVATE
   -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -fno-rtti)
 # Static, so the only host code the seccomp filter lets through is this binary and the vDSO.
 # Far from where programs are: those that cannot be moved are for 0x400000, where static programs are too.
@@ -34,7 +37,8 @@ target_compile_options(pntvk_bridge PRIVATE -Wall -Wextra -Wno-unused-parameter 
 
 # The process with the phone's Vulkan driver: an ordinary Android program, for Android 13 (Vulkan
 # 1.3) and later. On older versions it does not start, and there is only the software adapter.
-if(ANDROID)
+# Those are of the app; a computer for x64 gets the kernel alone.
+if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
   file(GLOB PNTGPU_SOURCES CONFIGURE_DEPENDS ../driver/gpu/*.cpp)
   add_executable(pntgpu ${PNTGPU_SOURCES})
   target_compile_options(pntgpu PRIVATE --target=aarch64-linux-android33
@@ -54,8 +58,12 @@ if(ANDROID)
   target_link_options(pntgl PRIVATE --target=aarch64-linux-android29 -static-libstdc++)
   target_link_libraries(pntgl PRIVATE EGL GLESv3)
   # The process with the phone's audio.
-  add_executable(pntsound ../driver/sound/main.cpp)
+  add_executable(pntsound ../driver/sound/main.cpp ../driver/sound/aaudio.cpp)
   target_compile_options(pntsound PRIVATE -Wall -Wextra)
   target_link_options(pntsound PRIVATE -static-libstdc++)
   target_link_libraries(pntsound PRIVATE aaudio log)
+  # That with a Mac's, for the Linux of its virtual machine (macos/build_guest.sh).
+  add_executable(pntsound-mac ../driver/sound/main.cpp ../driver/sound/vsock.cpp)
+  target_compile_options(pntsound-mac PRIVATE -Wall -Wextra)
+  target_link_options(pntsound-mac PRIVATE -static)
 endif()

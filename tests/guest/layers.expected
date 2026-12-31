@@ -3,4 +3,7 @@ a wallpaper below them: at the icon 00c800, beside it dc0000
 above them: at the icon dc0000, beside it dc0000
 below them again: at the icon 00c800, beside it dc0000
 gone: at the icon 00c800, beside it 000000
+red with a black strip: 0000c8 000000 000000 0000c8
+black with a red dot: 000000 0000c8 000000
+and on the screen: at the icon 00c800, beside it 000000
 [exit 0]

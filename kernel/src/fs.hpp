@@ -16,6 +16,8 @@ const std::string& host_name();  // the system below: Android, Linux or Mac; at 
 
 void fs_init(const std::string& root);
 const std::string& fs_root();
+// The name as the folder `dir` of the host has it, whatever the case of its letters: one, or none. False if that takes a look at all.
+bool entry_named(const std::string& dir, const std::string& name, std::vector<std::string>& found);
 
 struct Volume {
     char16_t letter;

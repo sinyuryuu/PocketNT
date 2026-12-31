@@ -1,0 +1,12 @@
+a window's DC
+  hidden: nothing to draw on
+  shown: drawn
+  hidden again: nothing to draw on
+  shown again, larger: drawn
+a child's DC
+  hidden: nothing to draw on
+  shown: drawn
+  hidden again: nothing to draw on
+  shown again, larger: drawn
+the first DC of a large one takes less than a millisecond
+[exit 0]

@@ -82,7 +82,7 @@ static bool terminated(LPTHREAD_START_ROUTINE f, bool suspended) {
     const LONG running = g_running;
     HANDLE t = make(f);
     if (!t) return false;
-    // Not at its first steps: the translator for x86 may hold its lock there, and that stays taken (docs/roadmap.md).
+    // Not at its first steps: it may have the loader's lock there, and that stays taken, on Windows, too.
     while (g_running == running) Sleep(0);
     Sleep(2);
     if (suspended) SuspendThread(t);

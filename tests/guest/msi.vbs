@@ -55,7 +55,7 @@ Set si = db.SummaryInformation(20)
 si.Property(2) = "Installation Database"
 si.Property(3) = "PocketNT Test Package"
 si.Property(4) = "PocketNT"
-si.Property(7) = "Arm64;1033"
+If CreateObject("WScript.Shell").Environment("Process")("PROCESSOR_ARCHITECTURE") = "ARM64" Then si.Property(7) = "Arm64;1033" Else si.Property(7) = "x64;1033"
 si.Property(9) = "{7E0C2B52-5B1D-4E0A-9D0B-5B0D6A1F0C13}"
 si.Property(14) = 500
 si.Property(15) = 0

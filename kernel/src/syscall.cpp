@@ -62,9 +62,8 @@ static void bind_names(u64 base, const char* image_name) {
     int bound = 0, total = 0;
     pe_exports(base, [&](const char* name, u64 va) {
         if (name[0] != 'N' || name[1] != 't') return;
-        u32 insn = *gp<u32>(va);
-        if (!is_service_call(insn)) return;
-        u32 ssn = (insn >> 5) & 0xFFFF;
+        u32 ssn = 0;
+        if (!service_stub(va, ssn)) return;
         ++total;
         auto it = registry().find(name);
         Slot& s = g_table[ssn];
@@ -116,21 +115,6 @@ void log_recent_syscalls(u32 count) {
         logf("  %6u %s(%llx, %llx, %llx, %llx) -> %x", r.tid, syscall_name(r.ssn), (unsigned long long)r.a[0], (unsigned long long)r.a[1],
              (unsigned long long)r.a[2], (unsigned long long)r.a[3], r.result);
     }
-}
-
-// Who issued a system call: the return addresses along the guest's frame pointers, PAC bits stripped.
-static std::string callers(Call& c) {
-    u64 mask = AddressSpace::get().limit() - 1;
-    u64 fp = c.uc->uc_mcontext.regs[29];
-    char b[24];
-    std::snprintf(b, sizeof(b), " %llx", (unsigned long long)(c.uc->uc_mcontext.regs[30] & mask));
-    std::string bt = b;
-    for (int k = 0; k < 16 && fp && AddressSpace::get().readable(fp, 16); ++k) {
-        std::snprintf(b, sizeof(b), " %llx", (unsigned long long)(*gp<u64>(fp + 8) & mask));
-        bt += b;
-        fp = *gp<u64>(fp);
-    }
-    return bt;
 }
 
 // POCKETNT_COUNT=10 logs every that many seconds which services this process called most, and for how long.
@@ -201,12 +185,14 @@ void dispatch_syscall(u32 ssn, Call& c) {
     if (user) {
         if (c.th && !c.th->win32) win32k::thread_attach(c);
         win32k::user_lock_for(ssn);
+        // What a service draws on a window comes after a frame that was presented to it before and that the GPU still draws.
+        if (win32k::frame_coming(c, s.name)) win32k::user_unlock(), win32k::frames_shown(), win32k::user_lock_for(ssn);
     }
     if (s.fn) {
         if (g_verbose >= 2) {
             logf("[%llu] %s(%llx, %llx, %llx, %llx, %llx, %llx)", static_cast<unsigned long long>(c.th ? c.th->tid : 0),
-                 s.name, (unsigned long long)c.x(0), (unsigned long long)c.x(1), (unsigned long long)c.x(2),
-                 (unsigned long long)c.x(3), (unsigned long long)c.x(4), (unsigned long long)c.x(5));
+                 s.name, (unsigned long long)c.arg(0), (unsigned long long)c.arg(1), (unsigned long long)c.arg(2),
+                 (unsigned long long)c.arg(3), (unsigned long long)c.arg(4), (unsigned long long)c.arg(5));
             // POCKETNT_STACK=NtSomething logs who calls that service.
             static const char* stack = std::getenv("POCKETNT_STACK");
             if (stack && std::strcmp(stack, s.name) == 0) dump_state(c.uc, 0);
@@ -214,7 +200,7 @@ void dispatch_syscall(u32 ssn, Call& c) {
         Recent* recent = nullptr;
         if (g_verbose >= 1) {
             recent = &g_recent[g_recent_at.fetch_add(1) % kRecent];
-            *recent = {ssn, static_cast<u32>(c.th ? c.th->tid : 0), 0x103, {c.x(0), c.x(1), c.x(2), c.x(3)}};
+            *recent = {ssn, static_cast<u32>(c.th ? c.th->tid : 0), 0x103, {c.arg(0), c.arg(1), c.arg(2), c.arg(3)}};
         }
         // POCKETNT_SLOW=300 logs the services that take that many milliseconds, and who called them.
         static const u64 slow = std::getenv("POCKETNT_SLOW") ? std::strtoull(std::getenv("POCKETNT_SLOW"), nullptr, 10) : 0;
@@ -222,7 +208,7 @@ void dispatch_syscall(u32 ssn, Call& c) {
         u64 args[4]{};
         std::chrono::steady_clock::time_point began;
         if (slow || count) {
-            for (int i = 0; i < 4; ++i) args[i] = c.x(i);
+            for (int i = 0; i < 4; ++i) args[i] = c.arg(i);
             began = std::chrono::steady_clock::now();
         }
         const u32 bad_before = c.th ? std::exchange(c.th->bad_pointer, 0) : 0;  // of the service that called back to here
@@ -241,18 +227,18 @@ void dispatch_syscall(u32 ssn, Call& c) {
             auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began).count();
             if (u64(ms) >= slow)
                 logf("[slow] %llu: %s(%llx, %llx, %llx, %llx) took %lld ms -> %x from%s", (unsigned long long)(c.th ? c.th->tid : 0), s.name, (unsigned long long)args[0],
-                     (unsigned long long)args[1], (unsigned long long)args[2], (unsigned long long)args[3], static_cast<long long>(ms), static_cast<u32>(r), callers(c).c_str());
+                     (unsigned long long)args[1], (unsigned long long)args[2], (unsigned long long)args[3], static_cast<long long>(ms), static_cast<u32>(r), cpu_callers(c.uc, 16).c_str());
         }
         if (user && win32k::watched_pixel_changed()) {
-            logf("[watch] %s(%llx, %llx, %llx, %llx, %llx) by %llu", s.name, (unsigned long long)c.x(0), (unsigned long long)c.x(1),
-                 (unsigned long long)c.x(2), (unsigned long long)c.x(3), (unsigned long long)c.x(4), (unsigned long long)c.th->tid);
+            logf("[watch] %s(%llx, %llx, %llx, %llx, %llx) by %llu", s.name, (unsigned long long)c.arg(0), (unsigned long long)c.arg(1),
+                 (unsigned long long)c.arg(2), (unsigned long long)c.arg(3), (unsigned long long)c.arg(4), (unsigned long long)c.th->tid);
             dump_state(c.uc, 0);
         }
         if (recent) recent->result = static_cast<u32>(r);
         if (static_cast<NTSTATUS>(r) == st::ACCESS_DENIED && !(ssn & 0x1000)) PN_INFO("[syscall] %s: access denied", s.name);
         if (g_verbose >= 2 && !c.replaced) logf("    -> %08llx", (unsigned long long)r);
         if (g_verbose >= 3 && !(ssn & 0x1000) && !nt_success(static_cast<NTSTATUS>(r))) {
-            logf("    from%s", callers(c).c_str());
+            logf("    from%s", cpu_callers(c.uc, 16).c_str());
         }
     } else {
         // A program may ask many times a second: a few lines of each say it all.
@@ -260,8 +246,8 @@ void dispatch_syscall(u32 ssn, Call& c) {
         if (g_verbose >= 2 || said[ssn & 0x1FFF].load(std::memory_order_relaxed) < 3) {
             said[ssn & 0x1FFF].fetch_add(1, std::memory_order_relaxed);
             PN_INFO("[syscall] %s (0x%x) is not implemented (%llx, %llx, %llx, %llx)", s.name ? s.name : "unknown service",
-                    ssn, (unsigned long long)c.x(0), (unsigned long long)c.x(1), (unsigned long long)c.x(2),
-                    (unsigned long long)c.x(3));
+                    ssn, (unsigned long long)c.arg(0), (unsigned long long)c.arg(1), (unsigned long long)c.arg(2),
+                    (unsigned long long)c.arg(3));
         }
         // win32k services return BOOLs, handles and counts: 0 is their failure.
         r = (ssn & 0x1000) ? 0 : st::NOT_IMPLEMENTED;
@@ -274,7 +260,7 @@ void dispatch_syscall(u32 ssn, Call& c) {
             logf("[nt1] %d %llu %llu %04x %s %s %08x", getpid(), tid, id, ssn, syscall_name(ssn),
                  s.fn ? "return" : "missing", u32(r));
     }
-    if (!c.replaced) c.x(0) = r;
+    if (!c.replaced) c.result() = r;
 }
 
 }  // namespace pn

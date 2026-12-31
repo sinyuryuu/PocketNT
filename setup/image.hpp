@@ -52,7 +52,7 @@ public:
     struct Edition {
         int index;
         std::string id, name, language;
-        int architecture = -1, build = 0;  // 12: ARM64
+        int architecture = -1, build = 0;  // 12: ARM64, 9: x64
         std::string kind;                  // Client, Server, WindowsPE
     };
     const std::vector<Edition>& editions() const { return editions_; }

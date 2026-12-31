@@ -27,6 +27,9 @@ struct HostGpuInfo {
 // Asks pntgpu --info once in a session. Invalid when Vulkan or pntgpu is not there.
 const HostGpuInfo& host_gpu_info();
 
+// Whether Windows is to draw with the GPU: on a computer with Linux only if pntgpu says that its driver is good enough.
+bool gpu_usable();
+
 // The GPU's name as a Windows string, empty if it could not be found.
 std::u16string host_gpu_name();
 

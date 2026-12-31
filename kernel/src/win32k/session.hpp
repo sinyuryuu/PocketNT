@@ -45,6 +45,8 @@ inline bool in_session(u64 p) { return p >= g_session_base && p < g_session_base
 
 u64 shm_alloc(u64 size);  // zeroed, 16-byte aligned; whole pages for large blocks
 void shm_free(u64 p);     // ignores what shm_alloc did not return
+// True if a part of a block is zeros for sure, as nobody has written to its whole pages yet. Reading them would give them memory, asking does not.
+bool shm_untouched(const void* at, u64 size);
 
 template <typename T>
 struct ShmAlloc {
@@ -128,7 +130,7 @@ enum Slot {
     SLOT_CURSORS, SLOT_INPUT, SLOT_CARET, SLOT_ACCELS, SLOT_SCROLL, SLOT_CLIPBOARD, SLOT_DISPLAY, SLOT_HOOKS, SLOT_MSGMAPS,
     SLOT_SOCKETS, SLOT_KE, SLOT_ALPC, SLOT_REGISTRY, SLOT_LOGONS, SLOT_SESSION_DIBS, SLOT_API_HOOK, SLOT_PROC_HANDLES,
     SLOT_WNF, SLOT_WINDOW_HOOKS, SLOT_GPU_INFO, SLOT_PIPES, SLOT_PIPE_WRITES, SLOT_DEVICES, SLOT_PADS, SLOT_GPU_STATS,
-    SLOT_COUNT = 32,
+    SLOT_KEYBOARD, SLOT_COUNT,
 };
 u64& session_slot(int i);
 template <typename T>

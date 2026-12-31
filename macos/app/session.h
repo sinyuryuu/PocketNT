@@ -15,5 +15,5 @@
 - (instancetype)initWithHello:(NSString*)hello dpi:(int)dpi log:(NSString*)log watcher:(id<SessionWatcher>)watcher;
 - (void)send:(NSString*)line;
 - (void)run:(NSArray<NSString*>*)program;
-- (void)tellTime;  // the Mac has slept
+- (void)tellTime:(int64_t)more;  // the Mac has slept; so many seconds more than it is, for tests
 @end

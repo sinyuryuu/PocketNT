@@ -1,13 +1,72 @@
 # Changelog
 
-## 0.3.5
+## 0.5.1
 
+**Files and network**
+
+- **Files that are written over are cut off again.** A shorter text saved over a longer one kept the end of the old one, in Notepad++ and others. If you use an older version, please update. By VdanielVPL, [#748](https://github.com/everettjf/PocketNT/pull/748).
+- **`git clone` over HTTPS** no longer fails now and then: a program that read from a pipe could get the beginning of the next message with the one it was waiting for.
+- **The download service, WMI and the service behind administrator prompts** no longer end five minutes after the start. By sinyuryuu, [#779](https://github.com/everettjf/PocketNT/pull/779).
+- **WPS Office for ARM64** starts again. By gggame2, [#761](https://github.com/everettjf/PocketNT/pull/761) ([#667](https://github.com/everettjf/PocketNT/issues/667)).
+- **Pages in Edge** no longer take 20 to 50 seconds now and then: Windows' list of root certificates was made again each time, and Edge closed its connections. By sinyuryuu, [#835](https://github.com/everettjf/PocketNT/pull/835).
+
+**Desktop and windows**
+
+- **Edge's menus are seen again**, those of a right click and of the "…" button, and full-screen video no longer shows the desktop. By sinyuryuu, [#729](https://github.com/everettjf/PocketNT/pull/729) ([#703](https://github.com/everettjf/PocketNT/issues/703), [#704](https://github.com/everettjf/PocketNT/issues/704)).
+- **A window that is dragged to an edge** of the screen gets half of it, or all at the top. By henryz78, [#799](https://github.com/everettjf/PocketNT/pull/799) ([#464](https://github.com/everettjf/PocketNT/issues/464)).
+- **Icons on the desktop** stay where they were put, after *Refresh* and after a start. By VdanielVPL, [#814](https://github.com/everettjf/PocketNT/pull/814) ([#725](https://github.com/everettjf/PocketNT/issues/725)).
+- **Scroll bars** take the mouse in File Explorer's tree and in most programs ([#730](https://github.com/everettjf/PocketNT/pull/730), [#702](https://github.com/everettjf/PocketNT/issues/702)); headers of lists no longer repeat while scrolling ([#732](https://github.com/everettjf/PocketNT/pull/732)); group boxes have no lines too many ([#733](https://github.com/everettjf/PocketNT/pull/733)); lists no longer
+  flash empty under the mouse ([#793](https://github.com/everettjf/PocketNT/pull/793)). By sinyuryuu.
+- **Tooltips** come when the mouse rests on a button, and where it is. By asidko, [#753](https://github.com/everettjf/PocketNT/pull/753), and sinyuryuu, [#731](https://github.com/everettjf/PocketNT/pull/731).
+- **Restart** no longer ends with "Windows stopped". By VdanielVPL, [#828](https://github.com/everettjf/PocketNT/pull/828).
+- **AnyDesk's window** opens. By asidko, [#816](https://github.com/everettjf/PocketNT/pull/816) ([#751](https://github.com/everettjf/PocketNT/issues/751)).
+- **Task Manager closes at once**, and it and File Explorer no longer wait 40 seconds now and then. By sinyuryuu, [#837](https://github.com/everettjf/PocketNT/pull/837), [#840](https://github.com/everettjf/PocketNT/pull/840).
+
+**Phones, touch and keyboards**
+
+- **File Explorer and Task Manager open on Exynos phones** that do not tell the speed of their counter. By asidko, [#815](https://github.com/everettjf/PocketNT/pull/815) ([#706](https://github.com/everettjf/PocketNT/issues/706), [#797](https://github.com/everettjf/PocketNT/issues/797)).
+- **Keyboards of several languages**: choose them in the menu, and switch with Alt+Shift, or Ctrl+Shift, on a keyboard with keys. By MosheL, [#721](https://github.com/everettjf/PocketNT/pull/721).
+- **The phone is a keyboard and touchpad** while Windows is on an external display. By felix021, [#741](https://github.com/everettjf/PocketNT/pull/741).
+- **Windows goes on when its display goes away**, as that of Phone Link does when the computer disconnects. By sinyuryuu, [#838](https://github.com/everettjf/PocketNT/pull/838).
+- **Two-finger scrolling** goes on when one finger is lifted; in pointer mode, two resting fingers drag. A tap with three fingers can open the menu, if you turn that on. By BunnHack, [#775](https://github.com/everettjf/PocketNT/pull/775).
+
+**Graphics and sound**
+
+- **Direct3D 9 fills the screen** in full-screen games whose window was somewhere else.
+- **On Adreno**: reflections and parts that are cut off at a plane are right ([#830](https://github.com/everettjf/PocketNT/pull/830)), and textures with three numbers no longer end the GPU's process ([#801](https://github.com/everettjf/PocketNT/pull/801)). By asidko.
+- **GZDoom** starts ([#829](https://github.com/everettjf/PocketNT/pull/829)), and **PPSSPP's** menu has its text ([#798](https://github.com/everettjf/PocketNT/pull/798)). By asidko.
+- **Games no longer wait for the GPU** after each frame. By asidko, [#774](https://github.com/everettjf/PocketNT/pull/774).
+- **Compressed textures** are unpacked up to 13 times as fast on GPUs that do not have them, such as many Mali. By Tapo4ku4D, [#755](https://github.com/everettjf/PocketNT/pull/755).
+- **Sound** stutters less in translated programs, and programs can share video pictures between devices. By BunnHack, [#710](https://github.com/everettjf/PocketNT/pull/710).
+
+**Speed and memory**
+
+- **Less memory**: the desktop needs some 20 MB less and File Explorer 44 MB less on a large screen. By asidko, [#813](https://github.com/everettjf/PocketNT/pull/813), [#778](https://github.com/everettjf/PocketNT/pull/778).
+- **The desktop's icons come 0.8 seconds sooner.** By asidko, [#802](https://github.com/everettjf/PocketNT/pull/802).
+- **Phones with older processors** (ARMv8.0) are faster with x64 and 32-bit programs, and CPU-Z sees the GPU. By BunnHack, [#762](https://github.com/everettjf/PocketNT/pull/762).
+- **Long videos in Edge** no longer end with "Out of Memory". By sinyuryuu, [#734](https://github.com/everettjf/PocketNT/pull/734).
+
+**Programs that crashed or hung**
+
+- After a thread was ended by force ([#817](https://github.com/everettjf/PocketNT/pull/817)), when a new thread was suspended ([#824](https://github.com/everettjf/PocketNT/pull/824)), and with a wrong thread address on Linux before 4.7 ([#812](https://github.com/everettjf/PocketNT/pull/812)). Threads that wait for the GPU let others in ([#825](https://github.com/everettjf/PocketNT/pull/825)). By asidko.
+- Who waits for something gets it, not who asks again at once: Citrix Workspace stopped at "Starting" ([#839](https://github.com/everettjf/PocketNT/pull/839)). Programs can ask how many processes, threads and handles there are ([#836](https://github.com/everettjf/PocketNT/pull/836)). By sinyuryuu.
+- Errors of Android while reading files are looked at in more places, and two more calls of Windows are there. By BaranBey1331, [#742](https://github.com/everettjf/PocketNT/pull/742), [#743](https://github.com/everettjf/PocketNT/pull/743), [#744](https://github.com/everettjf/PocketNT/pull/744), [#745](https://github.com/everettjf/PocketNT/pull/745), [#746](https://github.com/everettjf/PocketNT/pull/746).
+
+## 0.5.0
+
+- **On a Mac with an Apple chip (beta)**, the Windows desktop runs in a window, with sound and the Mac's GPU, and `cmd.exe`, PowerShell and other console programs run in the terminal ([docs/macos.md](docs/macos.md)).
+- **On Linux (beta)**, too, on ARM64 and x64, both without a virtual machine and without root ([docs/linux.md](docs/linux.md), [#247](https://github.com/everettjf/PocketNT/issues/247)). On x64, programs for x64 and 32-bit programs run on the processor itself.
+- **On a computer, too, PocketNT says when there is a new version**, at most once a day, and opens its page if you want it. It can be turned off.
+- **Geometry shaders and stream output** are right on more GPUs: Mali lost most of what a shader wrote to a second stream, and PowerVR has one stream only.
+- **OpenGL** converts matrices of every size into each other, without which Godot showed nothing of its scenes.
+- **Folders with many files** are faster where a program asks for one file at a time, as `xcopy` and installers do.
+- **File Explorer opened right after the start** of Windows no longer says now and then that a token does not exist.
+- **A sentence or password that comes at once**, from an input method or a password manager, keeps its capitals and signs: `from Windows, 1!` could become `from WindoWs, 11`.
 - **Console programs no longer end at random**: a request to the console could be read wrongly, depending on what was in memory before. Installers that start many of them were hit most.
 - **Programs hear of changes in the registry**, those of other programs too. Google Chrome's installer could fail with error 1603 without that.
 - **`copy *.txt`** and other names with wildcards work in every program.
 - **Message boxes** of PocketNT are as large as the rest of the desktop.
 - **A monitor** is among the devices, with its size: DB Browser for SQLite and others look for it.
-- **On a Mac with an Apple chip**, the Windows desktop runs in a window ([docs/macos.md](docs/macos.md)). It is in the source, and not among the downloads yet.
 - **Installers can add signed drivers** to Windows' driver store, so those that bring one go on. The drivers themselves do not run. By sinyuryuu, [#686](https://github.com/everettjf/PocketNT/pull/686) and [#687](https://github.com/everettjf/PocketNT/pull/687).
 - **Pipes that are not to wait** (`PIPE_NOWAIT`) no longer do: the installer of WeCom stopped at that before its window came ([#684](https://github.com/everettjf/PocketNT/issues/684)).
 

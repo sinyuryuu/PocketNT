@@ -79,6 +79,33 @@ int main(int argc, char** argv) {
         CloseHandle(p);
     }
 
+    // A read that waits ends with the first write, though the next one follows at once: git reads a line two bytes at a time.
+    static HANDLE to, line;
+    HANDLE from;
+    CreatePipe(&from, &to, nullptr, 0);
+    line = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE writes = CreateThread(nullptr, 0, [](void*) WINAPI -> DWORD {
+        for (int i = 0; i < 2000; ++i) {
+            DWORD n;
+            WaitForSingleObject(line, INFINITE);
+            Sleep(1);
+            WriteFile(to, "\n", 1, &n, nullptr);
+            WriteFile(to, "000e", 4, &n, nullptr);
+        }
+        return 0;
+    }, nullptr, 0, nullptr);
+    int alone = 0, right = 0;
+    for (int i = 0; i < 2000; ++i) {
+        char b[8] = {};
+        DWORD n = 0, all = 0;
+        SetEvent(line);
+        ReadFile(from, b, 2, &n, nullptr);
+        for (alone += n == 1, all = n; all < 5 && ReadFile(from, b + all, 5 - all, &n, nullptr); all += n) {}
+        right += !memcmp(b, "\n000e", 5);
+    }
+    WaitForSingleObject(writes, 10000);
+    printf("the first write alone: %s, nothing lost: %d\n", alone > 1900 ? "nearly always" : "no", right);
+
     // A client that comes while the server begins to wait: it was there before, or the server waits. Never both, or neither.
     static const char* const other = R"(\\.\pipe\pipewhole.race)";
     static HANDLE go = CreateEventW(nullptr, FALSE, FALSE, nullptr);

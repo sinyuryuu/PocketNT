@@ -13,6 +13,8 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sched.h>
+#include <signal.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -336,17 +338,31 @@ long next_message(int fd) {
 // length and then take what one more call gives for the whole. A Linux socket gets long data in pieces. So who writes some says so
 // here, and a reader that got less than it wants waits for the rest.
 
+//
+// It is the other way round for a read that waits already when somebody writes: it ends with what that one write brings, even if the
+// next one follows at once. Git reads a line that way, two bytes at a time, and lost the first byte of what came behind it. A socket
+// does not say where a write ends, so who waits says so here, too, and the first to write leaves its length there.
+
 struct PipeWrites {
     struct Slot {
         std::atomic<i32> pid;  // of the host; 0: free
         std::atomic<u64> pipe;
     } slot[256];
+    struct Waiting {  // all but the lock is under the lock
+        i32 pid;
+        u32 first;  // how much the first write brings, 0 before it
+        u64 pipe;
+    };
+    struct Bucket {
+        std::atomic<i32> lock;  // the host's id of the process that has it
+        Waiting reader[4];
+    } bucket[256];
 };
 constexpr u32 kOnePiece = 2048;  // Linux does not split what is this short
 
 PipeWrites& pipe_writes() { return win32k::shared_state<PipeWrites>(win32k::SLOT_PIPE_WRITES); }
 
-// A connection and its direction, the same number at both ends. 0 for an anonymous pipe.
+// A connection and its direction, the same number at both ends. 0 if it has no address.
 u64 direction_of(const File& f, bool writes) {
     sockaddr_un a;
     socklen_t n = sizeof a;
@@ -385,6 +401,84 @@ private:
     PipeWrites::Slot* mine_ = nullptr;
 };
 
+bool process_gone(i32 pid) { return ::kill(pid, 0) != 0 && errno == ESRCH; }
+
+// Held for a look and a call that does not wait. The innermost lock.
+class WaitingLock {
+public:
+    explicit WaitingLock(u64 pipe) : b_(pipe_writes().bucket[(pipe ^ pipe >> 17) % std::size(pipe_writes().bucket)]) {
+        for (u32 n = 1;; ++n) {
+            i32 owner = 0;
+            if (b_.lock.compare_exchange_weak(owner, getpid(), std::memory_order_acquire)) return;
+            if (n % 64 == 0) sched_yield();
+            if (n % 65536 == 0 && owner && process_gone(owner)) b_.lock.compare_exchange_strong(owner, 0);
+        }
+    }
+    ~WaitingLock() { b_.lock.store(0, std::memory_order_release); }
+    WaitingLock(const WaitingLock&) = delete;
+    WaitingLock& operator=(const WaitingLock&) = delete;
+    PipeWrites::Waiting* find(u64 pipe) {
+        for (auto& w : b_.reader)
+            if (w.pid && w.pipe == pipe) return &w;
+        return nullptr;
+    }
+    PipeWrites::Waiting* add(u64 pipe) {
+        if (auto* w = find(pipe); w && !process_gone(w->pid)) return nullptr;  // two that read at once: either may get it
+        for (auto& w : b_.reader)
+            if (!w.pid || w.pipe == pipe || process_gone(w.pid)) return w = {getpid(), 0, pipe}, &w;
+        return nullptr;
+    }
+
+private:
+    PipeWrites::Bucket& b_;
+};
+
+// A read from a pipe of bytes, which may have to wait.
+class WaitingRead {
+public:
+    explicit WaitingRead(const File& f) : pipe_(f.messages ? 0 : direction_of(f, false)) {}
+    ~WaitingRead() {
+        if (!mine_) return;
+        WaitingLock lk(pipe_);
+        mine_->pid = 0;
+    }
+    WaitingRead(const WaitingRead&) = delete;
+    WaitingRead& operator=(const WaitingRead&) = delete;
+
+    // As recv. len becomes less if the write that ended the wait is shorter.
+    ssize_t take(int fd, void* to, u32& len) {
+        if (!pipe_) return ::recv(fd, to, len, MSG_DONTWAIT);
+        WaitingLock lk(pipe_);
+        if (mine_ && mine_->first) len = std::min(len, mine_->first);
+        const ssize_t n = ::recv(fd, to, len, MSG_DONTWAIT);
+        const int error = errno;
+        if (n < 0 && error == EAGAIN) {
+            if (!mine_) mine_ = lk.add(pipe_);
+        } else if (mine_ && !(n < 0 && error == EINTR)) {
+            mine_->pid = 0;
+            mine_ = nullptr;
+        }
+        errno = error;
+        return n;
+    }
+
+private:
+    const u64 pipe_;
+    PipeWrites::Waiting* mine_ = nullptr;
+};
+
+// The first piece of a write, as send. Who waits for it learns how long all of it is.
+ssize_t begin_write(const File& f, const void* from, u32 len) {
+    const u64 pipe = f.messages ? 0 : direction_of(f, true);
+    if (!pipe) return ::send(f.fd, from, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+    WaitingLock lk(pipe);
+    const ssize_t n = ::send(f.fd, from, len, MSG_DONTWAIT | MSG_NOSIGNAL);
+    const int error = errno;
+    if (auto* w = n > 0 ? lk.find(pipe) : nullptr; w && !w->first) w->first = len;
+    errno = error;
+    return n;
+}
+
 // Whether somebody is at it. Not for the network thread if it is this process: it would wait for itself.
 bool being_written(u64 pipe, bool sync) {
     for (auto& s : pipe_writes().slot)
@@ -411,7 +505,7 @@ void rest_of_write(File& f, u64 buf, u32 len, u64& got, bool sync) {
     }
 }
 
-bool read_once(File& f, u64 buf, u32 len, NTSTATUS& s, u64& info, bool sync) {
+bool read_once(File& f, u64 buf, u32 len, NTSTATUS& s, u64& info, bool sync, WaitingRead* waiting = nullptr) {
     std::lock_guard lk(f.mu);
     s = st::SUCCESS;
     if (!f.rest.empty()) {
@@ -441,7 +535,7 @@ bool read_once(File& f, u64 buf, u32 len, NTSTATUS& s, u64& info, bool sync) {
         return size != -1;
     }
     for (;;) {
-        ssize_t n = ::recv(f.fd, gp<void>(buf), len, MSG_DONTWAIT);
+        ssize_t n = waiting ? waiting->take(f.fd, gp<void>(buf), len) : ::recv(f.fd, gp<void>(buf), len, MSG_DONTWAIT);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && errno == EAGAIN) return false;
         if (n <= 0) s = n < 0 && errno == EFAULT ? st::ACCESS_VIOLATION : PIPE_IS_BROKEN;
@@ -454,7 +548,7 @@ bool read_once(File& f, u64 buf, u32 len, NTSTATUS& s, u64& info, bool sync) {
 bool write_once(File& f, u64 buf, u32 len, u64& sent, NTSTATUS& s) {
     s = st::SUCCESS;
     while (sent < len) {
-        ssize_t n = ::send(f.fd, gp<void>(buf + sent), len - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
+        ssize_t n = sent ? ::send(f.fd, gp<void>(buf + sent), len - sent, MSG_DONTWAIT | MSG_NOSIGNAL) : begin_write(f, gp<void>(buf), len);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && errno == EAGAIN) return false;
         if (n < 0) return s = errno == EFAULT ? st::ACCESS_VIOLATION : errno == EMSGSIZE ? 0xC0000206u : PIPE_CLOSING, true;
@@ -566,6 +660,10 @@ NTSYS(NtCreateNamedPipeFile) {
         name = widen(buf);
         int sv[2];
         if (socketpair(AF_UNIX, (messages ? SOCK_SEQPACKET : SOCK_STREAM) | SOCK_CLOEXEC, 0, sv) != 0) return st::INSUFFICIENT_RESOURCES;
+        // An address that Linux chooses, by which both ends know the pipe (direction_of).
+        const sockaddr_un any{.sun_family = AF_UNIX};
+        ::bind(sv[0], reinterpret_cast<const sockaddr*>(&any), sizeof any.sun_family);
+        pipe_writes();
         fd = sv[0];
         inst->client_fd = sv[1];
         inst->state = PipeState::Connected;
@@ -616,13 +714,14 @@ NTSTATUS pipe_read(Call& c, const std::shared_ptr<File>& f, u64 buf, u32 len) {
     u64 info = 0;
     if (f->no_wait) return read_once(*f, buf, len, s, info, true) ? finish_now(c, f, s, info) : PIPE_EMPTY;
     if (f->synchronous()) {
-        while (!read_once(*f, buf, len, s, info, true)) wait_ready(f->fd, POLLIN);
+        WaitingRead waiting(*f);
+        while (!read_once(*f, buf, len, s, info, true, &waiting)) wait_ready(f->fd, POLLIN);
         return finish_now(c, f, s, info);
     }
-    return submit_io(c, f, POLLIN, [w = std::weak_ptr<File>(f), buf, len](NTSTATUS& rs, u64& ri, NTSTATUS end) {
+    return submit_io(c, f, POLLIN, [w = std::weak_ptr<File>(f), buf, len, waiting = std::make_shared<WaitingRead>(*f)](NTSTATUS& rs, u64& ri, NTSTATUS end) {
         auto file = w.lock();
         if (end || !file) return rs = end ? end : 0xC0000120, true;
-        return read_once(*file, buf, len, rs, ri, false);
+        return read_once(*file, buf, len, rs, ri, false, waiting.get());
     });
 }
 

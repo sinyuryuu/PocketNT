@@ -303,6 +303,7 @@ static void hide() {
     KillTimer(g_window, kSlide);
     KillTimer(g_window, kGlide);
     ShowWindow(g_window, SW_HIDE);
+    Canvas(1, 1).show(g_window, 0, 0);  // all of it is drawn anew for the next time: until then Windows keeps no large picture of it
     g_list.reset();
     g_frame.reset();
 }

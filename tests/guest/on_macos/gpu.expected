@@ -1,0 +1,60 @@
+gradient: same
+point: same
+linear: same
+border: DIFFERENT
+    8988 pixels off, by up to 255, first 0,0: ffffffff, not ff0080ff
+srgb: same
+load: same
+gather: same
+mips: same
+BC1: same
+BC3: same
+BC5: same
+BC6H: same
+BC7: same
+depth: same
+stencil: same
+depth read: same
+alpha: same
+factor: same
+subtract: same
+mask: same
+dual source: same
+multisample: same
+instances: same
+raster: same
+strip: same
+geometry: same
+tessellation: same
+compute: same
+append: same
+indirect: same
+stream output: same
+primitives: same
+layered: same
+clipped: same
+culled: DIFFERENT
+    2250 pixels off, by up to 192, first 3,2: b22d96b6, not ff4c331a
+streamed: same
+queries: same
+dynamic: same
+copies: same
+cube: same
+volume: same
+layers: same
+targets: same
+buffers: same
+large buffer: same
+arithmetic: same
+deferred: same
+again: same
+passed on: same
+cleared: same
+logic: not at the GPU's feature level
+no target: not at the GPU's feature level
+alpha only: same
+four bits: same
+three numbers: same
+51 of 53 scenes are the same
+exit code 1
+[exit 0]

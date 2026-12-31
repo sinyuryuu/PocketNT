@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 command -v zig >/dev/null || { echo "zig is not installed" >&2; exit 1; }
 mkdir -p build/guest
 # Each is made for three processors: x64 programs load the ones with 64 in their names, and those with 32 go into
-# Windows/SysWOW64 without it.
+# Windows/SysWOW64 without it. In a Windows for x64, those with 64 go into Windows/System32 without it.
 build() {
 cpu=$1 to=$2
 zig c++ -target $cpu-windows-gnu -O2 -s -fno-exceptions -fno-rtti -shared \

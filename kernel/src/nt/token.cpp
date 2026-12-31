@@ -39,6 +39,7 @@ u64 logon_id(Account a) {
         case Account::System: return 0x3E7;
         case Account::LocalService: return 0x3E5;
         case Account::NetworkService: return 0x3E4;
+        case Account::Anonymous: return 0x3E6;
         default: return users_logon();
     }
 }
@@ -98,6 +99,7 @@ u32 add_logon(u64 id, const std::vector<Group>& g) {
 
 // The groups of an account, most of all Administrators; the logon session's own comes last.
 std::vector<Group> account_groups(Account a) {
+    if (a == Account::Anonymous) return {};  // not even Everyone
     constexpr u32 on = 7;  // MANDATORY | ENABLED_BY_DEFAULT | ENABLED
     std::vector<Group> g = {{1, 1, {0}, on}, {5, 1, {11}, on}, {5, 2, {32, 545}, on}};
     if (a == Account::User || a == Account::System) g.push_back({5, 2, {32, 544}, on | 8});
@@ -223,6 +225,7 @@ u32 write_account_sid(u64 at, Account a) {
         case Account::System: return write_sid(at, 5, {18});
         case Account::LocalService: return write_sid(at, 5, {19});
         case Account::NetworkService: return write_sid(at, 5, {20});
+        case Account::Anonymous: return write_sid(at, 5, {7});
         default: return write_sid(at, 5, {21, 1385281523, 3014575127, 2380912836, 1000});
     }
 }
@@ -257,7 +260,21 @@ static NTSTATUS open_thread_token(Call& c, u64 out) {
 NTSYS(NtOpenThreadToken) { return open_thread_token(c, c.arg(3)); }
 NTSYS(NtOpenThreadTokenEx) { return open_thread_token(c, c.arg(4)); }
 
-NTSYS(NtImpersonateAnonymousToken) { return st::SUCCESS; }
+// Whoever hides its own rights from a server has this token meanwhile. DcomLaunch does, and opens it at once.
+NTSYS(NtImpersonateAnonymousToken) {
+    NTSTATUS s = st::SUCCESS;
+    auto th = c.arg(0) == kCurrentThread ? find_thread(c.th->tid) : ref_as<Thread>(c.arg(0), ObjType::Thread, s);
+    if (!th) return nt_success(s) ? st::INVALID_HANDLE : s;
+    auto t = std::make_shared<Token>();
+    t->account = Account::Anonymous;
+    t->session = 0;
+    t->impersonation = t->bare = true;
+    t->trust = 3;
+    t->enabled = 1ull << 23;
+    t->id = next_luid();
+    impersonate_as(*th, t);
+    return st::SUCCESS;
+}
 NTSYS(NtImpersonateThread) { return st::SUCCESS; }
 
 // ---- questions ----------------------------------------------------------------------------

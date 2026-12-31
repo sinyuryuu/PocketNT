@@ -1,6 +1,8 @@
 // Rows of pixels with alpha on top of others: B8G8R8A8, colours multiplied by alpha.
 #pragma once
+#ifdef __ARM_NEON
 #include <arm_neon.h>
+#endif
 
 #include <algorithm>
 #include "../nt.hpp"
@@ -24,8 +26,52 @@ inline u32 over_one(u32 s, u32 d) {
 inline void over_row(u32* d, const u32* s, i32 n, u32 solid = 0) {
     i32 x = 0;
     if (solid == 0xFF000000) {
+#if defined(__ARM_NEON)
+        const uint32x4_t v_solid = vdupq_n_u32(solid);
+        for (; x + 16 <= n; x += 16) {
+            vst1q_u32(d + x, vorrq_u32(vld1q_u32(s + x), v_solid));
+            vst1q_u32(d + x + 4, vorrq_u32(vld1q_u32(s + x + 4), v_solid));
+            vst1q_u32(d + x + 8, vorrq_u32(vld1q_u32(s + x + 8), v_solid));
+            vst1q_u32(d + x + 12, vorrq_u32(vld1q_u32(s + x + 12), v_solid));
+        }
+        for (; x + 4 <= n; x += 4) vst1q_u32(d + x, vorrq_u32(vld1q_u32(s + x), v_solid));
+#endif
         for (; x < n; ++x) d[x] = s[x] | solid;
         return;
+    }
+#if defined(__ARM_NEON)
+    for (; x + 16 <= n; x += 16) {
+        uint32x4_t p0 = vld1q_u32(s + x), p1 = vld1q_u32(s + x + 4), p2 = vld1q_u32(s + x + 8), p3 = vld1q_u32(s + x + 12);
+        uint32x4_t all_and = vandq_u32(vandq_u32(p0, p1), vandq_u32(p2, p3));
+        if (vminvq_u32(vshrq_n_u32(all_and, 24)) == 255) {
+            vst1q_u32(d + x, p0);
+            vst1q_u32(d + x + 4, p1);
+            vst1q_u32(d + x + 8, p2);
+            vst1q_u32(d + x + 12, p3);
+            continue;
+        }
+        uint32x4_t all_or = vorrq_u32(vorrq_u32(p0, p1), vorrq_u32(p2, p3));
+        if (vmaxvq_u32(all_or) == 0) continue;
+        const uint32x4_t low = vdupq_n_u32(0xFF00FF), hi = vdupq_n_u32(0xFF00FF00), v256 = vdupq_n_u32(256);
+        auto blend4 = [&](uint32x4_t p, i32 off) {
+            uint32x4_t a = vshrq_n_u32(p, 24);
+            if (vminvq_u32(a) == 255) {
+                vst1q_u32(d + off, p);
+                return;
+            }
+            if (vmaxvq_u32(p) == 0) return;
+            uint32x4_t k = vsubq_u32(vsubq_u32(v256, a), vshrq_n_u32(a, 7));
+            k = vorrq_u32(k, vshlq_n_u32(k, 16));
+            uint32x4_t q = vld1q_u32(d + off);
+            uint16x8_t rb = vmulq_u16(vreinterpretq_u16_u32(vandq_u32(q, low)), vreinterpretq_u16_u32(k));
+            uint16x8_t ag = vmulq_u16(vreinterpretq_u16_u32(vandq_u32(vshrq_n_u32(q, 8), low)), vreinterpretq_u16_u32(k));
+            uint32x4_t r = vorrq_u32(vreinterpretq_u32_u16(vshrq_n_u16(rb, 8)), vandq_u32(vreinterpretq_u32_u16(ag), hi));
+            vst1q_u32(d + off, vaddq_u32(p, r));
+        };
+        blend4(p0, x);
+        blend4(p1, x + 4);
+        blend4(p2, x + 8);
+        blend4(p3, x + 12);
     }
     for (; x + 4 <= n; x += 4) {
         uint32x4_t p = vld1q_u32(s + x), a = vshrq_n_u32(p, 24);
@@ -43,6 +89,7 @@ inline void over_row(u32* d, const u32* s, i32 n, u32 solid = 0) {
         uint32x4_t r = vorrq_u32(vreinterpretq_u32_u16(vshrq_n_u16(rb, 8)), vandq_u32(vreinterpretq_u32_u16(ag), vdupq_n_u32(0xFF00FF00)));
         vst1q_u32(d + x, vaddq_u32(p, r));
     }
+#endif
     for (; x < n; ++x) d[x] = over_one(s[x], d[x]);
 }
 
@@ -158,14 +205,40 @@ inline void mix_row(u32* d, const u32* s, i32 n, u8 alpha) {
 inline void swap_rb_row(u32* out, const u32* in, i32 n, u32 opaque) {
     i32 i = 0;
 #if defined(__ARM_NEON)
-    const uint8x8_t v_op = vdup_n_u8(uint8_t(opaque >> 24));
-    for (; i + 8 <= n; i += 8) {
-        uint8x8x4_t v = vld4_u8(reinterpret_cast<const uint8_t*>(in + i));
-        uint8x8_t t = v.val[0];
-        v.val[0] = v.val[2];
-        v.val[2] = t;
-        if (opaque) v.val[3] = v_op;
-        vst4_u8(reinterpret_cast<uint8_t*>(out + i), v);
+    static constexpr uint8_t kSwizzle[16] = {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
+    const uint8x16_t idx = vld1q_u8(kSwizzle);
+    const u8* src = reinterpret_cast<const u8*>(in);
+    u8* dst = reinterpret_cast<u8*>(out);
+    if (opaque) {
+        const uint32x4_t v_op = vdupq_n_u32(opaque);
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t p0 = vqtbl1q_u8(vld1q_u8(src + i * 4), idx);
+            uint8x16_t p1 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 16), idx);
+            uint8x16_t p2 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 32), idx);
+            uint8x16_t p3 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 48), idx);
+            vst1q_u32(out + i, vorrq_u32(vreinterpretq_u32_u8(p0), v_op));
+            vst1q_u32(out + i + 4, vorrq_u32(vreinterpretq_u32_u8(p1), v_op));
+            vst1q_u32(out + i + 8, vorrq_u32(vreinterpretq_u32_u8(p2), v_op));
+            vst1q_u32(out + i + 12, vorrq_u32(vreinterpretq_u32_u8(p3), v_op));
+        }
+        for (; i + 4 <= n; i += 4) {
+            uint8x16_t p = vqtbl1q_u8(vld1q_u8(src + i * 4), idx);
+            vst1q_u32(out + i, vorrq_u32(vreinterpretq_u32_u8(p), v_op));
+        }
+    } else {
+        for (; i + 16 <= n; i += 16) {
+            uint8x16_t p0 = vqtbl1q_u8(vld1q_u8(src + i * 4), idx);
+            uint8x16_t p1 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 16), idx);
+            uint8x16_t p2 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 32), idx);
+            uint8x16_t p3 = vqtbl1q_u8(vld1q_u8(src + i * 4 + 48), idx);
+            vst1q_u8(dst + i * 4, p0);
+            vst1q_u8(dst + i * 4 + 16, p1);
+            vst1q_u8(dst + i * 4 + 32, p2);
+            vst1q_u8(dst + i * 4 + 48, p3);
+        }
+        for (; i + 4 <= n; i += 4) {
+            vst1q_u8(dst + i * 4, vqtbl1q_u8(vld1q_u8(src + i * 4), idx));
+        }
     }
 #endif
     for (; i < n; ++i) {

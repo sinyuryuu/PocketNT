@@ -7,6 +7,9 @@ everything in a program works. [Tell us](https://github.com/everettjf/PocketNT/i
 
 Last tested with PocketNT 0.2.6 and Windows 11 26H2, and those that need a newer version with that. The website has [the same list to search](https://pocketnt.com/software), made from the tables below.
 
+On computers, which are in beta, there is no list of its own yet. Most of these programs were tried [on the Mac](macos.md), and fewer
+[on Linux](linux.md).
+
 ## With one tap
 
 **Get programs** in the menu installs the basics, Google Chrome, VLC, Notepad++ and 7-Zip, and as an everyday tool Everything, which finds files

@@ -322,7 +322,7 @@ NTSTATUS remove_packets(Call& c, IoCompletion& port, u64 out, u32 max, u32* got,
             *got = 1;
             break;
         }
-        if (c.th && c.th->ending) {
+        if (c.th && ends_in_call(*c.th)) {
             result = st::THREAD_IS_TERMINATING;
             break;
         }

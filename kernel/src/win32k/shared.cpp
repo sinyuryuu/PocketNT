@@ -6,6 +6,7 @@
 #include "../nls.hpp"
 #include "../syscall.hpp"
 #include "gdi.hpp"
+#include "keyboard.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -187,6 +188,11 @@ NTSYS(NtUserGetHDevName) {
 }
 
 NTSTATUS user_connect(u64 info, u32 size) {
+    // A process can connect to the user server before its first GUI thread is attached.
+    {
+        UserGuard g;
+        layouts_init();
+    }
     gdi_connect();
     the_monitor();
     // USERCONNECT {u32 ulVersion, ulCurrentVersion; SHAREDINFO siClient}

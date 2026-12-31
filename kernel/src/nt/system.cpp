@@ -236,9 +236,13 @@ static std::vector<Cache> caches(u32 n) {
 static void put_cache(u64 at, const Cache& cache) {
     u16 line = cache.line;
     if (!line) {
+#ifdef __x86_64__
+        line = 64;
+#else
         u64 ctr;
         __asm__("mrs %0, ctr_el0" : "=r"(ctr));
         line = static_cast<u16>(4u << (cache.type == 1 ? ctr & 15 : ctr >> 16 & 15));
+#endif
     }
     *gp<u8>(at) = cache.level;
     *gp<u8>(at + 1) = cache.ways;
@@ -261,7 +265,7 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
             struct {
                 u16 Architecture, Level, Revision, MaximumProcessors;
                 u32 FeatureBits;
-            } p{12, 0x0D, 0x0001, static_cast<u16>(g_config.cpus), 0};
+            } p{kProcessorArchitecture, 0x0D, 0x0001, static_cast<u16>(g_config.cpus), 0};
             // x64 programs are to believe that the processor is one of theirs. Some installers take any other for 32-bit.
             if (cls == 0x3F && g_ec) p.Architecture = 9;
             if (cls == 0x3F && g_wow) p.Architecture = 0;
@@ -584,8 +588,10 @@ NTSYS(NtQuerySystemInformationEx) {
         if (const u64 h = c.arg(1) ? *gp<u64>(c.arg(1)) : 0; h && h != kCurrentProcess)
             if (auto o = handles().get(h); o && o->type == ObjType::Process && o.get() != &process())
                 wow = runs_x86(static_cast<Process*>(o.get())->image), x64 = runs_x64(static_cast<Process*>(o.get())->image);
-        u32 all[4] = {wow || x64 ? 0x7AA64u : 0xFAA64u, x64 ? 0xA8664u : 0x28664u}, n = 3;
-        if (x86_allowed()) all[2] = wow ? 0x1A014C : 0x12014C, n = 4;
+        u32 all[4] = {(wow || x64 ? 0x70000u : 0xF0000u) | kMachine}, n = 1;
+        if constexpr (!kX64) all[n++] = x64 ? 0xA8664 : 0x28664;
+        if (kX64 || x86_allowed()) all[n++] = wow ? 0x1A014C : 0x12014C;
+        ++n;  // the empty entry
         if (ret) *ret = n * 4;
         if (len < n * 4) return st::BUFFER_TOO_SMALL;
         std::memset(gp<void>(buf), 0, std::min<u32>(len, 0x14));
@@ -732,7 +738,10 @@ static u64 map_system32_file(const std::string& name, u64* size_out) {
     int fd = ::open(rp.host.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) return 0;
     struct stat sb;
-    fstat(fd, &sb);
+    if (fstat(fd, &sb) != 0 || sb.st_size <= 0) {
+        ::close(fd);
+        return 0;
+    }
     u64 base = 0;
     NTSTATUS s = AddressSpace::get().map_view(base, sb.st_size, MEM_MAPPED, PAGE_READONLY, fd, 0, false, nullptr);
     ::close(fd);
@@ -742,6 +751,7 @@ static u64 map_system32_file(const std::string& name, u64* size_out) {
 }
 
 NTSYS(NtInitializeNlsFiles) {
+    if (!c.arg(0)) return st::INVALID_PARAMETER;
     u64 size = 0;
     u64 base = map_system32_file("locale.nls", &size);
     if (!base) return st::OBJECT_NAME_NOT_FOUND;
@@ -776,6 +786,7 @@ NTSYS(NtGetNlsSectionPtr) {
         PN_INFO("[nls] %s not found", name.c_str());
         return st::OBJECT_NAME_NOT_FOUND;
     }
+    if (!c.arg(3)) return st::INVALID_PARAMETER;
     *gp<u64>(c.arg(3)) = base;
     if (c.arg(4)) *gp<u64>(c.arg(4)) = size;
     return st::SUCCESS;
@@ -1279,7 +1290,7 @@ NTSYS(NtRaiseHardError) {
         dump_state(c.uc, 0);
         // What was called before is still below the stack pointer: signed return addresses show where the error came from.
         std::string old;
-        u64 sp = c.uc->uc_mcontext.sp;
+        u64 sp = uc_sp(c.uc);
         for (u64 at = sp - 0x1800; at < sp; at += 8) {
             u64 v = *gp<u64>(at), plain = v & 0x7FFFFFFFFFull;
             if (v >> 39 == 0 || v >> 55 == 0x1FF || plain < 0x10000 || (plain & 3)) continue;

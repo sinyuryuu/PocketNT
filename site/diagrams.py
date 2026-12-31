@@ -41,13 +41,17 @@ class Drawing:
 
 
 def architecture():
-    title = 'PocketNT from top to bottom: programs, Windows\u2019 DLLs, system calls, PocketNT, Android'
+    title = 'PocketNT from top to bottom: programs, Windows\u2019 DLLs, system calls, PocketNT, and below it Android, Linux (beta) or macOS (beta)'
     layers = [
         ('coral', 'Programs', 'unmodified', ['Explorer', 'PowerShell', 'Firefox', 'LibreOffice', '.NET', 'your own'], None),
         ('sun', 'Windows\u2019 DLLs', 'Microsoft\u2019s', ['ntdll', 'kernel32', 'user32', 'd3d11', 'shell32', '\u2026'], 'system calls, caught with seccomp'),
         ('sky', 'PocketNT', 'our kernel', ['Memory', 'Processes', 'Files', 'Messages', 'Network', 'Registry', 'Windows', 'GDI', 'Direct3D', 'Sound', 'Shell', 'Security'],
-         'an ordinary app, without root'),
-        ('lime', 'Android', 'on the phone', ['Linux', 'Vulkan', 'AAudio', 'Touch', 'Storage', 'Network'], None),
+         'ordinary processes, without root'),
+    ]
+    hosts = [
+        ('Android', '', 'phones and tablets, ARM64', ['Linux', 'Vulkan', 'AAudio']),
+        ('Linux', 'Beta', 'computers, ARM64 and x64', ['Linux', 'Vulkan', 'PipeWire']),
+        ('macOS', 'Beta', 'Macs with an Apple chip', ['Linux VM', 'Metal', 'Audio']),
     ]
     for tall in (False, True):
         d = Drawing(400 if tall else 800, title)
@@ -76,7 +80,21 @@ def architecture():
                 y += 36
             else:
                 y += 10
-        d.save('architecture' + '-tall' * tall, y + 6)
+        w = d.width - 32 if tall else (d.width - 32 - 20) / 3
+        for i, (name, stage, about, chips) in enumerate(hosts):
+            x, top = (16, y + i * 114) if tall else (16 + i * (w + 10), y)
+            d.box(x, top, w, 106, 'lime', 16)
+            d.text(x + 14, top + 28, name, 18, 700, 'start')
+            if stage:
+                d.box(x + 80, top + 12, 48, 22, 'sun', 11)
+                d.text(x + 104, top + 28, stage, 13.5, 700)
+            d.text(x + 14, top + 48, about, 14.5, 400, 'start')
+            chip = (w - 20 - 12) / 3
+            for j, text in enumerate(chips):
+                d.box(x + 10 + j * (chip + 6), top + 60, chip, 36, CARD, 9)
+                d.text(x + 10 + j * (chip + 6) + chip / 2, top + 83, text, 13.5, 600)
+        y += 3 * 114 - 8 if tall else 106
+        d.save('architecture' + '-tall' * tall, y + 16)
 
 
 def syscall():

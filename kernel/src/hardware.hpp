@@ -6,6 +6,7 @@
 #include <utility>
 #include <vector>
 
+#include "cpu.hpp"
 #include "nt.hpp"
 
 namespace pn {
@@ -28,7 +29,7 @@ struct HostCpuInfo {
     std::string name;          // ProcessorNameString, e.g. "Samsung Exynos 1280"
     std::string vendor;        // VendorIdentifier
     std::string identifier;    // "ARMv8 (64-bit) Family 8 Model ... Revision ..."
-    std::string architecture = "ARM64";
+    std::string architecture = kX64 ? "x64" : "ARM64";
     u32 implementer = 0, part = 0, variant = 0, revision = 0;
     std::vector<HostCpuCore> cores;
     std::vector<HostCpuCache> caches;
@@ -44,7 +45,7 @@ u32 cpu_last_level_cache_index(u32 cpu);
 
 struct HostSystemInfo {
     std::string manufacturer = "PocketNT";
-    std::string model = "ARM64 system";
+    std::string model = kX64 ? "x64 system" : "ARM64 system";
     std::string version, family, sku;
     std::string board_manufacturer, board_product, board_version;
     std::string bios_vendor, bios_version, bios_date;

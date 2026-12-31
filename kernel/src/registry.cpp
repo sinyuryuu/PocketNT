@@ -6,7 +6,9 @@
 
 #include "roots.hpp"
 
+#ifdef __aarch64__
 #include <asm/hwcap.h>
+#endif
 #include <fcntl.h>
 #include <sys/file.h>
 #include <linux/futex.h>
@@ -862,6 +864,7 @@ RegNode& ensure(RegNode& parent, const std::u16string& name, bool is_volatile) {
     return ref;
 }
 
+#ifndef __x86_64__
 // Which processor this is (MIDR_EL1), from /proc/cpuinfo.
 u64 processor_id(u32 cpu) {
     u64 id = 0;
@@ -896,6 +899,7 @@ u64 id_register(std::string_view reg, u32 cpu) {
     if (reg == "S3_0_C0_C7_0") return 0xFF000000;  // ID_AA64MMFR0_EL1, as Linux shows it: no page sizes
     return 0;
 }
+#endif
 
 void build_hardware(RegNode& machine) {
     const HostCpuInfo& cpu = host_cpu();
@@ -904,7 +908,11 @@ void build_hardware(RegNode& machine) {
     RegNode& desc = ensure(hw, u"DESCRIPTION", true);
     RegNode& system = ensure(desc, u"System", true);
     char system_ident[96];
+#ifdef __x86_64__
+    std::snprintf(system_ident, sizeof system_ident, "AT/AT COMPATIBLE");
+#else
     std::snprintf(system_ident, sizeof system_ident, "ARM64 Family 8 Model %03X Revision %u", cpu.part & 0xFFF, cpu.revision & 0xF);
+#endif
     set_sz(system, u"Identifier", widen(system_ident));
     RegNode& bios = ensure(system, u"BIOS", true);
     set_sz(bios, u"SystemManufacturer", widen(sys.manufacturer));
@@ -920,17 +928,21 @@ void build_hardware(RegNode& machine) {
     if (!sys.board_version.empty()) set_sz(bios, u"BaseBoardVersion", widen(sys.board_version));
 
     RegNode& cp = ensure(system, u"CentralProcessor", true);
+#ifndef __x86_64__
     const bool readable = processor_features() & HWCAP_CPUID;
+#endif
     for (u32 i = 0; i < g_config.cpus; ++i) {
         RegNode& c = ensure(cp, widen(std::to_string(i)), true);
         set_sz(c, u"ProcessorNameString", widen(cpu.name));
         set_sz(c, u"Identifier", widen(cpu.identifier));
         set_sz(c, u"VendorIdentifier", widen(cpu.vendor));
         set_dword(c, u"~MHz", i < cpu.max_mhz.size() && cpu.max_mhz[i] ? cpu.max_mhz[i] : 2000);
+#ifdef __x86_64__
+        set_dword(c, u"FeatureSet", 0x3FFFFFFF);
+#else
         // The processor's identification registers, as "CP" and the register's encoding. Linux answers for them, from 4.11 on.
         // Before that, those of a program (S3_3) can be read, and for the others stands what Linux says that the processor has.
         // Volatile, or the compiler reads them ahead of the question whether they can be read.
-        const unsigned long has = processor_features();
 #define PN_ID(name, reg)                                                       \
     {                                                                          \
         u64 v = 0;                                                             \
@@ -973,6 +985,7 @@ void build_hardware(RegNode& machine) {
         PN_ID(u"CP 403E", "S3_0_C0_C7_6")
         PN_ID(u"CP 403F", "S3_0_C0_C7_7")
 #undef PN_ID
+#endif
     }
     ensure(system, u"FloatingPointProcessor", true);
     ensure(hw, u"DEVICEMAP", true);
@@ -1218,7 +1231,7 @@ static void fix_tracker(RegNode& n) {
 static void add_text(RegNode& n, const std::vector<std::pair<const char16_t*, std::u16string>>& values) {
     for (const auto& [name, text] : values) {
         std::u16string all = text + u'\0';
-        const bool several = same_name(name, u"HardwareID");
+        const bool several = same_name(name, u"HardwareID") || same_name(name, u"CompatibleIDs");
         if (several) all += u'\0';
         auto* p = reinterpret_cast<const u8*>(all.data());
         n.values.push_back({name, several ? reg::REG_MULTI_SZ : reg::REG_SZ, std::vector<u8>(p, p + all.size() * 2)});
@@ -2171,6 +2184,24 @@ void registry_init(const std::string& root, const std::u16string& user_sid) {
     ensure(*installer, u"Folders", false);
     ensure(ensure(ensure(*installer, u"UserData", false), u"S-1-5-18", false), u"Patches", false);
 
+    // Keep 32-bit WOW6432Node\...\CurrentVersion aligned with the 64-bit OS version/edition values
+    // (offline ESD enablement packages update the 64-bit key while leaving the 32-bit view stale
+    // or missing InstallationType).
+    {
+        RegNode* cv64 = &ensure(machine, u"SOFTWARE", false);
+        for (const char16_t* k : {u"Microsoft", u"Windows NT", u"CurrentVersion"}) cv64 = &ensure(*cv64, k, false);
+        RegNode* cv32 = &ensure(ensure(machine, u"SOFTWARE", false), u"WOW6432Node", false);
+        for (const char16_t* k : {u"Microsoft", u"Windows NT", u"CurrentVersion"}) cv32 = &ensure(*cv32, k, false);
+        for (const char16_t* name : {u"CurrentBuild", u"CurrentBuildNumber", u"CurrentMajorVersionNumber",
+                                     u"CurrentMinorVersionNumber", u"DisplayVersion", u"EditionID",
+                                     u"InstallationType", u"LCUVer", u"ProductName", u"ReleaseId", u"UBR"}) {
+            if (const RegValue* v = reg_value(*cv64, name)) {
+                std::erase_if(cv32->values, [&](auto& cur) { return same_name(cur.name, name); });
+                cv32->values.push_back(*v);
+            }
+        }
+    }
+
     // Sound: our own driver (driver/audio) instead of the one that needs a sound card's.
     for (const bool narrow : {false, true}) {  // the second for 32-bit programs
         RegNode* drivers = &ensure(machine, u"SOFTWARE", false);
@@ -2275,7 +2306,7 @@ void registry_init(const std::string& root, const std::u16string& user_sid) {
     RegNode* vars = system.get();
     for (const std::u16string& k : {widen(set), std::u16string(u"Control"), std::u16string(u"Session Manager"), std::u16string(u"Environment")})
         vars = &ensure(*vars, k, false);
-    set_sz(*vars, u"PROCESSOR_ARCHITECTURE", u"ARM64");
+    set_sz(*vars, u"PROCESSOR_ARCHITECTURE", kX64 ? u"AMD64" : u"ARM64");
     set_sz(*vars, u"NUMBER_OF_PROCESSORS", widen(std::to_string(g_config.cpus)));
     {
         const HostCpuInfo& cpu = host_cpu();

@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 /** The Oh My Term keyboard runs offline. Only key strokes and committed text go to Windows. */
 final class SoftKeys extends FrameLayout {
     private static final String SOURCE = "https://github.com/oh-my-term/oh-my-term";
+    private static final String THEME = "keyboard theme";
+    static final String CAST_SAFE_LEFT = "external keyboard safe left";
     private static final String AUTO = "portrait soft keyboard";
     private static final String PREFERRED = "prefer built in keyboard";
     private final ClipboardManager clipboard;
@@ -35,15 +37,22 @@ final class SoftKeys extends FrameLayout {
     private final RectF keys = new RectF();
     private WebView web;
     private boolean portrait;
+    private final boolean embedded;
 
     SoftKeys(PanelActivity host, PanelView panel) {
+        this(host, panel, false);
+    }
+
+    SoftKeys(PanelActivity host, PanelView panel, boolean embedded) {
         super(host);
+        this.embedded = embedded;
         this.host = host;
         clipboard = host.getSystemService(ClipboardManager.class);
-        panel.onBuiltInKeyboard(this::openPreferred);
         this.panel = panel;
         prefs = host.getSharedPreferences("app", Context.MODE_PRIVATE);
         setVisibility(GONE);
+        if (embedded) return;
+        panel.onBuiltInKeyboard(this::openPreferred);
         panel.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
             LayoutParams lp = (LayoutParams) getLayoutParams();
             if (lp.width != r - l || lp.height != b - t || lp.leftMargin != l || lp.topMargin != t) {
@@ -59,7 +68,7 @@ final class SoftKeys extends FrameLayout {
             reserve(0);
             if (host instanceof MainActivity && prefs.getBoolean(AUTO, false)) {
                 if (portrait) post(() -> {
-                    if (portrait && isAttachedToWindow() && getVisibility() != VISIBLE) toggle();
+                    if (portrait && !host.isExternalOutputActive() && isAttachedToWindow() && getVisibility() != VISIBLE) toggle();
                 });
             }
         });
@@ -67,7 +76,7 @@ final class SoftKeys extends FrameLayout {
 
     // Let touches outside the keyboard and its popups through to PanelView.
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN
+        if (!embedded && event.getActionMasked() == MotionEvent.ACTION_DOWN
                 && !keys.contains(event.getX() / getWidth(), event.getY() / getHeight())) return false;
         return super.dispatchTouchEvent(event);
     }
@@ -104,8 +113,20 @@ final class SoftKeys extends FrameLayout {
         setVisibility(VISIBLE);
         clipboard.addPrimaryClipChangedListener(changed);
         web.evaluateJavascript("window.refreshKeys?.()", null);
-        host.softChanged();
+        if (!embedded) host.softChanged();
         panel.requestFocus();
+    }
+
+    // Independent of the Windows desktop theme. 0 follows Android, 1 is light, 2 is dark.
+    static boolean light(Context context) {
+        int mode = context.getSharedPreferences("app", Context.MODE_PRIVATE).getInt(THEME, 0);
+        if (mode != 0) return mode == 1;
+        Configuration system = android.content.res.Resources.getSystem().getConfiguration();
+        return (system.uiMode & Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    void refreshTheme() {
+        if (web != null) web.evaluateJavascript("window.refreshKeyboardTheme?.()", null);
     }
 
     void reset() {
@@ -117,7 +138,7 @@ final class SoftKeys extends FrameLayout {
         reset();
         clipboard.removePrimaryClipChangedListener(changed);
         setVisibility(GONE);
-        host.softChanged();
+        if (!embedded) host.softChanged();
         panel.requestFocus();
     }
 
@@ -178,9 +199,11 @@ final class SoftKeys extends FrameLayout {
             });
         }
 
+        @JavascriptInterface public boolean embedded() { return embedded; }
+
         @JavascriptInterface public void bounds(float docked, boolean landscape, float l, float t, float r, float b) {
             post(() -> {
-                if (web == null || landscape != (getWidth() > getHeight())) return;
+                if (embedded || web == null || landscape != (getWidth() > getHeight())) return;
                 keys.set(l, t, r, b);
                 if (portrait && !landscape && isShown() && docked >= 0 && docked < 1)
                     reserve(Math.round(docked * panel.getHeight()));
@@ -203,6 +226,27 @@ final class SoftKeys extends FrameLayout {
             active(() -> {
                 close();
                 panel.showKeyboard(true);
+            });
+        }
+
+        @JavascriptInterface public boolean castSafeLeft() {
+            return prefs.getBoolean(CAST_SAFE_LEFT, true);
+        }
+
+        @JavascriptInterface public void setCastSafeLeft(boolean on) {
+            active(() -> {
+                prefs.edit().putBoolean(CAST_SAFE_LEFT, on).apply();
+                host.matchCastInset();
+            });
+        }
+
+        @JavascriptInterface public int keyboardTheme() { return prefs.getInt(THEME, 0); }
+        @JavascriptInterface public boolean lightKeyboard() { return light(host); }
+        @JavascriptInterface public void setKeyboardTheme(int mode) {
+            if (mode < 0 || mode > 2) return;
+            active(() -> {
+                prefs.edit().putInt(THEME, mode).apply();
+                host.keyboardColors();
             });
         }
 

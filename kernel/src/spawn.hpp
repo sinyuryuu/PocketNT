@@ -79,6 +79,7 @@ void spawn_init(const std::vector<std::string>& kernel_args);
 int spawn_child(const std::vector<int>& fds);
 // Starts the process with the Vulkan driver, with these as its descriptors 0, 1 and 2.
 bool gpu_available();
+bool gpu_tried();  // the app, or the Mac's program, has made sure that it works before it started this
 int spawn_gpu(const std::vector<int>& fds);
 // Runs pntgpu --info, which asks the Vulkan driver what the phone's GPU is and writes it to
 // descriptor 1 before ending. `fds` are its descriptors 0, 1 and 2.

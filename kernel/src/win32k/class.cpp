@@ -82,7 +82,9 @@ WndClass* find_class(const Name& name, u64 hinst) {
         if (!k->global && !k->system && k->hinst == hinst) return k;
         if (k->global && !global) global = k;
         if (k->system && !system) system = k;
-        if (any_module && !k->global && !k->system && !other) other = k;
+        // AnyDesk registers with 0x404000 and makes windows with 0x400000, its module, which works on Windows. How far apart the two may be there
+        // is not known: 64 KB, on which modules start, is our choice.
+        if ((any_module || k->hinst >> 16 == hinst >> 16) && !k->global && !k->system && !other) other = k;
     }
     return other ? other : global ? global : system;
 }
@@ -204,7 +206,8 @@ NTSYS(NtUserRegisterClassExWOW) {
     if (!wc) return 0;
     register_system_classes(c);
     // user32 registers its own controls when a window first names one. They are there already.
-    if (c.arg32(4) >= 0x29A && c.arg32(4) <= 0x2AA)
+    const u16 fnid = static_cast<u16>(c.arg(4));  // a WORD: what is above it is garbage
+    if (fnid >= 0x29A && fnid <= 0x2AA)
         if (WndClass* have = find_class(plain, 0); have && have->system) return have->atom;
     auto* k = shm_new<WndClass>();
     k->style = *gp<u32>(wc + 0x04);
@@ -216,7 +219,7 @@ NTSYS(NtUserRegisterClassExWOW) {
     k->cursor = *gp<u64>(wc + 0x28);
     k->background = *gp<u64>(wc + 0x30);
     k->icon_small = *gp<u64>(wc + 0x48);
-    k->fnid = c.arg32(4);
+    k->fnid = fnid;
     k->flags = c.arg32(5);  // 2: an ANSI procedure
     if (bool ansi = false; unwrap_proc(k->wndproc, ansi)) k->flags = (k->flags & ~2u) | (ansi ? 2 : 0);
     u16 atom = add_class(k, plain, versioned, menu ? *gp<u64>(menu) : 0, menu ? *gp<u64>(menu + 8) : 0);

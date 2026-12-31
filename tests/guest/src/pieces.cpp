@@ -1,7 +1,11 @@
 // Memory that is committed, written to and given back in many small pieces, as browsers do it: nothing of it stays, so there is always room for more.
 #include <windows.h>
 #include <cstdio>
+#ifdef _WIN64
 enum { kPieces = 40000, kSize = 40 * 1024, kEvery = 48 * 1024 };
+#else  // all of them have to fit into 2 GB, beside the program
+enum { kPieces = 40000, kSize = 8 * 1024, kEvery = 12 * 1024 };
+#endif
 static char* g_room;
 static char* piece(int i) { return g_room + (SIZE_T)i * kEvery; }
 static bool use(int i) {

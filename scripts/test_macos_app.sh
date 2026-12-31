@@ -79,7 +79,28 @@ opens() {  # a file of the Mac
     start && tell "run pntshell.exe|open|Z:${work//\//\\}\\a b.cmd" && sleep 4 && tell quit && ends 20 && [ "$(now_in 'type C:\opened.txt')" = opened ]
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard size restart opens
+sleeps() {  # as after the Mac has slept: nothing has run for a minute, and the machine's clock is an hour late
+    printf '@echo off\r\n:a\r\necho %%time%%> C:\\now.txt\r\nping -n 2 127.0.0.1 >nul\r\ngoto a\r\n' >"$work/clock.cmd"
+    start && notepad && tell "run cmd.exe|/c|Z:${work//\//\\}\\clock.cmd" && tell type before && sleep 2 && tell late 3600 && sleep 3 || return
+    local all early late
+    all="$pid $(pgrep -f "$work" | xargs)"  # the app, the machine, its network and its GPU
+    kill -STOP $all; sleep "${ASLEEP:-60}"; kill -CONT $all
+    early=$(date +%s); tell woken; sleep 4
+    tell front; tell "run notepad.exe"; sleep 3; tell save "$work/sleeps.png"
+    until_line 'save ok' && ! grep -q '^< [-x] ' "$work/out" && late=$(now_in 'type C:\now.txt' | cut -d. -f1 | xargs) || return
+    late=$(date -j -f %H:%M:%S "$late" +%s) && [ $((late - early)) -ge 0 ] && [ $((late - early)) -le 20 ] || { echo "   the time there: $late, here $early"; return 1; }
+    exec 7>&-; kill "$pid"; wait "$pid" 2>/dev/null; pid=
+}
+
+updates() {  # one that is newer is told of, not the same version
+    export POCKETNT_PRETEND_LATEST=99.0
+    start && until_line '^new version 99.0$' && tell quit && ends 20 || return
+    POCKETNT_PRETEND_LATEST=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
+    start again && sleep 1 && ! grep '^new version' "$work/out" && tell quit && ends 20 || return
+    unset POCKETNT_PRETEND_LATEST
+}
+
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard size restart opens updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else

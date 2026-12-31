@@ -175,7 +175,8 @@ static void numbers() {
     for (int i = 0; i < 4; ++i) {
         PDH_FMT_COUNTERVALUE v{};
         s = PdhGetFormattedCounterValue(c[i], PDH_FMT_DOUBLE, 0, &v);
-        printf("%ls: %s\n", names[i], s ? "none" : v.doubleValue >= 0 && v.doubleValue < (i == 3 ? 10000 : 101) &&
+        printf("%ls: %s\n", names[i], s ? "none" : v.doubleValue >= 0 && v.doubleValue < (i == 3 ? 10000 : i ? 400 : 101) &&  // more than all: faster than the nominal clock
+                                                    
                                                      (i == 3 || v.doubleValue > 0) ? "a value" : "wrong");
     }
     PdhCloseQuery(q);

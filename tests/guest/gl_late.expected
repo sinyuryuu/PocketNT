@@ -1,0 +1,4 @@
+never loaded: set 1, kept, context yes, in use 1, our driver yes
+freed after it: set 1, kept, context yes, in use 1, our driver yes
+loaded all the time: set 1, kept, context yes, in use 1, our driver yes
+[exit 0]
