@@ -1,11 +1,14 @@
 package com.pocketnt.app;
 
+import android.animation.ValueAnimator;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.view.PointerIcon;
+import android.view.View;
 
 /**
  * Draws the pointer of the virtual mouse itself, in a square of 24 by 24 units, from the shapes
@@ -20,8 +23,8 @@ final class CursorArt {
     private final Path path = new Path();
     private final RectF oval = new RectF();
 
-    private static final int ARROW = 0, TEXT = 1, CROSS = 2, RESIZE = 3, MOVE = 4, NO = 5, HAND = 6;
-    private static final int DARK = 0xFF111114, WHITE = 0xFFFFFFFF, RED = 0xFFF87171;
+    private static final int ARROW = 0, TEXT = 1, CROSS = 2, RESIZE = 3, MOVE = 4, NO = 5, HAND = 6, WAIT = 7, BUSY = 8;
+    private static final int DARK = 0xFF111114, WHITE = 0xFFFFFFFF, RED = 0xFFF87171, GREY = 0xFFC4C4CC;
 
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
     private Bitmap picture;
@@ -74,6 +77,8 @@ final class CursorArt {
                 return;
             case 32513:  // IDC_IBEAM
                 kind = TEXT; hx = 12; hy = 12; break;
+            case 32514:  // IDC_WAIT
+                kind = WAIT; hx = 12; hy = 12; break;
             case 32515:  // IDC_CROSS
                 kind = CROSS; hx = 12; hy = 12; break;
             case 32642:  // IDC_SIZENWSE
@@ -90,7 +95,9 @@ final class CursorArt {
                 kind = NO; hx = 12; hy = 12; break;
             case 32649:  // IDC_HAND
                 kind = HAND; hx = 10.4f; hy = 3.2f; break;
-            default:  // IDC_ARROW, the wait and help ones
+            case 32650:  // IDC_APPSTARTING
+                kind = BUSY; hx = 4.4f; hy = 2.2f; break;
+            default:  // IDC_ARROW and the help one
                 kind = ARROW; hx = 4.4f; hy = 2.2f; break;
         }
         c.save();
@@ -105,9 +112,28 @@ final class CursorArt {
             case MOVE: move(c); break;
             case NO: no(c); break;
             case HAND: hand(c); break;
+            case WAIT: ring(c, 12, 12, 7.5f, 2.6f); break;
+            case BUSY: arrow(c); ring(c, 22.2f, 7.5f, 4.2f, 1.8f); break;
             default: arrow(c); break;
         }
         c.restore();
+    }
+
+    /** Has the view draw again soon while `shape` is one that turns, unless the user wants no animations. */
+    static void turn(View view, int shape) {
+        if ((shape == 32514 || shape == 32650) && ValueAnimator.areAnimatorsEnabled()) view.postInvalidateDelayed(50);
+    }
+
+    private void ring(Canvas c, float x, float y, float r, float width) {
+        oval.set(x - r, y - r, x + r, y + r);
+        line.setColor(WHITE);
+        line.setStrokeWidth(width + 1.65f);
+        c.drawOval(oval, line);
+        line.setColor(GREY);
+        line.setStrokeWidth(width);
+        c.drawOval(oval, line);
+        line.setColor(DARK);
+        c.drawArc(oval, SystemClock.uptimeMillis() % 1200 * 0.3f, 110, false, line);
     }
 
     private void arrow(Canvas c) {

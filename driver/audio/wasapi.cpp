@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <mutex>
+#include <string>
 
 // The headers name this one only.
 MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064")

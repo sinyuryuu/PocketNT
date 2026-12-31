@@ -30,5 +30,46 @@ pn_enter:
     br      x17
     .size pn_enter, .-pn_enter
 
+// int pn_save(uint64_t regs[23]), void pn_back(const uint64_t regs[23]): Jump in thread.hpp.
+    .global pn_save
+    .type pn_save, %function
+    .p2align 2
+pn_save:
+    stp     x18, x19, [x0, #0]
+    stp     x20, x21, [x0, #16]
+    stp     x22, x23, [x0, #32]
+    stp     x24, x25, [x0, #48]
+    stp     x26, x27, [x0, #64]
+    stp     x28, x29, [x0, #80]
+    mov     x9, sp
+    stp     x30, x9, [x0, #96]
+    stp     d8, d9, [x0, #112]
+    stp     d10, d11, [x0, #128]
+    stp     d12, d13, [x0, #144]
+    stp     d14, d15, [x0, #160]
+    mov     w0, #0
+    ret
+    .size pn_save, .-pn_save
+
+    .global pn_back
+    .type pn_back, %function
+    .p2align 2
+pn_back:
+    ldp     x18, x19, [x0, #0]
+    ldp     x20, x21, [x0, #16]
+    ldp     x22, x23, [x0, #32]
+    ldp     x24, x25, [x0, #48]
+    ldp     x26, x27, [x0, #64]
+    ldp     x28, x29, [x0, #80]
+    ldp     x30, x9, [x0, #96]
+    ldp     d8, d9, [x0, #112]
+    ldp     d10, d11, [x0, #128]
+    ldp     d12, d13, [x0, #144]
+    ldp     d14, d15, [x0, #160]
+    mov     sp, x9
+    mov     w0, #1
+    ret
+    .size pn_back, .-pn_back
+
     .section .note.GNU-stack,"",%progbits
 #endif

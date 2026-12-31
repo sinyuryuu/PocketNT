@@ -38,15 +38,15 @@ final class WindowsImage {
     /** Another one takes a line here, from Microsoft's catalogue (docs/windows-image.md), and a run of scripts/test_language.sh. */
     static final WindowsImage[] ALL = {
             new WindowsImage(VERSION, BUILD_26H2, "en", "English", "English", "a59019b7-e04b-4a43-8182-4b30dbd9e1f2", "en-us", 6439436127L,
-                    "72a1aa95966f4b077f97a048dcdbdc09166a9bb0b8a43effd384f3976783c77a", "215df904092c17b0163b94b1d229f285fd09c092"),
+                    "72a1aa95966f4b077f97a048dcdbdc09166a9bb0b8a43effd384f3976783c77a", "3f9e118da55e857cd2c86c0a10213a6c3aee9bd1"),
             new WindowsImage(VERSION, BUILD_26H2, "zh", "简体中文", "Chinese-Simplified", "46ffa33a-ee7f-4ca7-83c8-1505e8816c76", "zh-cn", 6661209114L,
-                    "b67c917daca0104ec1c01e35048f569026539d7f4ed082997d9200b7b055a795", "4d15dd8ad1ef6b996fe770ef08284e8205508275"),
+                    "b67c917daca0104ec1c01e35048f569026539d7f4ed082997d9200b7b055a795", "9e6a9c1748d0362249ec01f88680a22e6886ef9e"),
             new WindowsImage(VERSION, BUILD_26H2, "cs", "Čeština", "Czech", "d92b1ee1-4bbe-4281-b9b6-004e64028c81", "cs-cz", 6340174013L,
                     "e974ab13e42a1ede215644d3866fb3496e52dc906269337e0bc3b2af6393d08e", null),
             new WindowsImage(VERSION, BUILD_26H2, "de", "Deutsch", "German", "a5341bd8-e05a-461c-931a-7191a97b8cff", "de-de", 6469342677L,
                     "f3edbd771e9999ba9ad546b6f67d8064c3f1275866fad9bdcbcd770a0b09d082", null),
             new WindowsImage(VERSION, BUILD_26H2, "es", "Español", "Spanish", "c28d1a93-6df8-48e5-b904-a8d0d7d6aa4f", "es-es", 6472373109L,
-                    "ac16534403a3ffd83823090d0eed03b4f7db6ee8ea6d0fe9c90bb344603a97ac", "174cd1b8e1a9ed4d38221850d11f448d3180c656"),
+                    "ac16534403a3ffd83823090d0eed03b4f7db6ee8ea6d0fe9c90bb344603a97ac", "6859d0049a720dc46326ef3505c5e437a634c2b8"),
             new WindowsImage(VERSION, BUILD_26H2, "fr", "Français", "French", "5957d0b6-ace4-4fb7-91d8-030be41ec3dc", "fr-fr", 6489542634L,
                     "a5df3a17177b51e7448dd14daa98b5a2e471bd10355f49e9c50106ebb4e72323", null),
             new WindowsImage(VERSION, BUILD_26H2, "it", "Italiano", "Italian", "b493fa05-4ff4-48d3-8b3c-c64d9caabaf0", "it-it", 6374838915L,

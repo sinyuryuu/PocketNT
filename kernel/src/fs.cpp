@@ -404,7 +404,8 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
     }
     if (drive == u'C' && comps.size() == 3 && ieq(comps[1], u"System32")) {
         if (ieq(comps[2], u"MMDevAPI.dll")) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() ? "pntaudio64.dll" : "pntaudio.dll"));
-        else if (ec_view() && starts_with_i(comps[2], u"pnt")) redirect(cur.substr(0, cur.rfind('.')) + "64.dll");  // if there is one
+        else if (ec_view() && starts_with_i(comps[2], u"pnt") && comps[2].size() > 4 && ieq(comps[2].substr(comps[2].size() - 4), u".dll"))
+            redirect(cur.substr(0, cur.rfind('.')) + "64.dll");  // if there is one
     }
     if (sxs && !windows_own) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() && ieq(comps[1], u"System32") ? "pntsxs64.dll" : "pntsxs.dll"));
     // The Windows Update Agent ends the program that asks it if its other files are missing, as in a root made before 0.2.6:

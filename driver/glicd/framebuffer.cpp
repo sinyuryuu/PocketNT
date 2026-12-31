@@ -138,6 +138,7 @@ bool blit(Device& d, Source from, const Goal& to, const int a[4], const int b[4]
     if (kept && same_size && inside && uncut && (whole || (!from.f->depth() && from.samples == 1)) && !(from.resource == to.resource && from.sub() == to.sub)) {
         ID3D11RenderTargetView* none = nullptr;
         d.context->OMSetRenderTargets(1, &none, nullptr);
+        forget(d);
         const D3D11_BOX part{UINT(a[0]), UINT(a[1]), UINT(from.depth_at()), UINT(a[2]), UINT(a[3]), UINT(from.depth_at()) + 1};
         d.context->CopySubresourceRegion(to.resource, to.sub, UINT(b[0]), UINT(b[1]), UINT(to.depth_at), from.resource, from.sub(), whole && !from.depth_at() ? nullptr : &part);
         return true;

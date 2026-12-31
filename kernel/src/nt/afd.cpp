@@ -795,6 +795,10 @@ int wsa_error(int e) {
     }
 }
 
+// The least room for datagrams that wait to be read. Windows counts only their data: its 64 KB hold 656 of 100 bytes. Linux counts the
+// memory they lie in, some 4 KB for each that came by Wi-Fi, so its default holds about 50 of any size, and the rest of a burst was lost.
+constexpr int kDatagramRoom = 4 << 20;
+
 const Option* option_of(u32 level, u32 name) {
     for (auto& o : kOptions)
         if (o.level == level && o.name == name) return &o;
@@ -849,6 +853,7 @@ NTSTATUS transport_ioctl(const Io& io, Endpoint& ep, u64 in, u32 in_len, u64 out
             return done(io, st::SUCCESS);
         }
         int v = data && data_len >= 4 ? *gp<int>(data) : data && data_len ? *gp<u8>(data) : 0;
+        if (o->host_level == SOL_SOCKET && o->host_name == SO_RCVBUF && ep.type == SOCK_DGRAM) v = std::max(v, kDatagramRoom);
         const void* p = data && data_len > 4 ? gp<void>(data) : &v;
         socklen_t n = data && data_len > 4 ? static_cast<socklen_t>(data_len) : sizeof v;
         if (setsockopt(ep.fd, o->host_level, o->host_name, p, n) != 0) return net_status(errno);
@@ -1031,6 +1036,7 @@ NTSTATUS afd_open(const std::u16string& name, u64 ea, u32 ea_len, std::shared_pt
         if (ep->family == AF_INET6) setsockopt(ep->fd, IPPROTO_IPV6, IPV6_V6ONLY, &on, sizeof on);
         // Windows does not keep a port busy for old connections.
         if (ep->type == SOCK_STREAM) setsockopt(ep->fd, SOL_SOCKET, SO_REUSEADDR, &on, sizeof on);
+        if (ep->type == SOCK_DGRAM) setsockopt(ep->fd, SOL_SOCKET, SO_RCVBUF, &kDatagramRoom, sizeof kDatagramRoom);
     }
     out = std::make_shared<File>();
     out->dev = Device::Afd;
@@ -1344,6 +1350,7 @@ NTSTATUS afd_ioctl(Call& c, const std::shared_ptr<File>& f, u64 event, u64 apc, 
             if (type == 2) ep->nonblocking = gp<u8>(in + 8)[0] != 0;
             else if (type == 6 || type == 7) {
                 int v = *gp<int>(in + 8);
+                if (type == 6 && ep->type == SOCK_DGRAM) v = std::max(v, kDatagramRoom);
                 setsockopt(ep->fd, SOL_SOCKET, type == 6 ? SO_RCVBUF : SO_SNDBUF, &v, sizeof v);
             }
             return done(io, st::SUCCESS);
@@ -1386,7 +1393,8 @@ NTSTATUS afd_ioctl(Call& c, const std::shared_ptr<File>& f, u64 event, u64 apc, 
             ep->mask = ev ? p.dword(8, 4) : 0;
             ep->recorded = ep->silenced = 0;
             if (ep->mask) {
-                net().selects.push_back(ep);
+                auto& all = net().selects;  // each socket once: some programs ask anew after every datagram
+                if (std::none_of(all.begin(), all.end(), [&](auto& w) { return w.lock() == ep; })) all.push_back(ep);
                 start_net();
             }
             return done(io, st::SUCCESS);

@@ -1,0 +1,7 @@
+host: 00000000
+version 4: 00000000
+loadable: 00000000, 1
+runtime: 00000000
+started: 00000000
+domain: 00000000, 1
+[exit 0]

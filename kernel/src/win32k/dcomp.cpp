@@ -984,7 +984,7 @@ void redraw(std::shared_ptr<Event> done = nullptr) {
             std::unique_lock lk(g_mu);
             g_wake.wait(lk, [] { return g_moving || !g_done.empty(); });
             lk.unlock();
-            std::this_thread::sleep_for(std::chrono::nanoseconds(kPicture - display_clock() % kPicture));
+            std::this_thread::sleep_for(std::chrono::nanoseconds(picture_time() - display_clock() % picture_time()));
             lk.lock();
             const bool moving = g_moving;
             const auto told = std::exchange(g_done, {});
@@ -1185,12 +1185,12 @@ NTSYS(NtDCompositionSetChannelCommitCompletionEvent) {
 }
 NTSYS(NtDCompositionSynchronize) { return st::SUCCESS; }
 
-// NtDCompositionGetFrameStatistics({last frame, rate {60, 1}, now, frequency, next frame}* out, ...)
+// NtDCompositionGetFrameStatistics({last frame, rate {Hz, 1}, now, frequency, next frame}* out, ...)
 NTSYS(NtDCompositionGetFrameStatistics) {
     if (u64 p = c.arg(0)) {
-        u64 now = performance_counter(), second = performance_frequency(), frame = second / 60;
+        u64 now = performance_counter(), second = performance_frequency(), frame = second / refresh_rate();
         *gp<u64>(p) = now / frame * frame;
-        *gp<u32>(p + 8) = 60;
+        *gp<u32>(p + 8) = refresh_rate();
         *gp<u32>(p + 0xC) = 1;
         *gp<u64>(p + 0x10) = now;
         *gp<u64>(p + 0x18) = second;

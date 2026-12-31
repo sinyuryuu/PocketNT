@@ -21,26 +21,32 @@ struct Font {
     stbtt_fontinfo info{};
 };
 
-// The font that the system would take for this character. fontconfig's own command is on every desktop, so nothing has to be linked.
+// The first font the system picks for this character that stb_truetype can read (e.g. skipping CFF2 variable fonts).
+// fontconfig's own command is on every desktop, so nothing has to be linked.
 Font* load(Uint32 c) {
-    char command[96], path[1024] = {};
-    std::snprintf(command, sizeof command, "fc-match -f '%%{file}\\n%%{index}\\n' 'sans:charset=%x' 2>/dev/null", c);
+    char command[112], path[1024] = {}, number[16] = {};
+    std::snprintf(command, sizeof command, "fc-match -s -f '%%{file}\\n%%{index}\\n' 'sans:charset=%x' 2>/dev/null", c);
     FILE* p = popen(command, "r");
     if (!p) return nullptr;
-    char number[16] = {};
-    const bool said = std::fgets(path, sizeof path, p) && std::fgets(number, sizeof number, p);
-    pclose(p);
-    if (!said) return nullptr;
-    path[std::strcspn(path, "\n")] = 0;
     static std::map<std::string, std::unique_ptr<Font>> all;
-    auto& f = all[std::string(path) + "\n" + number];
-    if (f) return f.get();
-    f = std::make_unique<Font>();
-    size_t n = 0;
-    f->data = SDL_LoadFile(path, &n);
-    const int start = f->data && n > 12 ? stbtt_GetFontOffsetForIndex(static_cast<unsigned char*>(f->data), std::atoi(number) & 0xFFFF) : -1;
-    if (start < 0 || !stbtt_InitFont(&f->info, static_cast<unsigned char*>(f->data), start)) SDL_free(f->data), f->data = nullptr;
-    return f.get();
+    Font* found = nullptr;
+    for (int tried = 0; tried < 16 && std::fgets(path, sizeof path, p) && std::fgets(number, sizeof number, p); ++tried) {
+        path[std::strcspn(path, "\n")] = 0;
+        auto& f = all[std::string(path) + "\n" + number];
+        if (!f) {
+            f = std::make_unique<Font>();
+            size_t n = 0;
+            f->data = SDL_LoadFile(path, &n);
+            const int start = f->data && n > 12 ? stbtt_GetFontOffsetForIndex(static_cast<unsigned char*>(f->data), std::atoi(number) & 0xFFFF) : -1;
+            if (start < 0 || !stbtt_InitFont(&f->info, static_cast<unsigned char*>(f->data), start)) SDL_free(f->data), f->data = nullptr;
+        }
+        if (f->data && stbtt_FindGlyphIndex(&f->info, static_cast<int>(c))) {
+            found = f.get();
+            break;
+        }
+    }
+    pclose(p);
+    return found;
 }
 
 Font* font_for(Uint32 c) {

@@ -17,7 +17,7 @@ a translator for them, Prism, and PocketNT runs it.
 | **Linux** (beta) | Computers with ARM64 or x64, without a virtual machine: [download and use](docs/linux.md) |
 | **macOS** (beta) | Macs with an Apple chip: [download and use](docs/macos.md) |
 
-**New in 0.5.1**: many repairs, most of them by contributors: files that kept the end of an old text, Edge's menus, File Explorer on Exynos phones, `git clone`; keyboards of several languages, windows that snap to the edges, and less memory for the desktop. 0.5.0 brought Linux and macOS, as a beta, and on every system fewer console programs and installers that end at random, sentences from input methods and password managers that keep their capitals and signs, and faster folders with many files. 0.3 brought OpenGL up to 3.3 on the phone's GPU, for games such as SuperTuxKart and Luanti, game controllers, x64 programs that start faster from the second time on, a keyboard with all the keys of a PC, sleep, the GPU in Task Manager, and many repairs. The [changelog](CHANGELOG.md) has all of it. The video above shows x64 programs, new in 0.2.0 (1:40). The first video shows the way
+**New in 0.5.2**: Direct3D 9, which most games from before 2010 use, on the phone's GPU; faster Direct3D 11 and OpenGL; the screen's own frame rate. 0.5.1 brought keyboards of several languages, windows that snap to the edges, and less memory for the desktop. 0.5.0 brought Linux and macOS, as a beta, and on every system fewer console programs and installers that end at random, sentences from input methods and password managers that keep their capitals and signs, and faster folders with many files. 0.3 brought OpenGL up to 3.3 on the phone's GPU, for games such as SuperTuxKart and Luanti, game controllers, x64 programs that start faster from the second time on, a keyboard with all the keys of a PC, sleep, the GPU in Task Manager, and many repairs. The [changelog](CHANGELOG.md) has all of it. The video above shows x64 programs, new in 0.2.0 (1:40). The first video shows the way
 [from the download of Windows to its desktop](https://youtu.be/SWrLO1bKi5s) (1:49):
 
 [<img src="site/static/images/video.jpg" width="320" alt="Watch the first video on YouTube: PocketNT 0.1.0, from the download of Windows to its programs">](https://youtu.be/SWrLO1bKi5s)
@@ -67,7 +67,7 @@ in English, Chinese, Japanese, German and Arabic. We have no others to try it on
 | Command line | `cmd.exe` and many of the System32 console tools, in a console window or over adb |
 | System | A user account that logs on, services, `lsass`, local RPC and COM, the phone's time zone |
 | Network | Sockets, DNS, HTTPS and `ping` |
-| Graphics | Direct3D 11 and OpenGL 3.3 on the phone's GPU through Vulkan; Direct2D, DirectWrite and DirectComposition; Direct3D 9 and 12 on the processor |
+| Graphics | Direct3D 9, Direct3D 11 and OpenGL 3.3 on the phone's GPU through Vulkan; Direct2D, DirectWrite and DirectComposition; Direct3D 12 on the processor |
 | Sound | Programs play and record through Android's audio |
 
 PocketNT runs ARM64 programs, since 0.2.0 also x64 ones, and since 0.2.5 32-bit ones (x86), with them the installers of many

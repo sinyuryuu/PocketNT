@@ -42,7 +42,12 @@ public:
 
     u32 serial() const { return serial_; }  // of the submission that is being put together
     u32 flush(bool wake_now = true);        // returns the number of the submission it has ended
-    bool done(u32 serial) const { return int(header_->completed - serial) >= 0; }
+    void wake();
+    bool done(u32 serial) {
+        if (int(cached_completed_ - serial) >= 0) return true;
+        cached_completed_ = __atomic_load_n(&header_->completed, __ATOMIC_ACQUIRE);
+        return int(cached_completed_ - serial) >= 0;
+    }
     bool wait(u32 serial);                  // flushes if it has to
     bool known(u32 allocation) {  // to the kernel: Escape::Known
         u32 b = 0;
@@ -57,7 +62,7 @@ public:
         escape(gpu::Escape::Shown, limit, b, p);
         return b;
     }
-    bool lost() const { return header_->lost; }
+    bool lost() const { return __atomic_load_n(&header_->lost, __ATOMIC_RELAXED); }
 
     Slice take(u32 size, gpu::ArenaKind kind);
     void give(const Slice& s);  // once the current submission is done
@@ -68,16 +73,18 @@ public:
     u32 context = 0;  // whose commands these are
 
 private:
+    static BOOL WINAPI init_once(PINIT_ONCE, void*, void**);
     bool connect();
     bool escape(u32 op, u32 a, u32& b, u64& p);
-    void wake();
+    void publish();
     u32 add_arena(gpu::ArenaKind kind, u64 size);
     void reclaim();
 
     gpu::Header* header_ = nullptr;
     u8* ring_ = nullptr;
-    u32 head_ = 0, pending_ = 0, serial_ = 1;
     bool wait_wakes_ = false;
+    u32 head_ = 0, published_head_ = 0, cached_tail_ = 0, cached_completed_ = 0;
+    u32 pending_ = 0, serial_ = 1;
     std::vector<u8*> bases_{nullptr};
 
     struct Range { u32 arena, offset, size; };
@@ -87,8 +94,8 @@ private:
         std::vector<Range> big;       // free parts of the arenas for larger ones
     } pools_[2];
     struct Used { Slice slice; u32 serial; };
-    std::vector<Used> used_;          // in the order of their submissions
-    size_t used_at_ = 0;
+    std::vector<Used> used_;          // power-of-two ring buffer in submission order
+    u32 used_head_ = 0, used_tail_ = 0, used_count_ = 0;
     u64 used_bytes_ = 0;
     struct Ids { u32 next = 1; std::vector<u32> free; } ids_[16];
 };

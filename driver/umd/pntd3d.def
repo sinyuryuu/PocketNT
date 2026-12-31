@@ -1,3 +1,4 @@
 LIBRARY pntd3d.dll
 EXPORTS
     OpenAdapter10_2
+    OpenAdapter

@@ -761,6 +761,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             return v.onApplyWindowInsets(in);
         });
         Older.wholeScreen(getWindow());
+        Refresh.prefer(getWindow());
         setContentView(frame);
         Older.hideBars(getWindow());
         panel.requestFocus();

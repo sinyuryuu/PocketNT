@@ -16,12 +16,13 @@ import java.util.Locale;
 import java.util.function.Consumer;
 
 /**
- * What Windows needs for 32-bit programs, for those who installed it with a PocketNT before 0.2.5. It comes from the image
+ * What Windows needs for 32-bit programs, for those who installed it with a PocketNT before 0.2.5, and .NET Framework for x64 programs
+ * with the lists that sign Windows' files, for those with one before 0.2.6. It comes from the image
  * Windows was made from: at once if that is still on the phone, else from Microsoft's server, once the user agreed.
  */
 final class Programs32 {
-    private static final long SIZE = 1_300_000_000L;      // on the phone
-    private static final long DOWNLOAD = 3_500_000_000L;  // of the image: it has the files in pieces with many others
+    // On the phone, and of the image: it has the files in pieces with many others. The second ones are without the part for 32-bit programs.
+    private static final long SIZE = 1_800_000_000L, DOWNLOAD = 3_800_000_000L, NET_SIZE = 600_000_000L, NET_DOWNLOAD = 2_100_000_000L;
 
     private static volatile boolean working, cancelled;
     private static volatile Process process;
@@ -34,7 +35,20 @@ final class Programs32 {
     }
 
     static boolean missing(Kernel k) {
-        return k.installed() && !last(k).isFile();
+        return k.installed() && (!last(k).isFile() || onlyNet(k));
+    }
+
+    /** Whether 32-bit programs run, and only x64 ones that need .NET do not. */
+    private static boolean onlyNet(Kernel k) {
+        return last(k).isFile() && !net(k.root()).isFile();
+    }
+
+    private static File net(File root) {
+        return new File(root, "Windows/Microsoft.NET/Framework64/v4.0.30319/mscoreei.dll");
+    }
+
+    static int title(Kernel k) {
+        return onlyNet(k) ? R.string.add_net : R.string.bar_32;
     }
 
     static boolean working() {
@@ -59,11 +73,11 @@ final class Programs32 {
         WindowsImage image = image(a);
         if (image == null) return false;
         Uri here = image.here(a);
-        if (here != null && k.root().getUsableSpace() > SIZE) {
+        if (here != null && k.root().getUsableSpace() > (onlyNet(k) ? NET_SIZE : SIZE)) {
             begin(a, image, here);
             return false;
         }
-        if (prefs(a).getBoolean("told of 32", false)) return false;
+        if (prefs(a).getBoolean(onlyNet(k) ? "told of net" : "told of 32", false)) return false;
         show(a);
         return true;
     }
@@ -71,22 +85,25 @@ final class Programs32 {
     /** Asks, or says how far it is. */
     static void show(PanelActivity a) {
         if (working) {
-            new AlertDialog.Builder(a).setTitle(R.string.bar_32).setMessage(a.getString(R.string.add32_working, percent))
+            new AlertDialog.Builder(a).setTitle(title(a.session.kernel)).setMessage(a.getString(R.string.add32_working, percent))
                     .setPositiveButton(R.string.next, null)
                     .setNegativeButton(R.string.add32_stop, (d, w) -> cancel()).show();
             return;
         }
         WindowsImage image = image(a);
         if (image == null) {
-            new AlertDialog.Builder(a).setTitle(R.string.bar_32).setMessage(R.string.add32_again).setPositiveButton(R.string.next, null).show();
+            new AlertDialog.Builder(a).setTitle(title(a.session.kernel)).setMessage(R.string.add32_again).setPositiveButton(R.string.next, null).show();
             return;
         }
         Uri here = image.here(a);
-        String text = here != null ? a.getString(R.string.add32_here, gb(SIZE)) : a.getString(R.string.add32_download, gb(DOWNLOAD), gb(SIZE));
-        new AlertDialog.Builder(a).setTitle(R.string.bar_32).setMessage(text)
+        boolean net = onlyNet(a.session.kernel);
+        String size = gb(net ? NET_SIZE : SIZE), text = here == null
+                ? a.getString(net ? R.string.add_net_download : R.string.add32_download, gb(net ? NET_DOWNLOAD : DOWNLOAD), size)
+                : a.getString(net ? R.string.add_net_here : R.string.add32_here, size);
+        new AlertDialog.Builder(a).setTitle(title(a.session.kernel)).setMessage(text)
                 .setPositiveButton(R.string.add32_add, (d, w) -> begin(a, image, here))
                 .setNegativeButton(R.string.later, (d, w) -> d.cancel())
-                .setOnCancelListener(d -> prefs(a).edit().putBoolean("told of 32", true).apply()).show();
+                .setOnCancelListener(d -> prefs(a).edit().putBoolean(net ? "told of net" : "told of 32", true).apply()).show();
     }
 
     static void cancel() {
@@ -98,21 +115,22 @@ final class Programs32 {
     private static void begin(PanelActivity a, WindowsImage image, Uri here) {
         Kernel k = a.session.kernel;
         Context ctx = a.getApplicationContext();
-        long free = k.root().getUsableSpace();
-        if (free < SIZE) {
-            Toast.makeText(ctx, ctx.getString(R.string.error_space, gb(SIZE), gb(free)), Toast.LENGTH_LONG).show();
+        boolean net = onlyNet(k);
+        long free = k.root().getUsableSpace(), size = net ? NET_SIZE : SIZE;
+        if (free < size) {
+            Toast.makeText(ctx, ctx.getString(R.string.error_space, gb(size), gb(free)), Toast.LENGTH_LONG).show();
             return;
         }
         if (working) return;
         working = true;
         cancelled = false;
         percent = 0;
-        Toast.makeText(ctx, R.string.add32_begins, Toast.LENGTH_LONG).show();
+        Toast.makeText(ctx, net ? R.string.add_net_begins : R.string.add32_begins, Toast.LENGTH_LONG).show();
         new Thread(() -> {
             String said = null;
             try {
                 add(ctx, k, image, here);
-                said = ctx.getString(R.string.add32_done);
+                said = ctx.getString(net ? R.string.add_net_done : R.string.add32_done);
             } catch (InterruptedException e) {
                 Log.i(Kernel.TAG, "the 32-bit part: stopped");
             } catch (WindowsImage.Gone e) {
@@ -120,10 +138,10 @@ final class Programs32 {
             } catch (WindowsImage.NoConnection e) {
                 said = ctx.getString(R.string.error_connection);
             } catch (WindowsImage.Damaged e) {
-                said = ctx.getString(R.string.add32_failed, ctx.getString(R.string.program_broken));
+                said = ctx.getString(net ? R.string.add_net_failed : R.string.add32_failed, ctx.getString(R.string.program_broken));
             } catch (IOException | RuntimeException e) {
                 Log.i(Kernel.TAG, "the 32-bit part", e);
-                said = ctx.getString(R.string.add32_failed, e.getMessage());
+                said = ctx.getString(net ? R.string.add_net_failed : R.string.add32_failed, e.getMessage());
             }
             process = null;
             working = false;
@@ -162,12 +180,17 @@ final class Programs32 {
                 }
             }
         }
-        File ntdll = new File(made, "Windows/SysWOW64/ntdll.dll"), aside = new File(made, "ntdll.dll");
-        if (!ntdll.isFile() && !aside.isFile()) throw new IOException("ntdll.dll");
-        if (ntdll.isFile() && !ntdll.renameTo(aside)) throw new IOException("rename " + ntdll);
+        // The files by which missing() knows go last. One that Windows has already was not unpacked again.
+        File[] marks = {last(k), net(k.root())}, asides = {new File(made, "ntdll.dll"), new File(made, "mscoreei.dll")};
+        for (int i = 0; i < marks.length; i++) {
+            if (marks[i].isFile()) continue;
+            File f = new File(made, marks[i].getPath().substring(k.root().getPath().length() + 1));
+            if (!f.isFile() && !asides[i].isFile()) throw new IOException(asides[i].getName());
+            if (f.isFile() && !f.renameTo(asides[i])) throw new IOException("rename " + f);
+        }
         for (String top : new String[] {"Windows", "Program Files (x86)"}) move(new File(made, top), new File(k.root(), top));
         k.updatePrograms();
-        if (!aside.renameTo(last(k))) throw new IOException("rename " + aside);  // now it counts
+        for (int i = 0; i < marks.length; i++) if (!marks[i].isFile() && !asides[i].renameTo(marks[i])) throw new IOException("rename " + asides[i]);
         Kernel.deleteTree(made);
     }
 

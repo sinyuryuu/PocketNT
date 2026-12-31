@@ -27,11 +27,11 @@
 #include <sys/syscall.h>
 #endif
 #include <unistd.h>
-#include <vulkan/vulkan.h>
 #ifdef __ANDROID__
 #include <android/hardware_buffer.h>
-#include <vulkan/vulkan_android.h>
+#include "../common/vk_loader.hpp"
 #else
+#include <vulkan/vulkan.h>
 struct AHardwareBuffer;
 #endif
 
@@ -247,6 +247,35 @@ VkPhysicalDevice choose_device(VkInstance instance) {
 }
 
 void init_device() {
+#ifdef __ANDROID__
+    if (!pnt_vk_loader::init(g_probe || g_verbose, g_probe ? pnt_vk_loader::Use::Test : pnt_vk_loader::Use::Draw)) die(pnt_vk_loader::last_error());
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.apiVersion = VK_API_VERSION_1_3;
+        VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ic.pApplicationInfo = &app;
+        g_instance = VK_NULL_HANDLE;
+        VkResult r = vkCreateInstance(&ic, nullptr, &g_instance);
+        if (r != VK_SUCCESS || !g_instance) {
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("vkCreateInstance failed")) continue;
+            die("vkCreateInstance", r);
+        }
+        if (!pnt_vk_loader::load_instance(g_instance)) {
+            if (vkDestroyInstance) vkDestroyInstance(g_instance, nullptr);
+            g_instance = VK_NULL_HANDLE;
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("load_instance failed")) continue;
+            die("load_instance");
+        }
+        g_physical = choose_device(g_instance);
+        if (!g_physical) {
+            if (vkDestroyInstance) vkDestroyInstance(g_instance, nullptr);
+            g_instance = VK_NULL_HANDLE;
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("no Vulkan device")) continue;
+            die("no Vulkan device");
+        }
+        break;
+    }
+#else
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -254,17 +283,34 @@ void init_device() {
     VK(vkCreateInstance(&ic, nullptr, &g_instance));
     g_physical = choose_device(g_instance);
     if (!g_physical) die("no Vulkan device");
+#endif
     u32 n = 0;
     vkGetPhysicalDeviceProperties(g_physical, &g_props);
     if (g_probe) {
         auto v = g_props.apiVersion;
+#ifdef __ANDROID__
+        printf("gpu %s\nvulkan %u.%u.%u\ndriver %x\nvk_driver %s (%s, %s)\n", g_props.deviceName, VK_API_VERSION_MAJOR(v),
+               VK_API_VERSION_MINOR(v), VK_API_VERSION_PATCH(v), g_props.driverVersion, pnt_vk_loader::driver_path(),
+               pnt_vk_loader::driver_source(), pnt_vk_loader::driver_abi());
+#else
         printf("gpu %s\nvulkan %u.%u.%u\ndriver %x\n", g_props.deviceName, VK_API_VERSION_MAJOR(v), VK_API_VERSION_MINOR(v),
                VK_API_VERSION_PATCH(v), g_props.driverVersion);
+#endif
         fflush(stdout);  // it may crash after this
-    } else if (g_verbose) {
+    } else if (g_verbose
+#ifdef __ANDROID__
+               || pnt_vk_loader::is_custom()
+#endif
+    ) {
         auto v = g_props.apiVersion;
+#ifdef __ANDROID__
+        log("[gpu] %s, Vulkan %u.%u.%u, driver %x, vk_driver=%s (%s/%s)", g_props.deviceName, VK_API_VERSION_MAJOR(v),
+            VK_API_VERSION_MINOR(v), VK_API_VERSION_PATCH(v), g_props.driverVersion, pnt_vk_loader::driver_path(),
+            pnt_vk_loader::driver_source(), pnt_vk_loader::driver_abi());
+#else
         log("[gpu] %s, Vulkan %u.%u.%u, driver %x", g_props.deviceName, VK_API_VERSION_MAJOR(v), VK_API_VERSION_MINOR(v),
             VK_API_VERSION_PATCH(v), g_props.driverVersion);
+#endif
     }
     if (lacks("texels")) g_props.limits.maxTexelBufferElements = 65536;
     g_view_bits = std::min<u32>(27, u32(std::bit_width(g_props.limits.maxTexelBufferElements)) - 1);
@@ -383,6 +429,9 @@ void init_device() {
     dc.enabledExtensionCount = u32(use.size());
     dc.ppEnabledExtensionNames = use.data();
     VK(vkCreateDevice(g_physical, &dc, nullptr, &g_dev));
+#ifdef __ANDROID__
+    if (!pnt_vk_loader::load_device(g_dev)) die("load_device");
+#endif
     vkGetDeviceQueue(g_dev, 0, 0, &g_queue);
     later_vk::load();
     auto proc = [&](auto& p, const char* name) { p = reinterpret_cast<std::remove_reference_t<decltype(p)>>(vkGetDeviceProcAddr(g_dev, name)); };
@@ -447,6 +496,7 @@ void init_device() {
     auto s = g_props.limits.framebufferColorSampleCounts & g_props.limits.framebufferDepthSampleCounts;
     g_header->max_samples = s & 0xE;
     g_header->level_11_1 = g_can.logicOp && g_can.fragmentStoresAndAtomics;
+    g_header->wireframe = g_can.fillModeNonSolid;
     g_header->timestamp_frequency = u64(1e9 / g_props.limits.timestampPeriod);
 }
 
@@ -789,6 +839,8 @@ void socket_thread() {
     end();
 }
 #else
+[[noreturn]] void end();
+
 // The kernel's requests, on a thread of their own: whoever asks is about to write to that memory.
 void socket_thread() {
     for (;;) {
@@ -796,7 +848,7 @@ void socket_thread() {
         ssize_t n;
         do n = recv(kSocketFd, &q, sizeof q, 0);
         while (n < 0 && errno == EINTR);
-        if (n != sizeof q) _exit(0);  // the process has ended
+        if (n != sizeof q) end();
         int fd = make_arena(q);
         u32 number = fd < 0 ? 0 : g_arena_count.load();
         msghdr m{};
@@ -813,7 +865,7 @@ void socket_thread() {
             c->cmsg_len = CMSG_LEN(sizeof(int));
             memcpy(CMSG_DATA(c), &fd, sizeof fd);
         }
-        if (sendmsg(kSocketFd, &m, MSG_NOSIGNAL) < 0) _exit(0);
+        if (sendmsg(kSocketFd, &m, MSG_NOSIGNAL) < 0) end();
         if (fd >= 0) close(fd);
     }
 }
@@ -919,6 +971,8 @@ struct Variant {
     VkDescriptorSetLayout set = {};
     std::vector<VkDescriptorPoolSize> sizes;
     std::vector<dxbc::Slot> constants;  // in the order of their bindings
+    u64 code = 0;   // a hash of its SPIR-V, and its length
+    u32 words = 0;
     VkDescriptorSetLayout fetch = {};   // of a merged shader: its set for the vertices
 };
 struct Shader {
@@ -1121,6 +1175,16 @@ void convert(const Depths& d, bool to_float) {
         }
 }
 
+#ifndef __APPLE__
+[[noreturn]] void end() {  // the process has ended
+#ifdef __ANDROID__
+    std::unique_lock lk(g_mu, std::try_to_lock);
+    if (lk && g_running.empty()) pnt_vk_loader::settle(false);  // or else the GPU may hang
+#endif
+    _exit(0);
+}
+#endif
+
 void completion_thread() {
     for (;;) {
         Submission* s;
@@ -1137,6 +1201,10 @@ void completion_thread() {
         for (auto& q : s->queries) finish_query(q);
         std::atomic_thread_fence(std::memory_order_seq_cst);
         g_header->completed = s->serial;
+#ifdef __ANDROID__
+        static int drawn = 0;
+        if (drawn < 3 && ++drawn == 3) pnt_vk_loader::settle(true);
+#endif
         std::atomic_thread_fence(std::memory_order_seq_cst);
         if (g_header->waiting) wake(&g_header->completed);
         std::lock_guard lk(g_mu);
@@ -1282,6 +1350,8 @@ void make_set(Variant& v, VkShaderStageFlags stages) {
     VK(vkCreateDescriptorSetLayout(g_dev, &li, nullptr, &v.set));
 }
 
+u64 hash(const void* p, size_t n, u64 h = 0xcbf29ce484222325);
+
 Variant* variant(Shader& s, dxbc::Key& key) {
     if (s.failed) return nullptr;
     if (!s.variants.empty()) only_read(key, *s.variants[0]);
@@ -1303,12 +1373,14 @@ Variant* variant(Shader& s, dxbc::Key& key) {
     only_read(key, *v);
     v->key.texels = key.texels;
     v->module = module_of(spirv);
+    v->code = hash(spirv.data(), spirv.size() * 4);
+    v->words = u32(spirv.size());
     make_set(*v, kStageBits[int(s.stage)]);
     s.variants.push_back(std::move(v));
     return s.variants.back().get();
 }
 
-u64 hash(const void* p, size_t n, u64 h = 0xcbf29ce484222325) {
+u64 hash(const void* p, size_t n, u64 h) {
     auto* b = static_cast<const u8*>(p);
     for (; n >= 8; n -= 8, b += 8) {
         u64 v;
@@ -1349,6 +1421,61 @@ bool valid_pipeline_cache_header(const std::vector<u8>& data) {
     if (vendor != g_props.vendorID || device != g_props.deviceID) return false;
     return memcmp(data.data() + 16, g_props.pipelineCacheUUID, VK_UUID_SIZE) == 0;
 }
+
+// ---- shaders on which the driver crashes ----
+// A driver's compiler may crash on a shader, and this process ends with it. The handler writes down which shaders these were, and the next time
+// their draws are left out: the program then goes on without them. Another version of the driver is asked again.
+
+std::vector<u64> g_crashed;
+int g_crash_file = -1;
+volatile u64 g_compiling = 0;
+struct sigaction g_before[NSIG];
+
+void crashed(int sig, siginfo_t*, void*) {
+    if (const u64 h = g_compiling; h && g_crash_file >= 0) (void)!write(g_crash_file, &h, sizeof h);
+    sigaction(sig, &g_before[sig], nullptr);  // the fault comes again, and whoever reports crashes sees it
+    if (sig == SIGABRT) raise(sig);
+}
+
+void init_crashes() {
+    const std::string path = pipeline_cache_path() + ".crashed";
+    g_crash_file = open(path.c_str(), O_RDWR | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (g_crash_file < 0) return;
+    for (u64 h; g_crashed.size() < 4096 && read(g_crash_file, &h, sizeof h) == sizeof h;) g_crashed.push_back(h);
+    if (!g_crashed.empty()) log("[gpu] this driver has crashed on %zu shaders: what they draw is left out", g_crashed.size());
+    struct sigaction sa{};
+    sa.sa_sigaction = crashed;
+    sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    for (int sig : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE}) sigaction(sig, &sa, &g_before[sig]);
+}
+
+// Around a call that compiles these shaders. False if the driver is known to crash on them.
+struct Compiling {
+    bool may = true;
+    explicit Compiling(std::initializer_list<const Variant*> stages) {
+        static const u64 driver = hash(g_props.pipelineCacheUUID, VK_UUID_SIZE, hash(&g_props.driverVersion, 4));
+        u64 h = driver;
+        for (auto* v : stages) {
+            const u64 code = v ? v->code : 0;
+            h = hash(&code, sizeof code, h);
+        }
+        if (std::find(g_crashed.begin(), g_crashed.end(), h) != g_crashed.end()) {
+            may = false;
+            static std::vector<u64> told;
+            if (std::find(told.begin(), told.end(), h) != told.end()) return;
+            told.push_back(h);
+            std::string sizes;
+            for (auto* v : stages) sizes += " " + std::to_string(v ? v->words : 0);
+            log("[gpu] a pipeline is left out, the driver crashed on it: %016llx, words in each stage:%s", static_cast<unsigned long long>(h), sizes.c_str());
+            return;
+        }
+        g_compiling = h;
+        static const char* test = getenv("POCKETNT_GPU_CRASH");  // for the tests: the crash of a driver at the n-th pipeline
+        static int left = test ? atoi(test) : 0;
+        if (left && !--left) raise(SIGSEGV);
+    }
+    ~Compiling() { g_compiling = 0; }
+};
 
 void init_pipeline_cache() {
     std::vector<u8> initial;
@@ -1524,6 +1651,8 @@ Merged* merged(Shader* vertex, Shader* geometry, dxbc::Key* keys, u32 layout, u3
         return nullptr;
     }
     m.vertex.module = module_of(spirv);
+    m.vertex.code = hash(spirv.data(), spirv.size() * 4);
+    m.vertex.words = u32(spirv.size());
     const VkShaderStageFlags stage = so ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_VERTEX_BIT;
     make_set(m.vertex, stage);
     if (geometry) make_set(m.geometry, stage);
@@ -1798,6 +1927,8 @@ Pipeline make_pipeline(const PipelineKey& k) {
         gi.pNext = nullptr;
         gi.renderPass = render_pass(pass);
     }
+    Compiling now{k.stage[0], k.stage[1], k.stage[2], k.stage[3], k.stage[4]};
+    if (!now.may) return p;
     if (VkResult r = vkCreateGraphicsPipelines(g_dev, g_cache, 1, &gi, nullptr, &p.pipeline)) {
         log("[gpu] a pipeline cannot be made (%d)", r);
         p.pipeline = {};
@@ -1816,6 +1947,8 @@ Pipeline& compute_pipeline(Variant* v) {
         VkComputePipelineCreateInfo ci{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         ci.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, v->module, "main", nullptr};
         ci.layout = p.layout;
+        Compiling now{v};
+        if (!now.may) return p;
         if (VkResult r = vkCreateComputePipelines(g_dev, g_cache, 1, &ci, nullptr, &p.pipeline)) log("[gpu] a compute pipeline cannot be made (%d)", r);
         else ++g_cache_new;
     }
@@ -2046,6 +2179,15 @@ VkImageView make_view(const ViewCmd& c, Image& im, u32 dimension, VkFormat* form
     if (f.view == 1 && c.kind == ViewKind::Texture) i.components.a = VK_COMPONENT_SWIZZLE_ONE;
     if (f.view == 4 && c.kind == ViewKind::Texture) i.components = {VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_ZERO, VK_COMPONENT_SWIZZLE_R};
     if (f.view == 5 && c.kind == ViewKind::Texture) i.components = {VK_COMPONENT_SWIZZLE_G, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_A, VK_COMPONENT_SWIZZLE_B};
+    if (c.swizzle && c.kind == ViewKind::Texture) {
+        const VkComponentSwizzle was[] = {i.components.r, i.components.g, i.components.b, i.components.a};
+        VkComponentSwizzle* now[] = {&i.components.r, &i.components.g, &i.components.b, &i.components.a};
+        for (u32 k = 0; k < 4; ++k) {
+            const u32 from = c.swizzle >> (8 * k) & 7;
+            if (from == 1 || from == 2) *now[k] = from == 1 ? VK_COMPONENT_SWIZZLE_ZERO : VK_COMPONENT_SWIZZLE_ONE;
+            else if (from >= 3) *now[k] = was[from - 3] ? was[from - 3] : VkComponentSwizzle(VK_COMPONENT_SWIZZLE_R + from - 3);
+        }
+    }
     if (im.is.dimension == 3 && c.kind != ViewKind::Target) i.viewType = VK_IMAGE_VIEW_TYPE_3D;
     bool volume = i.viewType == VK_IMAGE_VIEW_TYPE_3D;
     u32 layers = volume ? 1 : std::max(1u, c.count);
@@ -3316,6 +3458,7 @@ void run(const Command* c) {
         auto& k = as<BufferCmd>(c);
         if (Buffer* b = g_buffers.get(k.id)) {
             b->at = k.at;
+            if (k.size_bytes) b->size = k.size_bytes;
             if (b->bind & 3) g_rec.vertices = true;  // vertices or indices; constants are looked up for every draw
             if (b->bind & 0x88)
                 for (auto& s : x.stage) s.dirty = true;
@@ -3608,14 +3751,18 @@ void run(const Command* c) {
         auto v = g_views[k.all.view];
         if (!v || !v->view) break;
         VkClearAttachment a{VK_IMAGE_ASPECT_COLOR_BIT, 0, clear_value(k.all, *v)};
-        bool here = false;
-        for (u32 i = 0; i < 8 && g_rec.rendering; ++i)
+        const bool deep = v->is.kind == ViewKind::Depth;
+        if (deep) a.aspectMask = ((k.all.flags & 1 ? VK_IMAGE_ASPECT_DEPTH_BIT : 0) | (k.all.flags & 2 ? VK_IMAGE_ASPECT_STENCIL_BIT : 0)) & v->image->aspects();
+        if (!a.aspectMask) break;
+        bool here = deep && g_rec.rendering && x.targets.depth == k.all.view;
+        for (u32 i = 0; i < 8 && g_rec.rendering && !deep; ++i)
             if (x.targets.target[i] == k.all.view) here = true, a.colorAttachment = i;
         if (!here) {
             // One that waits, through another view of the image, would come after this.
             if (std::any_of(g_clears.begin(), g_clears.end(), [&](auto& o) { return o.view != v && o.view->image == v->image; })) flush_clears();
             end_rendering();
-            render_to(&v, 1, nullptr, {});
+            if (deep) render_to(nullptr, 0, v, {});
+            else render_to(&v, 1, nullptr, {});
         }
         auto* r = reinterpret_cast<const int32_t(*)[4]>(&k + 1);
         for (u32 i = 0; i < k.count; ++i) {
@@ -3757,14 +3904,14 @@ void run(const Command* c) {
             }
             while (head == tail) {
                 if (g_cache_new >= 8) save_pipeline_cache();
-                g_header->sleeping = 1;
+                __atomic_store_n(&g_header->sleeping, 1u, __ATOMIC_RELAXED);
                 __atomic_thread_fence(__ATOMIC_SEQ_CST);
                 head = __atomic_load_n(&g_header->head, __ATOMIC_ACQUIRE);
                 if (head != tail) break;
                 sleep_while_one(&g_header->sleeping);
                 head = __atomic_load_n(&g_header->head, __ATOMIC_ACQUIRE);
             }
-            g_header->sleeping = 0;
+            __atomic_store_n(&g_header->sleeping, 0u, __ATOMIC_RELAXED);
         }
         while (tail != head) {
             auto* c = reinterpret_cast<const Command*>(g_ring + (tail & (kRingSize - 1)));
@@ -3985,6 +4132,36 @@ static DeviceInfo query_device_info() {
     while (child > 0 && waitpid(child, &status, 0) < 0 && errno == EINTR) {}
     if (child < 0 || !WIFEXITED(status) || WEXITSTATUS(status)) return out;
 #endif
+#ifdef __ANDROID__
+    if (!pnt_vk_loader::init(false, pnt_vk_loader::Use::Ask)) return out;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+        app.apiVersion = VK_API_VERSION_1_3;
+        VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        ic.pApplicationInfo = &app;
+        instance = VK_NULL_HANDLE;
+        if (vkCreateInstance(&ic, nullptr, &instance) != VK_SUCCESS || !instance) {
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("vkCreateInstance failed")) continue;
+            return out;
+        }
+        if (!pnt_vk_loader::load_instance(instance)) {
+            if (vkDestroyInstance) vkDestroyInstance(instance, nullptr);
+            instance = VK_NULL_HANDLE;
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("load_instance failed")) continue;
+            return out;
+        }
+        physical = choose_device(instance);
+        if (!physical) {
+            if (vkDestroyInstance) vkDestroyInstance(instance, nullptr);
+            instance = VK_NULL_HANDLE;
+            if (attempt == 0 && pnt_vk_loader::fallback_to_system("no Vulkan device")) continue;
+            return out;
+        }
+        break;
+    }
+#else
     VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
     app.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo ic{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
@@ -3997,6 +4174,7 @@ static DeviceInfo query_device_info() {
         vkDestroyInstance(instance, nullptr);
         return out;
     }
+#endif
     VkPhysicalDeviceProperties props;
     vkGetPhysicalDeviceProperties(physical, &props);
 
@@ -4276,6 +4454,7 @@ int main(int argc, char** argv) {
     g_ring = static_cast<u8*>(m) + kHeader;
     init_device();
     init_pipeline_cache();
+    init_crashes();
     begin();
     std::thread(socket_thread).detach();
     g_header->ready = 1;

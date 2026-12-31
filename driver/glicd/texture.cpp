@@ -449,6 +449,7 @@ void APIENTRY GenerateMipmap(GLenum target) {
     for (int i = t->base; i <= last; ++i) t->present |= 1u << i;
     ID3D11RenderTargetView* none = nullptr;
     dev.context->OMSetRenderTargets(1, &none, nullptr);
+    forget(dev);
     if (ID3D11ShaderResourceView* v = t->view(dev)) dev.context->GenerateMips(v);
 }
 

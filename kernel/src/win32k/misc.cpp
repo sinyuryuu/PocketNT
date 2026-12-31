@@ -11,6 +11,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
+#include "refresh.hpp"
 #include "window.hpp"
 #include "../boot.hpp"
 #include "../hostgpu.hpp"
@@ -817,7 +818,7 @@ NTSYS(NtUserEnumDisplaySettings) {
     *gp<u32>(dm + 0xA8) = m.bits;
     *gp<u32>(dm + 0xAC) = static_cast<u32>(m.w);
     *gp<u32>(dm + 0xB0) = static_cast<u32>(m.h);
-    *gp<u32>(dm + 0xB8) = 60;
+    *gp<u32>(dm + 0xB8) = refresh_rate();
     return 0;
 }
 
@@ -837,7 +838,7 @@ NTSYS(NtUserChangeDisplaySettings) {
         if (has & kWidth) m.w = *gp<i32>(dm + 0xAC);
         if (has & kHeight) m.h = *gp<i32>(dm + 0xB0);
         const u32 rate = has & kFrequency ? *gp<u32>(dm + 0xB8) : 0;
-        if (rate > 1 && rate != 60) return kBadMode;  // 0 and 1: whatever is usual
+        if (rate > 1 && rate != 60 && rate != refresh_rate()) return kBadMode;  // 0 and 1: whatever is usual; many ask for 60
         if (std::none_of(all.begin(), all.end(), [&](auto& k) { return k.w == m.w && k.h == m.h && k.bits == m.bits; })) return kBadMode;
     }
     // For a picture of 16 bits Direct3D 9 asks for the same 32 as for any other, word for word, but then wants to hear of
@@ -961,6 +962,13 @@ NTSYS(NtUserGetActiveProcessesDpis) {  // (count of what follows, *u32): one
 }
 NTSYS(NtUserThreadMessageQueueAttached) { return 0; }
 
+// GetPointerDevices({count} in and out, devices): no touch screen or pen, as with GetSystemMetrics. Some games take the count without looking at the answer.
+NTSYS(NtUserGetPointerDevices) {
+    u32* n = gp<u32>(c.arg(0));
+    if (!n) return set_last_error(c, 87), 0;  // ERROR_INVALID_PARAMETER
+    *n = 0;
+    return 1;
+}
 NTSYS(NtUserRegisterTouchHitTestingWindow) { return 1; }
 NTSYS(NtUserModifyWindowTouchCapability) { return 1; }        // RegisterTouchWindow: a finger is a mouse here
 NTSYS(NtUserSetProcessLaunchForegroundPolicy) { return 1; }  // any program may bring its window to the front

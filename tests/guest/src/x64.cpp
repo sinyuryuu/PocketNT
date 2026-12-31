@@ -1,6 +1,10 @@
 // What is different for x64 programs, which run with the translator that comes with Windows: exceptions and their registers,
 // code made at run time, other threads' registers, functions the kernel calls, and children of the other kind. Always built for x64.
 #include <windows.h>
+#include <audioclient.h>
+#include <mmdeviceapi.h>
+#include <GL/gl.h>
+#include <GL/glext.h>
 #include <immintrin.h>
 #include <stdlib.h>
 #include <intrin.h>
@@ -162,6 +166,141 @@ static void code_changed() {
         right += reinterpret_cast<int (*)()>(other + 9)() == round + 1;
     }
     printf("code changed by unaligned accesses: %d of 20\n", right);
+}
+
+// ARM64EC drivers calling back into an x64 COM object on another thread, and x64 calling functions from
+// their tables with mixed integer and float arguments (including a fifth argument on x64's stack).
+struct AudioDone final : IActivateAudioInterfaceCompletionHandler {
+    HANDLE event;
+    ULONG refs = 1;
+    DWORD rate = 0;
+    WORD channels = 0, bits = 0;
+    explicit AudioDone(HANDLE e) : event(e) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void **out) override {
+        if (!out) return E_POINTER;
+        if (IsEqualIID(id, __uuidof(IUnknown)) || IsEqualIID(id, __uuidof(IActivateAudioInterfaceCompletionHandler))) {
+            *out = static_cast<IActivateAudioInterfaceCompletionHandler *>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        ULONG n = InterlockedDecrement(&refs);
+        if (!n) delete this;
+        return n;
+    }
+    HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation *op) override {
+        HRESULT hr = E_FAIL;
+        IUnknown *unk = nullptr;
+        IAudioClient *client = nullptr;
+        WAVEFORMATEX *fmt = nullptr;
+        if (SUCCEEDED(op->GetActivateResult(&hr, &unk)) && SUCCEEDED(hr) && unk &&
+            SUCCEEDED(unk->QueryInterface(__uuidof(IAudioClient), reinterpret_cast<void **>(&client))) &&
+            SUCCEEDED(client->GetMixFormat(&fmt)) && fmt) {
+            rate = fmt->nSamplesPerSec;
+            channels = fmt->nChannels;
+            bits = fmt->wBitsPerSample;
+            CoTaskMemFree(fmt);
+        }
+        if (client) client->Release();
+        if (unk) unk->Release();
+        SetEvent(event);
+        return S_OK;
+    }
+};
+
+static void arm64ec_audio() {
+    CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    HMODULE mm = LoadLibraryW(L"MMDevAPI.dll");
+    using ActivateFn = HRESULT(WINAPI *)(LPCWSTR, REFIID, PROPVARIANT *, IActivateAudioInterfaceCompletionHandler *,
+                                         IActivateAudioInterfaceAsyncOperation **);
+    auto *activate = mm ? reinterpret_cast<ActivateFn>(GetProcAddress(mm, "ActivateAudioInterfaceAsync")) : nullptr;
+    HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    auto *done = new AudioDone(event);
+    IActivateAudioInterfaceAsyncOperation *op = nullptr;
+    HRESULT hr = activate ? activate(L"{e6327cad-dcec-4949-ae8a-991e976a79d2}", __uuidof(IAudioClient), nullptr, done, &op) : E_FAIL;
+    DWORD waited = SUCCEEDED(hr) ? WaitForSingleObject(event, 5000) : WAIT_FAILED;
+    printf("audio callback: %lu Hz, %u channels, %u bits, waited %lu\n", done->rate, done->channels, done->bits, waited);
+    if (op) op->Release();
+    done->Release();
+    CloseHandle(event);
+    CoUninitialize();
+}
+
+static void arm64ec_gl() {
+    WNDCLASSW wc{};
+    wc.style = CS_OWNDC, wc.lpfnWndProc = DefWindowProcW, wc.lpszClassName = L"x64gl";
+    RegisterClassW(&wc);
+    HWND w = CreateWindowW(L"x64gl", L"x64gl", WS_POPUP | WS_VISIBLE, 0, 0, 64, 64, nullptr, nullptr, nullptr, nullptr);
+    HDC dc = GetDC(w);
+    PIXELFORMATDESCRIPTOR pfd{sizeof pfd, 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32};
+    SetPixelFormat(dc, ChoosePixelFormat(dc, &pfd), &pfd);
+    HGLRC base = wglCreateContext(dc);
+    if (!base || !wglMakeCurrent(dc, base)) {
+        printf("OpenGL context failed: %lu\n", GetLastError());
+        return;
+    }
+    using CreateAttribs = HGLRC(WINAPI *)(HDC, HGLRC, const int *);
+    auto *create_attribs = reinterpret_cast<CreateAttribs>(wglGetProcAddress("wglCreateContextAttribsARB"));
+    const int attribs[] = {0x2091, 3, 0x2092, 3, 0x9126, 1, 0};
+    HGLRC gl = create_attribs ? create_attribs(dc, nullptr, attribs) : nullptr;
+    if (!gl || !wglMakeCurrent(dc, gl)) {
+        printf("OpenGL 3.3 context failed: %lu\n", GetLastError());
+        return;
+    }
+    wglDeleteContext(base);
+
+    auto *gen_fbo = reinterpret_cast<PFNGLGENFRAMEBUFFERSPROC>(wglGetProcAddress("glGenFramebuffers"));
+    auto *bind_fbo = reinterpret_cast<PFNGLBINDFRAMEBUFFERPROC>(wglGetProcAddress("glBindFramebuffer"));
+    auto *fbo_tex = reinterpret_cast<PFNGLFRAMEBUFFERTEXTURE2DPROC>(wglGetProcAddress("glFramebufferTexture2D"));
+    auto *gen_vao = reinterpret_cast<PFNGLGENVERTEXARRAYSPROC>(wglGetProcAddress("glGenVertexArrays"));
+    auto *bind_vao = reinterpret_cast<PFNGLBINDVERTEXARRAYPROC>(wglGetProcAddress("glBindVertexArray"));
+    auto *create_shader = reinterpret_cast<PFNGLCREATESHADERPROC>(wglGetProcAddress("glCreateShader"));
+    auto *shader_source = reinterpret_cast<PFNGLSHADERSOURCEPROC>(wglGetProcAddress("glShaderSource"));
+    auto *compile_shader = reinterpret_cast<PFNGLCOMPILESHADERPROC>(wglGetProcAddress("glCompileShader"));
+    auto *create_prog = reinterpret_cast<PFNGLCREATEPROGRAMPROC>(wglGetProcAddress("glCreateProgram"));
+    auto *attach_shader = reinterpret_cast<PFNGLATTACHSHADERPROC>(wglGetProcAddress("glAttachShader"));
+    auto *link_prog = reinterpret_cast<PFNGLLINKPROGRAMPROC>(wglGetProcAddress("glLinkProgram"));
+    auto *use_prog = reinterpret_cast<PFNGLUSEPROGRAMPROC>(wglGetProcAddress("glUseProgram"));
+    auto *uniform_loc = reinterpret_cast<PFNGLGETUNIFORMLOCATIONPROC>(wglGetProcAddress("glGetUniformLocation"));
+    auto *uniform4f = reinterpret_cast<PFNGLUNIFORM4FPROC>(wglGetProcAddress("glUniform4f"));
+
+    GLuint tex = 0, fbo = 0, vao = 0;
+    glGenTextures(1, &tex);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gen_fbo(1, &fbo);
+    bind_fbo(GL_FRAMEBUFFER, fbo);
+    fbo_tex(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    glViewport(0, 0, 16, 16);
+
+    glClearColor(0.8f, 0.2f, 0.4f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    BYTE cleared[4] = {};
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, cleared);
+
+    const char *vs_src = "#version 330\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }";
+    const char *fs_src = "#version 330\nuniform vec4 u; out vec4 c; void main() { c = u; }";
+    GLuint vs = create_shader(GL_VERTEX_SHADER), fs = create_shader(GL_FRAGMENT_SHADER), prog = create_prog();
+    shader_source(vs, 1, &vs_src, nullptr), compile_shader(vs);
+    shader_source(fs, 1, &fs_src, nullptr), compile_shader(fs);
+    attach_shader(prog, vs), attach_shader(prog, fs), link_prog(prog), use_prog(prog);
+    uniform4f(uniform_loc(prog, "u"), 0.2f, 0.4f, 0.6f, 0.8f);
+    gen_vao(1, &vao), bind_vao(vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    BYTE drawn[4] = {};
+    glReadPixels(8, 8, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, drawn);
+    GLenum err = glGetError();
+    printf("OpenGL from x64: clear %02x%02x%02x%02x, uniform %02x%02x%02x%02x, err %x\n",
+           cleared[0], cleared[1], cleared[2], cleared[3], drawn[0], drawn[1], drawn[2], drawn[3], err);
+    wglMakeCurrent(nullptr, nullptr);
+    wglDeleteContext(gl);
+    ReleaseDC(w, dc);
+    DestroyWindow(w);
 }
 
 int main(int count, char **) {
@@ -328,5 +467,7 @@ int main(int count, char **) {
     int monitors = 0;
     EnumDisplayMonitors(nullptr, nullptr, monitor, reinterpret_cast<LPARAM>(&monitors));
     printf("called back: %d\n", monitors);
+    arm64ec_audio();
+    arm64ec_gl();
     return 0;
 }

@@ -10,6 +10,7 @@
 #include <stddef.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -843,6 +844,13 @@ int main(int argc, char** argv) {
     if (app.root[0] != '/')
         if (char* here = getcwd(nullptr, 0)) app.root = std::string(here) + "/" + app.root, std::free(here);
     signal(SIGPIPE, SIG_IGN);
+    // Desktop launchers often start with a soft limit of 1024 descriptors; raise it so pocketnt and the Windows
+    // programs it runs do not hit EMFILE while loading DLLs or databases.
+    rlimit nofile{};
+    if (getrlimit(RLIMIT_NOFILE, &nofile) == 0 && nofile.rlim_cur < nofile.rlim_max) {
+        const rlim_t want = std::min<rlim_t>(nofile.rlim_max, 65536);
+        if (want > nofile.rlim_cur) nofile.rlim_cur = want, setrlimit(RLIMIT_NOFILE, &nofile);
+    }
     bool given;
     const int door = only_one(app.root, files, given);
     if (given) return 0;
@@ -863,7 +871,23 @@ int main(int argc, char** argv) {
     if (!app.to) return app.fail(std::string("The window cannot be made: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(app.window, 640, 400);
     SDL_SetRenderVSync(app.to, 1);
-    if (SDL_Surface* icon = SDL_LoadPNG((app.home + "/pocketnt.png").c_str())) SDL_SetWindowIcon(app.window, icon), SDL_DestroySurface(icon);
+    SDL_Surface* icon = SDL_LoadPNG((app.home + "/pocketnt.png").c_str());
+    if (icon) SDL_SetWindowIcon(app.window, icon);
+    SDL_Tray* tray = nullptr;
+    SDL_TrayEntry* tray_toggle = nullptr;
+    if (!app.test && (tray = SDL_CreateTray(icon, "PocketNT"))) {
+        if (SDL_TrayMenu* tm = SDL_CreateTrayMenu(tray)) {
+            const auto push = [](void* p, SDL_TrayEntry*) {
+                SDL_Event e{};
+                e.type = g_event + 1, e.user.code = static_cast<Sint32>(reinterpret_cast<intptr_t>(p));
+                SDL_PushEvent(&e);
+            };
+            if ((tray_toggle = SDL_InsertTrayEntryAt(tm, -1, "Hide", SDL_TRAYENTRY_BUTTON))) SDL_SetTrayEntryCallback(tray_toggle, push, reinterpret_cast<void*>(3));
+            SDL_InsertTrayEntryAt(tm, -1, nullptr, SDL_TRAYENTRY_BUTTON);
+            if (SDL_TrayEntry* q = SDL_InsertTrayEntryAt(tm, -1, "Quit", SDL_TRAYENTRY_BUTTON)) SDL_SetTrayEntryCallback(q, push, reinterpret_cast<void*>(4));
+        }
+    }
+    if (icon) SDL_DestroySurface(icon);
     app.focused = SDL_GetWindowFlags(app.window) & SDL_WINDOW_INPUT_FOCUS;
 
     struct stat st{};
@@ -915,17 +939,34 @@ int main(int argc, char** argv) {
                 app.test_line(*s);
                 continue;
             }
+            if (e.user.code == 3) {
+                if (SDL_GetWindowFlags(app.window) & SDL_WINDOW_HIDDEN) {
+                    SDL_ShowWindow(app.window), SDL_RaiseWindow(app.window);
+                    if (tray_toggle) SDL_SetTrayEntryLabel(tray_toggle, "Hide");
+                } else {
+                    SDL_HideWindow(app.window);
+                    if (tray_toggle) SDL_SetTrayEntryLabel(tray_toggle, "Show");
+                }
+                continue;
+            }
+            if (e.user.code == 4) {
+                if (SDL_GetWindowFlags(app.window) & SDL_WINDOW_HIDDEN) SDL_ShowWindow(app.window), SDL_RaiseWindow(app.window);
+                app.close_window();
+                continue;
+            }
             for (size_t at = 0; at < s->size();) {
                 const size_t end = std::min(s->find('\n', at), s->size());
                 if (end > at) app.open(s->substr(at, end - at));
                 at = end + 1;
             }
-            SDL_RaiseWindow(app.window);
+            SDL_ShowWindow(app.window), SDL_RaiseWindow(app.window);
+            if (tray_toggle) SDL_SetTrayEntryLabel(tray_toggle, "Hide");
         }
         if (app.resize_at && SDL_GetTicks() >= app.resize_at) app.resize_at = 0, app.send(app.size());
         if (app.dirty && !app.leaving) app.draw();
     }
     if (app.session) app.session->end();
+    if (tray) SDL_DestroyTray(tray);
     SDL_Quit();
     return 0;
 }

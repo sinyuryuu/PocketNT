@@ -25,7 +25,9 @@
 #include "../log.hpp"
 #include "../spawn.hpp"
 #include "../vm.hpp"
+#include "draw.hpp"
 #include "gpu.hpp"
+#include "internal.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -235,6 +237,29 @@ NTSTATUS vk_query(Escape& e) {
     return st::SUCCESS;
 }
 
+NTSTATUS vk_present(Escape& e) {
+    if (!e.p) return st::INVALID_PARAMETER;
+    const auto* pw = gp<PresentWindow>(e.p);
+    if (!pw->hwnd || !pw->pixels || !pw->width || !pw->height || pw->pitch < pw->width * 4u)
+        return st::INVALID_PARAMETER;
+    const bool rgba = (pw->format == 37u || pw->format == 43u);  // VK_FORMAT_R8G8B8A8_UNORM / _SRGB
+    UserGuard lock;
+    Window* w = window(pw->hwnd);
+    if (!w) return st::INVALID_PARAMETER;
+    const Rect to{0, 0, w->client().width(), w->client().height()};
+    const Rect from{0, 0, static_cast<i32>(pw->width), static_cast<i32>(pw->height)};
+    if (to.empty() || from.empty()) return st::SUCCESS;
+    auto b = std::make_shared<Bitmap>();
+    b->width = static_cast<i32>(pw->width);
+    b->height = static_cast<i32>(pw->height);
+    b->dib_bits = pw->pixels;
+    b->dib_stride = static_cast<i32>(pw->pitch);
+    u64 h = window_dc(w, false);
+    if (auto d = dc_get(h)) put_frame(*d, to, *b, from, rgba);
+    release_dc(h);
+    return st::SUCCESS;
+}
+
 }  // namespace
 
 void vulkan_shutdown() {
@@ -261,6 +286,7 @@ NTSTATUS vulkan_escape(Escape& e) {
     switch (e.op) {
     case Escape::MapMemoryFd: return vk_map_memory_fd(e);
     case Escape::Query: return vk_query(e);
+    case Escape::Present: return vk_present(e);
     case Escape::Wake:
         syscall(SYS_futex, &header->sleeping, FUTEX_WAKE, 1, nullptr, nullptr, 0);
         return st::SUCCESS;

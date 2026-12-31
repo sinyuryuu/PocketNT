@@ -315,8 +315,13 @@ def main():
             shutil.copy2(os.path.join(sys32_stage, f), sys32)
 
     if os.path.exists(DRIVER):
-        for f in ("pntd3d.dll", "pntd3d64.dll", "pntui.dll", "pntui64.dll", "pntgl.dll", "pntgl64.dll"):  # for ARM64 programs, and for x64 ones
-            shutil.copy2(os.path.join(os.path.dirname(DRIVER), f), sys32)
+        for f in ("pntd3d.dll", "pntd3d64.dll", "pntui.dll", "pntui64.dll", "pntgl.dll", "pntgl64.dll", "pntvk.dll", "pntvk64.dll"):  # for ARM64 programs, and for x64 ones
+            src = os.path.join(os.path.dirname(DRIVER), f)
+            if os.path.exists(src):
+                shutil.copy2(src, sys32)
+        vk_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "driver", "vulkan", "pntvk.json")
+        if os.path.exists(vk_json):
+            shutil.copy2(vk_json, sys32)
     elif not a.small:
         print("warning: no %s (scripts/build_driver.sh): Direct3D will be drawn by WARP" % os.path.relpath(DRIVER))
     if os.path.exists(AUDIO):

@@ -5,8 +5,11 @@
 #pragma once
 
 #include "../common/vk_protocol.hpp"
-
+#ifdef __ANDROID__
+#include "../common/vk_loader.hpp"
+#else
 #include <vulkan/vulkan.h>
+#endif
 
 #include <cstdint>
 #include <vector>

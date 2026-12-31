@@ -34,6 +34,7 @@ struct Header {
     u32 level_11_1;          // the GPU has what feature level 11.1 asks for
     u64 timestamp_frequency;
     u8 formats[192];         // Features of each DXGI format
+    u32 wireframe;           // it draws only the edges of triangles if told so
     volatile u32 answers, answer;  // Remote: how many arenas were asked for and answered, and the number of the last one or 0
 };
 enum Features : u8 { Sampled = 1, Target = 2, Blendable = 4, Depth = 8, Vertex = 16, Storage = 32, NoBuffers = 64, Filtered = 128 };
@@ -106,7 +107,7 @@ struct ViewCmd : Command {
     u32 first, count;       // elements of a buffer; first layer and layers of an image (or depth slices)
     u32 mip, mips, flags;   // Uav flags: 1 raw, 2 append, 4 counter; Depth flags: 1 and 2 read-only
     Place counter;
-    u32 pad;
+    u32 swizzle;            // Texture: what red, green, blue and alpha read as, a byte each: 0 themselves, 1 nought, 2 one, 3 to 6 red to alpha
 };
 struct ShaderCmd : Command { u32 id, words, so_count, raster_stream; u32 so_stride[4]; /* code, then the stream output entries */ };
 struct StreamEntry { u8 stream, reg, first, count, slot, pad[3]; u32 offset; };
@@ -137,7 +138,7 @@ struct ScissorsCmd : Command { u32 count, pad; int32_t r[16][4]; };
 struct BlendStateCmd : Command { u32 id, mask; float factor[4]; };
 struct StreamTargetsCmd : Command { u32 buffer[4], offset[4]; Place counter[4]; };
 struct ClearCmd : Command { u32 view, flags; union { float f[4]; u32 u[4]; }; };  // flags: Depth 1 and stencil 2; UAVs: 1 as numbers
-struct ClearRectsCmd : Command { ClearCmd all; u32 count, pad; /* left, top, right, bottom of each */ };
+struct ClearRectsCmd : Command { ClearCmd all; /* of a depth buffer too, by its flags */ u32 count, pad; /* left, top, right, bottom of each */ };
 struct DrawCmd : Command { u32 count, instances, start; int32_t base; u32 first_instance, pad; };
 struct IndirectCmd : Command { u32 buffer, offset, indexed, pad; };
 struct DispatchCmd : Command { u32 x, y, z, pad; };

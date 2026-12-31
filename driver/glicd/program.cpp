@@ -158,7 +158,7 @@ bool link(Program& p, const glsl::Shader* v, const glsl::Shader* g, const glsl::
     for (auto& w : p.wide) w.reset();
     p.code.reset(), p.layouts.clear(), p.log.clear();
     if (!shaders_of(d, p, false)) return say("[pntgl] a program: %s", p.log.c_str()), false;
-    p.constants.reset();
+    p.constants.reset(), p.block_buffers.clear();
     if (p.l.uniform_bytes) {
         const D3D11_BUFFER_DESC b{UINT(p.l.uniform_bytes), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
         if (FAILED(d.device->CreateBuffer(&b, nullptr, p.constants.put()))) return p.log = "ERROR: too many uniforms\n", false;
@@ -175,11 +175,15 @@ void put(Program& p, const glsl::Leaf& f, int element, int count, const T* from,
             for (int row = 0; row < f.type.rows; ++row) {
                 const T v = turned ? from[row * f.type.cols + col] : from[col * f.type.rows + row];
                 u_char* to = p.uniforms.data() + f.offset + (element + e) * f.stride + col * 16 + row * 4;
-                if (f.type.base == Base::Float) { const float x = float(v); memcpy(to, &x, 4); }
-                else { const int x = f.type.base == Base::Bool ? v != T(0) : int(v); memcpy(to, &x, 4); }
+                if (f.type.base == Base::Float) {
+                    const float x = float(v);
+                    if (memcmp(to, &x, 4)) memcpy(to, &x, 4), p.dirty = true;
+                } else {
+                    const int x = f.type.base == Base::Bool ? v != T(0) : int(v);
+                    if (memcmp(to, &x, 4)) memcpy(to, &x, 4), p.dirty = true;
+                }
                 if (row == f.type.rows - 1 && col == f.type.cols - 1) from += f.type.size();
             }
-    p.dirty = true;
 }
 
 void APIENTRY LinkProgram(GLuint n) {
@@ -211,6 +215,7 @@ void ready(Program* p) {
     p->uniforms.assign(p->l.uniform_bytes, 0);
     p->units.assign(16, 0);
     p->block_binding.assign(p->l.blocks.size(), 0);
+    p->block_buffers.clear(), p->block_buffers.resize(p->l.blocks.size());
     for (size_t i = 0; i < p->l.blocks.size(); ++i) if (p->l.blocks[i].name.size()) p->block_binding[i] = 0;
     p->locations.clear(), p->leaf_at.clear(), p->sampler_at.clear();
     for (size_t i = 0; i < p->l.leaves.size(); ++i) {
@@ -532,11 +537,12 @@ Program::Shaders* shaders_of(Device& d, Program& p, bool swizzled) {
     if (s.fragment) return &s;
     const std::string first = swizzled ? "#define SWIZZLED\n" : "";
     std::string errors;
+    const Com<ID3DBlob> v = compile(first + p.l.vertex, "main", "vs_5_0", &errors);
+    const Com<ID3DBlob> g = v && !p.l.geometry.empty() ? compile(first + p.l.geometry, "main", "gs_5_0", &errors) : Com<ID3DBlob>();
+    if (!v || (!g && !p.l.geometry.empty())) return p.log = errors, nullptr;
     for (;;) {
         const std::string all = first + (p.no_gradients ? "#define NO_GRADIENTS\n" : "");
-        const Com<ID3DBlob> v = compile(all + p.l.vertex, "main", "vs_5_0", &errors), g = v && !p.l.geometry.empty() ? compile(all + p.l.geometry, "main", "gs_5_0", &errors) : Com<ID3DBlob>();
-        const bool good = v && (g || p.l.geometry.empty());
-        const Com<ID3DBlob> f = good ? compile(all + p.l.fragment, "main", "ps_5_0", &errors) : Com<ID3DBlob>();
+        const Com<ID3DBlob> f = compile(all + p.l.fragment, "main", "ps_5_0", &errors);
         if (f) {
             if (FAILED(d.device->CreateVertexShader(v->GetBufferPointer(), v->GetBufferSize(), nullptr, s.vertex.put())) ||
                 (g && FAILED(d.device->CreateGeometryShader(g->GetBufferPointer(), g->GetBufferSize(), nullptr, s.geometry.put()))) ||

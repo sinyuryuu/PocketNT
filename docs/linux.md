@@ -124,7 +124,7 @@ Nothing of this needs a change on an ordinary Debian, Ubuntu or Fedora.
 
 ## What does not work yet
 
-- Direct3D 9 and 12 are drawn by the processor, as on phones.
+- Direct3D 12 is drawn by the processor, as on phones.
 - Drivers, and what depends on them.
 - **The GPU has been tried with Mesa's software driver only**, and not with one of AMD, Intel or NVIDIA. [Tell us](https://github.com/everettjf/PocketNT/issues/new/choose) how yours does.
 

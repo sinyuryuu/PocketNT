@@ -81,18 +81,24 @@ jobs:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      POCKETNT_REQUIRE_ARM64EC: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - name: Install Ninja, Zig and the Android tools
+      - name: Install Ninja, Zig, llvm-mingw and the Android tools
         run: |
           sudo apt-get update -q && sudo apt-get install -yq ninja-build
           pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
           printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
           sudo chmod +x /usr/local/bin/zig && zig version
+          curl -fLsS -o /tmp/llvm-mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+          echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+          sudo mkdir -p /opt/llvm-mingw && sudo tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1 && rm /tmp/llvm-mingw.tar.xz
+          echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" "build-tools;36.0.0" "platforms;android-36" >/dev/null
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
       # This branch only: an app that goes beside the usual one, with one key for all of its builds, so that a new one updates it.
@@ -179,6 +185,7 @@ jobs:
     timeout-minutes: 40
     env:
       PNT_DIR: ${{ github.workspace }}/pnt
+      POCKETNT_REQUIRE_ARM64EC: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -203,6 +210,16 @@ jobs:
           pip install --break-system-packages ziglang==0.17.0 || pip install --break-system-packages ziglang
           printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null
           sudo chmod +x /usr/local/bin/zig
+          if [ ${{ matrix.cpu }} = arm64 ]; then
+            arch=aarch64 sum=8285046ceb5fb848bcdb8db2bdaef075725453b128ab339f8d4498140dd62eb5
+          else
+            arch=x86_64 sum=7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+          fi
+          curl -fLsS -o /tmp/llvm-mingw.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-$arch.tar.xz
+          echo "$sum  /tmp/llvm-mingw.tar.xz" | sha256sum -c -
+          sudo mkdir -p /opt/llvm-mingw && sudo tar -xJf /tmp/llvm-mingw.tar.xz -C /opt/llvm-mingw --strip-components=1 && rm /tmp/llvm-mingw.tar.xz
+          export PATH="/opt/llvm-mingw/bin:$PATH"
+          echo "/opt/llvm-mingw/bin" >> "$GITHUB_PATH"
           ./scripts/build_driver.sh
           ./scripts/build_shell.sh
       - name: Get Windows from Microsoft
@@ -215,12 +232,12 @@ jobs:
           rm windows.esd
           if [ ${{ matrix.cpu }} = x64 ]; then
             cp build/guest/pntshell64.exe pnt/rootfs/Windows/System32/pntshell.exe
-            for d in d3d audio sxs vk; do
-              cp build/guest/pnt${d}64.dll pnt/rootfs/Windows/System32/pnt$d.dll
+            for d in d3d audio sxs ui gl vk; do
+              cp build/guest/x64/pnt$d.dll pnt/rootfs/Windows/System32/pnt$d.dll
               cp build/guest/pnt${d}32.dll pnt/rootfs/Windows/SysWOW64/pnt$d.dll
             done
           else
-            cp build/guest/pntshell.exe build/guest/pntd3d.dll build/guest/pntaudio.dll build/guest/pntsxs.dll build/guest/pntvk.dll pnt/rootfs/Windows/System32/
+            cp build/guest/pntshell.exe build/guest/pnt{d3d,audio,sxs,ui,gl,vk}{,64}.dll pnt/rootfs/Windows/System32/
           fi
           df -h .
       - name: It starts

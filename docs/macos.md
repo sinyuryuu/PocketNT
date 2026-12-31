@@ -125,7 +125,7 @@ The new app gives Windows its new drivers when you open it. Who uses the command
 
 ## What does not work yet
 
-- Direct3D 9 and 12 are drawn by the processor, as on phones, and so is all that the command's programs draw. Programs that need Vulkan do not run.
+- Direct3D 12 is drawn by the processor, as on phones, and so is all that the command's programs draw. Programs that need Vulkan do not run.
 - Metal has no border colors of a program's own for textures, only black, white and transparent ones.
 - That Windows stands still while the Mac sleeps, and has the right time afterwards, is tested by stopping all of it for a minute. How it
   is after a night with the lid closed has not been tried.

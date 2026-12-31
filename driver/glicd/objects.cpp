@@ -8,13 +8,16 @@ namespace gl {
 ID3D11Buffer* Buffer::on_gpu(Device& d) {
     if (data.empty()) return nullptr;
     if (!gpu) {
+        const bool aligned = (data.size() & 3) == 0;
         D3D11_BUFFER_DESC b{UINT(data.size() + 3) & ~3u, D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER | D3D11_BIND_INDEX_BUFFER | D3D11_BIND_SHADER_RESOURCE, 0, 0, 0};
-        if (FAILED(d.device->CreateBuffer(&b, nullptr, gpu.put()))) return nullptr;
-        dirty_from = 0, dirty_to = data.size();
+        const D3D11_SUBRESOURCE_DATA init{data.data(), 0, 0};
+        if (FAILED(d.device->CreateBuffer(&b, aligned ? &init : nullptr, gpu.put()))) return nullptr;
+        dirty_from = 0, dirty_to = aligned ? 0 : data.size();
     }
     if (dirty_from < dirty_to) {
+        const bool all = dirty_from == 0 && dirty_to == data.size() && (data.size() & 3) == 0;
         const D3D11_BOX box{UINT(dirty_from), 0, 0, UINT(dirty_to), 1, 1};
-        d.context->UpdateSubresource(gpu.get(), 0, &box, data.data() + dirty_from, 0, 0);
+        d.context->UpdateSubresource(gpu.get(), 0, all ? nullptr : &box, data.data() + dirty_from, 0, 0);
         dirty_from = dirty_to = 0;
     }
     return gpu.get();

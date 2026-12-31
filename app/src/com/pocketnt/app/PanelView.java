@@ -25,6 +25,7 @@ import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
+import android.view.inputmethod.InputMethodSubtype;
 import android.widget.OverScroller;
 
 import java.util.Map;
@@ -401,6 +402,7 @@ final class PanelView extends View {
         float size = dp(26 + 6 * z) * pointerSize / 100;  // as large as Android's own for a mouse, unless the user wants another
         boolean pressed = virtualButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil;
         cursorArt.draw(canvas, cursorShape, x, y, size, pressed ? 0.9f : 1f);
+        CursorArt.turn(this, cursorShape);
     }
 
     interface PointerSeen {
@@ -1820,9 +1822,10 @@ final class PanelView extends View {
 
     /** The keyboard comes up when the user has touched a text field, and goes when it loses the caret. */
     private void matchKeyboard() {
-        if (onlyAsked || externalTouchpad) return;
         Configuration c = getResources().getConfiguration();
-        if (c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO) return;
+        boolean keys = c.keyboard == Configuration.KEYBOARD_QWERTY && c.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO;
+        composeKeys(keys && !externalTouchpad && !caret.isEmpty() && composes());
+        if (onlyAsked || externalTouchpad || keys) return;
         if (caret.isEmpty()) {
             if (byItself && keyboardWanted) showKeyboard(false);
             byItself = false;
@@ -1834,15 +1837,31 @@ final class PanelView extends View {
         }
     }
 
+    private boolean composingKeys;  // the letters of a keyboard with keys go to the input method first, and none is on the screen
+
+    private void composeKeys(boolean on) {
+        if (composingKeys == on) return;
+        if (!on && !composing.isEmpty() && link != null) composed(composing);
+        composingKeys = on;
+        if (!keyboardWanted) getContext().getSystemService(InputMethodManager.class).restartInput(this);
+    }
+
+    /** Whether the input method makes characters of several letters. Those that do not say their language may. */
+    private boolean composes() {
+        InputMethodSubtype s = getContext().getSystemService(InputMethodManager.class).getCurrentInputMethodSubtype();
+        String tag = s == null ? "" : s.getLanguageTag().isEmpty() ? s.getLocale() : s.getLanguageTag();
+        return tag.isEmpty() || tag.matches("(?i)(zh|cmn|yue|wuu|nan|hak|bo|ii|ug|ja|ko|vi|th|km|lo|my|am|ti|si|hi|bn|mr|ne|gu|pa|ta|te|kn|ml|or|as|sa|ur)([-_].*)?");
+    }
+
     /** Without a wish for the keyboard a tap on the desktop is only a click. */
     @Override
     public boolean onCheckIsTextEditor() {
-        return keyboardWanted;
+        return keyboardWanted || composingKeys;
     }
 
     @Override
     public InputConnection onCreateInputConnection(EditorInfo out) {
-        if (!keyboardWanted) return null;
+        if (!keyboardWanted && !composingKeys) return null;
         out.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
                 | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
         out.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_EXTRACT_UI
@@ -1910,6 +1929,8 @@ final class PanelView extends View {
         if (event.getAction() == KeyEvent.ACTION_UP) return held.containsKey(keyCode) && onKeyUp(keyCode, event);
         if (layoutSwitchChord(event)) {
             link.key(0, true);  // cancel a tap of Alt or a pending Windows chord even if the IME takes Space
+            removeCallbacks(matchKeyboard);
+            postDelayed(matchKeyboard, 500);  // the next one may be of another kind
             return false;
         }
         // Either key can come first. If the IME takes Shift, Windows only sees Alt or Ctrl.
@@ -1918,7 +1939,7 @@ final class PanelView extends View {
                 || keyCode == KeyEvent.KEYCODE_CTRL_LEFT || keyCode == KeyEvent.KEYCODE_CTRL_RIGHT)
             return onKeyDown(keyCode, event);
         if (!composing.isEmpty() || virtualKey(keyCode) == 0) return false;
-        if (keyboardWanted && !commandHeld(event)
+        if ((keyboardWanted || composingKeys) && !commandHeld(event)
                 && (keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_CAPS_LOCK || event.getUnicodeChar() != 0))
             return false;
         return onKeyDown(keyCode, event);

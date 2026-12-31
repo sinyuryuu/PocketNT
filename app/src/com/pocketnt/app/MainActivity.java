@@ -212,8 +212,9 @@ public final class MainActivity extends PanelActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == Setup.PICK && result == RESULT_OK && data != null && data.getData() != null && setup != null)
-            setup.picked(data.getData());
+        if (result != RESULT_OK || data == null || data.getData() == null) return;
+        if (request == Setup.PICK && setup != null) setup.picked(data.getData());
+        else if (request == VulkanDrivers.PICK) VulkanDrivers.picked(this, data.getData());
     }
 
     // ---- The desktop ----
@@ -289,7 +290,9 @@ public final class MainActivity extends PanelActivity {
         View storage = barButton(R.string.bar_storage, R.drawable.ic_menu_storage, this::askForStorage);
         storage.setVisibility(Older.mayUseFiles(this) ? View.GONE : View.VISIBLE);
         barButton(R.string.bar_features, R.drawable.ic_menu_features, () -> Services.show(this));
-        if (Programs32.missing(session.kernel)) barButton(R.string.bar_32, R.drawable.ic_menu_chip, () -> Programs32.show(this));
+        driverLine = barButton(R.string.bar_driver, R.drawable.ic_menu_chip, () -> VulkanDrivers.show(this));
+        matchDriver();
+        if (Programs32.missing(session.kernel)) barButton(Programs32.title(session.kernel), R.drawable.ic_menu_chip, () -> Programs32.show(this));
         usbLine = barButton(R.string.bar_usb_optical, R.drawable.ic_menu_features, this::connectUsbOptical);
         addCaptureButton();
         if (Language.canChoose()) barButton(R.string.language_app, R.drawable.ic_menu_language, () -> Language.choose(this));
@@ -306,12 +309,20 @@ public final class MainActivity extends PanelActivity {
 
     @Override
     protected void showBar(boolean on) {
-        if (on) matchUpdate();
+        if (on) {
+            matchUpdate();
+            matchDriver();
+        }
         if (on && usbLine != null) usbLine.setVisibility(UsbOptical.findDrives(this).isEmpty() ? View.GONE : View.VISIBLE);
         super.showBar(on);
     }
 
-    private TextView updateCard, updateLine;
+    private TextView updateCard, updateLine, driverLine;
+
+    void matchDriver() {
+        if (driverLine != null)
+            driverLine.setText(twoLines(getString(R.string.bar_driver), VulkanDrivers.activeLabel(this)));
+    }
 
     /** A newer version that is known of stays in the menu until it is installed, whatever was said to the question. */
     private void matchUpdate() {
@@ -489,7 +500,9 @@ public final class MainActivity extends PanelActivity {
 
     private void launch(String program, Runnable then) {
         Gpu.ask(this, () -> {
-            if (isDestroyed() || panel == null || !start(program)) return;
+            if (isDestroyed() || panel == null) return;
+            matchDriver();
+            if (!start(program)) return;
             if (then != null) then.run();
         });
     }

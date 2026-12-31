@@ -1,0 +1,5 @@
+events asked for 20000 times: 0 refused, as quick as before: yes
+at once: sent 500, received 500
+room for 8192: yes
+room for 1048576: yes
+[exit 0]

@@ -42,62 +42,83 @@ bool Client::connect() {
     if (!g_escape || !escape(gpu::Escape::Connect, 0, b, p)) return false;
     header_ = reinterpret_cast<gpu::Header*>(p);
     ring_ = reinterpret_cast<u8*>(p) + gpu::kHeader;
-    head_ = header_->head;
+    head_ = published_head_ = __atomic_load_n(&header_->head, __ATOMIC_ACQUIRE);
+    cached_tail_ = __atomic_load_n(&header_->tail, __ATOMIC_ACQUIRE);
+    cached_completed_ = __atomic_load_n(&header_->completed, __ATOMIC_ACQUIRE);
+    serial_ = __atomic_load_n(&header_->submitted, __ATOMIC_ACQUIRE) + 1;
     wait_wakes_ = (b & 1) != 0;
+    used_.resize(8192);
+    for (auto& pool : pools_)
+        for (auto& fl : pool.free) fl.reserve(256);
     return true;
 }
 
+static Client* g_client = nullptr;
+BOOL WINAPI Client::init_once(PINIT_ONCE, void*, void**) {
+    auto* c = new Client;
+    if (c->connect()) g_client = c;
+    else delete c;
+    return TRUE;
+}
+
 Client* Client::get() {
-    static SRWLOCK once = SRWLOCK_INIT;
-    static Client* client = nullptr;
-    AcquireSRWLockExclusive(&once);
-    if (!client) {
-        auto* c = new Client;
-        if (c->connect()) client = c;
-        else delete c;
-    }
-    ReleaseSRWLockExclusive(&once);
-    return client;
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    InitOnceExecuteOnce(&once, &Client::init_once, nullptr, nullptr);
+    return g_client;
+}
+
+void Client::publish() {
+    if (published_head_ == head_) return;
+    __atomic_store_n(&header_->head, head_, __ATOMIC_RELEASE);
+    published_head_ = head_;
 }
 
 void Client::wake() {
+    publish();
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
-    if (!header_->sleeping) return;
+    if (!__atomic_load_n(&header_->sleeping, __ATOMIC_RELAXED) || !__atomic_exchange_n(&header_->sleeping, 0u, __ATOMIC_RELAXED)) return;
     u32 b = 0;
     u64 p = 0;
-    header_->sleeping = 0;
     escape(gpu::Escape::Wake, 0, b, p);
 }
 
 void* Client::reserve(u32 size) {
+    auto wait_room = [&](u32 need) {
+        if (gpu::kRingSize - (head_ - cached_tail_) >= need) return;
+        cached_tail_ = __atomic_load_n(&header_->tail, __ATOMIC_ACQUIRE);
+        for (int spins = 0; gpu::kRingSize - (head_ - cached_tail_) < need; ++spins) {
+            wake();
+            if (lost()) header_->tail = head_, cached_tail_ = head_;  // nobody reads: what is written does not matter
+            else if (spins > 100) Sleep(1);
+            else YieldProcessor();
+            cached_tail_ = __atomic_load_n(&header_->tail, __ATOMIC_ACQUIRE);
+        }
+    };
     u32 at = head_ & (gpu::kRingSize - 1), left = gpu::kRingSize - at;
-    u32 need = size > left ? left + size : size;
-    for (int spins = 0; gpu::kRingSize - (head_ - __atomic_load_n(&header_->tail, __ATOMIC_ACQUIRE)) < need; ++spins) {
-        wake();
-        if (header_->lost) header_->tail = head_;  // nobody reads: what is written does not matter
-        else if (spins > 100) Sleep(1);
-        else YieldProcessor();
-    }
     if (size > left) {
+        wait_room(left);
         auto* pad = reinterpret_cast<gpu::Command*>(ring_ + at);
         pad->op = gpu::Op::Pad;
         pad->size = left;
         head_ += left;
         at = 0;
     }
+    wait_room(size);
     pending_ = size;
     return ring_ + at;
 }
 
 void Client::push() {
     head_ += pending_;
-    __atomic_store_n(&header_->head, head_, __ATOMIC_RELEASE);
+    // A kilobyte at a time, so the Vulkan process works alongside without sharing the cache line of head on every command.
+    if (head_ - published_head_ >= 1024) wake();
 }
 
 u32 Client::flush(bool wake_now) {
     auto* c = command<gpu::FlushCmd>(gpu::Op::Flush);
     c->serial = serial_;
-    push();
+    head_ += pending_;
+    publish();
     __atomic_store_n(&header_->submitted, serial_, __ATOMIC_RELEASE);
     if (wake_now) wake();
     return serial_++;
@@ -105,8 +126,15 @@ u32 Client::flush(bool wake_now) {
 
 bool Client::wait(u32 serial) {
     const bool flushed = int(serial - serial_) >= 0;
-    if (flushed) flush(!wait_wakes_);
-    if (flushed) __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (!flushed && done(serial)) return true;
+    if (flushed) {
+        flush(!wait_wakes_);
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    } else if (published_head_ != head_) {
+        publish();
+        __atomic_thread_fence(__ATOMIC_SEQ_CST);
+        if (!wait_wakes_) wake();
+    }
     if (!__atomic_load_n(&header_->sleeping, __ATOMIC_RELAXED)) {
         for (int i = 0; i < 500; ++i) {
             if (done(serial)) return true;
@@ -114,7 +142,7 @@ bool Client::wait(u32 serial) {
         }
     }
     while (!done(serial)) {
-        if (header_->lost) return false;
+        if (lost()) return false;
         u32 b = 1000;
         u64 p = 0;
         escape(gpu::Escape::Wait, serial, b, p);
@@ -125,7 +153,7 @@ bool Client::wait(u32 serial) {
 u32 Client::add_arena(gpu::ArenaKind kind, u64 size) {
     u32 b = 0;
     u64 p = size;
-    if (header_->lost || !escape(gpu::Escape::AddArena, kind, b, p)) {
+    if (lost() || !escape(gpu::Escape::AddArena, kind, b, p)) {
         say("[pntd3d] no memory for %u MB", u32(size >> 20));
         return 0;
     }
@@ -135,8 +163,13 @@ u32 Client::add_arena(gpu::ArenaKind kind, u64 size) {
 }
 
 void Client::reclaim() {
-    while (used_at_ < used_.size() && done(used_[used_at_].serial)) {
-        const Slice& s = used_[used_at_++].slice;
+    if (!used_count_) return;
+    cached_completed_ = __atomic_load_n(&header_->completed, __ATOMIC_ACQUIRE);
+    const u32 mask = u32(used_.size() - 1);
+    while (used_count_ && int(cached_completed_ - used_[used_head_].serial) >= 0) {
+        const Slice s = used_[used_head_].slice;
+        used_head_ = (used_head_ + 1) & mask;
+        --used_count_;
         used_bytes_ -= s.size;
         Pool& p = pools_[s.kind];
         if (s.size <= kLargest) {
@@ -155,8 +188,6 @@ void Client::reclaim() {
         if (i + 1 < p.big.size()) join(i);
         if (i > 0) join(i - 1);
     }
-    if (used_at_ == used_.size()) used_.clear(), used_at_ = 0;
-    else if (used_at_ > 4096) used_.erase(used_.begin(), used_.begin() + long(used_at_)), used_at_ = 0;
 }
 
 Slice Client::take(u32 size, gpu::ArenaKind kind) {
@@ -167,7 +198,7 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
         size = 1u << c;
         auto& f = p.free[c - 8];
         if (f.empty()) reclaim();
-        if (f.empty() && used_bytes_ > 256u << 20) wait(used_[used_at_].serial), reclaim();
+        if (f.empty() && used_bytes_ > 256u << 20 && used_count_) wait(used_[used_head_].serial), reclaim();
         if (!f.empty()) {
             Slice s = f.back();
             f.pop_back();
@@ -200,7 +231,7 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
         }
         if (pass == 0) {
             reclaim();
-            if (used_bytes_ > 256u << 20) wait(used_[used_at_].serial), reclaim();
+            if (used_bytes_ > 256u << 20 && used_count_) wait(used_[used_head_].serial), reclaim();
         } else if (pass == 1) {
             u32 room = size > kArena - gpu::kArenaTail ? size : kArena - gpu::kArenaTail;
             u32 a = add_arena(kind, u64(room) + gpu::kArenaTail);
@@ -213,7 +244,21 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
 
 void Client::give(const Slice& s) {
     if (!s) return;
-    used_.push_back({s, serial_});
+    if (used_count_ == used_.size()) {
+        reclaim();
+        if (used_count_ == used_.size()) {
+            const size_t old_cap = used_.size();
+            std::vector<Used> grown(old_cap * 2);
+            const u32 mask = u32(old_cap - 1);
+            for (u32 i = 0; i < used_count_; ++i) grown[i] = used_[(used_head_ + i) & mask];
+            used_.swap(grown);
+            used_head_ = 0;
+            used_tail_ = used_count_;
+        }
+    }
+    used_[used_tail_] = {s, serial_};
+    used_tail_ = (used_tail_ + 1) & u32(used_.size() - 1);
+    ++used_count_;
     used_bytes_ += s.size;
 }
 

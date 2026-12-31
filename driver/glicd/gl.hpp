@@ -50,6 +50,7 @@ struct Device {
     Com<IDXGIFactory> factory;
     std::string name;                    // of the GPU
     const void* last = nullptr;          // the context whose state is set
+    bool driver_constants_bound = false;
     Com<ID3D11VertexShader> over_all;    // a triangle over everything
     Com<ID3D11PixelShader> turned;       // the picture upside down
     Com<ID3D11PixelShader> part, part_of_depth, part_of_many;  // from another place of another picture
@@ -75,7 +76,7 @@ struct Surface {
     int format = 0, width = 0, height = 0, interval = 1;
     Com<IDXGISwapChain> chain;
     Com<ID3D11Texture2D> color, depth;
-    Com<ID3D11RenderTargetView> target;
+    Com<ID3D11RenderTargetView> back_target, target;
     Com<ID3D11ShaderResourceView> view;
     Com<ID3D11DepthStencilView> depth_view;
     Com<ID3D11ShaderResourceView> depth_seen;
@@ -124,8 +125,16 @@ struct Program {
     Com<ID3D11GeometryShader> wide[2];    // for points and lines
     bool no_gradients = false;
     Com<ID3D11Buffer> constants;
+    struct BlockBuffer { Com<ID3D11Buffer> gpu; std::vector<u_char> bytes; };
+    std::vector<BlockBuffer> block_buffers;
     Com<ID3DBlob> code;                   // of the vertex shader, for the layouts
-    std::map<std::string, Com<ID3D11InputLayout>> layouts;
+    struct LayoutKey {
+        u_char n = 0, at[16] = {};
+        u_short format[16] = {};
+        UINT divisor[16] = {};
+        bool operator==(const LayoutKey&) const = default;
+    };
+    std::vector<std::pair<LayoutKey, Com<ID3D11InputLayout>>> layouts;
     std::vector<std::pair<int, int>> old;  // leaves with OpenGL's own values, and which
     u_int old_seen = 0;
     const void* old_from = nullptr;

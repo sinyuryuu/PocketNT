@@ -93,7 +93,16 @@ u32 blank_lines(u32 height) { return height / 24 + 1; }
 u64 memory_for_pictures() { return host_memory().total / 2; }
 
 // A phone's GPU has no memory of its own. Games ask for some all the same, as a PC's sets some aside: with none, DirectDraw tells of 32 MB.
-u64 memory_aside() { return std::min<u64>(host_memory().total / 8, 1ull << 30) & ~u64{0xFFFFF}; }
+// A graphics card of a computer has, and says how much.
+u64 memory_aside() {
+    if (auto& g = host_gpu_info(); g.valid && g.device_type == 2) {  // VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+        u64 most = 0;
+        for (auto& h : g.heaps)
+            if (h.flags & 1) most = std::max(most, h.size);  // VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
+        if (most) return most & ~u64{0xFFFFF};
+    }
+    return std::min<u64>(host_memory().total / 8, 1ull << 30) & ~u64{0xFFFFF};
+}
 
 void put(u64 at, std::u16string_view v) {
     std::memcpy(gp<void>(at), v.data(), v.size() * 2);
@@ -188,14 +197,18 @@ NTSYS(NtGdiDdDDIOpenAdapterFromLuid) {
     *gp<u32>(p + 8) = *gp<u32>(p) == kGpuLuidLow ? kGpu : kAdapter;
     return st::SUCCESS;
 }
-// D3DKMT_OPENADAPTERFROMHDC {hDc, hAdapter@8 out, LUID@0xC out, source@0x14 out}. Direct3D 9 finds its adapter
-// this way. It gets WARP, which has Direct3D 9's driver interface too: the GPU's driver is for 10 and 11.
+// D3DKMT_OPENADAPTERFROMHDC {hDc, hAdapter@8 out, LUID@0xC out, source@0x14 out}. Direct3D 9 and DirectDraw find their adapter
+// this way: the GPU if there is one, as with 10 and 11. POCKETNT_D3D9=warp has the processor draw.
 NTSYS(NtGdiDdDDIOpenAdapterFromHdc) {
     u64 p = c.arg(0);
     if (!p) return st::INVALID_PARAMETER;
-    *gp<u32>(p + 8) = kAdapter;
-    gp<u32>(p + 0xC)[0] = kLuidLow;
-    gp<u32>(p + 0xC)[1] = 0;
+    static const bool gpu = [] {
+        const char* v = std::getenv("POCKETNT_D3D9");
+        return !(v && *v == 'w') && have_gpu();
+    }();
+    *gp<u32>(p + 8) = gpu ? kGpu : kAdapter;
+    gp<u32>(p + 0xC)[0] = gpu ? kGpuLuidLow : kLuidLow;
+    gp<u32>(p + 0xC)[1] = kLuidHigh;
     *gp<u32>(p + 0x14) = 0;
     return st::SUCCESS;
 }
@@ -236,7 +249,7 @@ struct Mode {  // D3DKMT_DISPLAYMODE, which has grown by a word at the end
 };
 static_assert(sizeof(Mode) == 0x2C);
 static Mode mode_of(i32 w, i32 h, u32 format) {
-    return {u32(w), u32(h), format, 60, {60, 1}, 1 /*progressive*/, 1 /*upright*/, 0, 1 /*the monitor can*/, 0};
+    return {u32(w), u32(h), format, refresh_rate(), {refresh_rate(), 1}, 1 /*progressive*/, 1 /*upright*/, 0, 1 /*the monitor can*/, 0};
 }
 
 // D3DKMT_QUERYADAPTERINFO {hAdapter, type, data, size:32}
@@ -265,7 +278,7 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
         return st::SUCCESS;
     case 1:  // UMDRIVERNAME {version, name[260]}
         if (size < 0x20C) return st::BUFFER_TOO_SMALL;
-        if (gpu && *gp<u32>(data) > 2) return 0xC000000F;  // for Direct3D 10 and 11 only. STATUS_NO_SUCH_FILE
+        if (gpu && *gp<u32>(data) > 2) return 0xC000000F;  // for Direct3D 9, 10 and 11 only. STATUS_NO_SUCH_FILE
         put(data + 4, gpu ? u"C:\\Windows\\System32\\pntd3d.dll" : u"C:\\Windows\\System32\\d3d10warp.dll");
         return st::SUCCESS;
     case 2: {  // UMOPENGLINFO {name[260], version, flags}: what opengl32.dll loads for OpenGL after 1.1
@@ -372,6 +385,28 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
                 return answer(u"PocketNT");
             }
             if (want == u"HARDWAREINFORMATION.DACTYPE") return answer(gpu ? u"Integrated" : u"Software");
+            if (gpu && vulkan_offered()) {
+                // VulkanDriverName is queried as REG_MULTI_SZ (double-null-terminated)
+                // by the Khronos Vulkan loader; return exact REG_MULTI_SZ framing when requested.
+                auto answer_multi = [&](const std::u16string& value) -> NTSTATUS {
+                    const u32 bytes = static_cast<u32>((value.size() + 2) * 2);
+                    *gp<u32>(data + 0x218) = bytes;
+                    if (bytes > room) {
+                        *gp<u32>(data + 0x21C) = 1;
+                        return st::SUCCESS;
+                    }
+                    std::memcpy(gp<void>(out), value.c_str(), (value.size() + 1) * 2);
+                    *gp<u16>(out + (value.size() + 1) * 2) = 0;
+                    *gp<u32>(data + 0x21C) = 0;
+                    return st::SUCCESS;
+                };
+                if (want == u"VULKANDRIVERNAME") {
+                    ResolvedPath rp;
+                    if (nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\System32\\pntvk.json", rp)) && rp.exists)
+                        return answer_multi(u"C:\\Windows\\System32\\pntvk.json");
+                }
+                // VulkanDriverNameWow is intentionally omitted until 32-bit x86 pntvk32.dll is stable.
+            }
         }
         *gp<u32>(data + 0x218) = 0;
         *gp<u32>(data + 0x21C) = 2;  // D3DDDI_QUERYREGISTRY_STATUS_FAIL
@@ -529,7 +564,7 @@ NTSYS(NtUserQueryDisplayConfig) {
     u32& n = *gp<u32>(c.arg(1));
     if (n < 1) return st::BUFFER_TOO_SMALL;
     n = 1;
-    const u32 w = u32(screen()->width), h = u32(screen()->height), all_w = w + 160, all_h = h + blank_lines(h), rate = all_w * all_h * 60;
+    const u32 w = u32(screen()->width), h = u32(screen()->height), all_w = w + 160, all_h = h + blank_lines(h), rate = all_w * all_h * refresh_rate();
     struct Path {
         u32 valid[2], unknown0[2], luid[2], source, target;
         u32 pixel_rate[2], lines[2], pictures[2], active[2], total[2], standard, order;  // DISPLAYCONFIG_VIDEO_SIGNAL_INFO
@@ -542,7 +577,7 @@ NTSYS(NtUserQueryDisplayConfig) {
     q.target = kTarget;
     q.pixel_rate[0] = rate;
     q.lines[0] = rate, q.lines[1] = all_w;
-    q.pictures[0] = 60, q.pictures[1] = 1;
+    q.pictures[0] = refresh_rate(), q.pictures[1] = 1;
     q.active[0] = w, q.active[1] = h, q.total[0] = all_w, q.total[1] = all_h;
     q.standard = 255, q.order = 1;  // none, progressive
     q.technology = 0x80000000;      // built in
@@ -644,7 +679,7 @@ NTSYS(NtUserDisplayConfigGetDeviceInfo) {
             gp<Rect>(p + 0x66C)[0] = {0, 0, i32(w), i32(h)};
             put(p + 0x67C, u"\\\\.\\DISPLAY1");
             // {target, in use, width, height, format, pictures a second x 2, rotation, scaling, rectangle, .., bits a channel}
-            const u32 shown[] = {kTarget, 1, w, h, 4, 60, 1, 1, 1, 0, 0, w, h, 0, 0, 8};
+            const u32 shown[] = {kTarget, 1, w, h, 4, refresh_rate(), 1, 1, 1, 0, 0, w, h, 0, 0, 8};
             std::memcpy(gp<void>(p + 0x77C), shown, sizeof shown);
             // Red, green, blue and white of sRGB in 1/1024; the darkest, the brightest and the brightest whole picture in 1/10000 nit.
             const u32 colours[] = {655, 338, 307, 614, 154, 61, 320, 337, 5000, 2700000, 2700000};
@@ -862,7 +897,7 @@ static u64 give_back(std::vector<std::shared_ptr<Semaphore>> places, u64 chain, 
     const u64 now = display_clock();
     if (last.size() > 32) std::erase_if(last, [&](auto& l) { return l.second < now; });
     u64& until = last[chain];
-    until = std::max(now, until + pictures * kPicture);
+    until = std::max(now, until + pictures * picture_time());
     const u64 seen = until;
     if (places.empty()) return seen;
     kept.emplace(seen, std::move(places));
@@ -926,7 +961,7 @@ static u64 frame_done(u64 p) {
     if (auto f = !whose && chain ? shown_frame(*gp<u64>(p + 0x180)) : nullptr) whose = 1ull << 63 | f->surface;
     const u64 seen = give_back(std::move(places), whose, interval);
     // The object of a chain may be there and the program not wait for it: then it has more under way than there are places.
-    return interval ? seen - std::min(seen, (waited ? kMostFrames : kFrames - 1) * interval * kPicture) : 0;
+    return interval ? seen - std::min(seen, (waited ? kMostFrames : kFrames - 1) * interval * picture_time()) : 0;
 }
 
 // Memory for a frame, of an earlier one of the same size if there is one: new memory for each has to be cleared by
@@ -1221,12 +1256,12 @@ NTSYS(NtGdiDdDDIPresent) {
 }
 
 // D3DKMT_GETSCANLINE {hAdapter, source, in the vertical blank:8 @8 out, line@0xC out}: Direct3D 9 asks until
-// the picture is where it wants to present. There is no such beam: a clock tells, at 60 pictures a second.
+// the picture is where it wants to present. There is no such beam: a clock tells, at refresh_rate().
 NTSYS(NtGdiDdDDIGetScanLine) {
     u64 p = c.arg(0);
     if (!p || !is_adapter(*gp<u32>(p))) return st::INVALID_PARAMETER;
     u64 height = static_cast<u64>(screen()->height), blank = blank_lines(u32(height));
-    u64 line = display_clock() % kPicture * (height + blank) / kPicture;
+    u64 line = display_clock() % picture_time() * (height + blank) / picture_time();
     *gp<u8>(p + 8) = line >= height;
     *gp<u32>(p + 0xC) = static_cast<u32>(line >= height ? 0 : line);
     return st::SUCCESS;
@@ -1238,7 +1273,7 @@ NTSYS(NtGdiDdDDIWaitForVerticalBlankEvent) {
     u64 p = c.arg(0);
     if (!p || !is_adapter(*gp<u32>(p)) || *gp<u32>(p + 8)) return st::INVALID_PARAMETER;
     const u64 now = display_clock(), height = static_cast<u64>(screen()->height), all = height + blank_lines(u32(height));
-    const u64 blank = now / kPicture * kPicture + kPicture * height / all, until = blank > now ? blank : blank + kPicture;
+    const u64 blank = now / picture_time() * picture_time() + picture_time() * height / all, until = blank > now ? blank : blank + picture_time();
     sleep_until(until);
     return st::SUCCESS;
 }
@@ -1332,7 +1367,7 @@ NTSYS(NtGdiDdDDIEscape) {
     if (code == 4) return st::SUCCESS;
     if (*gp<u32>(p) == kGpu && have_gpu() && code == ::gpu::Escape::kMagic && size >= sizeof(::gpu::Escape))
         return gpu_escape(*gp<::gpu::Escape>(data));
-    if (*gp<u32>(p) == kGpu && vulkan_available() && code == ::pntvk::Escape::kMagic && size >= sizeof(::pntvk::Escape))
+    if (*gp<u32>(p) == kGpu && have_gpu() && vulkan_available() && code == ::pntvk::Escape::kMagic && size >= sizeof(::pntvk::Escape))
         return vulkan_escape(*gp<::pntvk::Escape>(data));
     PN_INFO("[dxgk] escape type %u code %x, %u bytes, is not known", gp<u32>(p)[2], code, size);
     return st::NOT_SUPPORTED;

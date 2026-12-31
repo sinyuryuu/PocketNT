@@ -34,15 +34,17 @@ final class Older {
 
     /** The window reaches below Android's bars. Before its content is set. */
     static void wholeScreen(Window w) {
+        // Beside the camera, too. Without this, Android 11 to 14 leave a black bar there in landscape.
+        WindowManager.LayoutParams p = w.getAttributes();
+        p.layoutInDisplayCutoutMode = TEN ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        w.setAttributes(p);
         if (!TEN) {
             w.setDecorFitsSystemWindows(false);
             return;
         }
         // A window with this flag does not hear of the keyboard; hideBars() does the same without it.
         w.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-        WindowManager.LayoutParams p = w.getAttributes();
-        p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-        w.setAttributes(p);
         add(w, View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
     }
 

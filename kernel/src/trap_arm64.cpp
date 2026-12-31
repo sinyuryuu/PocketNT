@@ -358,7 +358,7 @@ static bool emulate_sysreg(ucontext_t* uc) {
 
 // The kernel does the work of an instruction this processor does not have (oldcpu.hpp). A fault meanwhile is the program's.
 struct Stand {
-    sigjmp_buf back;
+    Jump back;
     int sig = 0, code = 0;
     u64 addr = 0;
 };
@@ -368,7 +368,7 @@ bool cpu_stand_fault(const siginfo_t* si, int sig, u64 at) {
     Stand* s = t_stand;
     if (!s || (sig != SIGSEGV && sig != SIGBUS)) return false;
     s->sig = sig, s->code = si->si_code, s->addr = at;
-    siglongjmp(s->back, 1);
+    jump_back(s->back);
 }
 bool cpu_standing() { return t_stand; }
 
@@ -486,7 +486,7 @@ void cpu_exception(ucontext_t* uc, Fault& f) {
     if ((g_ec || g_wow) && sig == SIGBUS && code == BUS_ADRALN && run_unaligned(uc)) return tell_translator(uc);
     if (sig == SIGILL) {
         Stand s;
-        if (sigsetjmp(s.back, 0) == 0) {
+        if (JUMP_HERE(s.back, false) == 0) {
             t_stand = &s;
             const u32 raw = *gp<u32>(pc);
             const bool done = run_atomic(uc);

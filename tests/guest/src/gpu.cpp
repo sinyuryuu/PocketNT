@@ -985,6 +985,64 @@ static void vertex_writes(Dev& v, Out& o) {  // not on every GPU; only when it i
     v.c->Draw(3, 0);
     read_buffer(v, b, o, 3);
 }
+static void rebound(Dev& v, Out&) {  // state bound twice, constants from another offset or discarded, and freed numbers reused
+    ID3D11DeviceContext1* c1 = 0;
+    CK(v.c->QueryInterface(__uuidof(ID3D11DeviceContext1), (void**)&c1));
+    static u8 p1[16 * 4], p2[16 * 4];
+    for (int i = 0; i < 16; ++i) p1[i * 4] = 200, p1[i * 4 + 1] = 40, p1[i * 4 + 2] = 80, p1[i * 4 + 3] = 255,
+                                 p2[i * 4] = 40, p2[i * 4 + 1] = 180, p2[i * 4 + 2] = 220, p2[i * 4 + 3] = 255;
+    D3D11_SUBRESOURCE_DATA d1 = {p1, 16, 0}, d2 = {p2, 16, 0};
+    ID3D11Texture2D* t1 = texture(v, 4, 4, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, D3D11_BIND_SHADER_RESOURCE, &d1);
+    ID3D11ShaderResourceView* s1 = srv(v, t1);
+    sampler(v, D3D11_FILTER_MIN_MAG_MIP_POINT, D3D11_TEXTURE_ADDRESS_CLAMP);
+    ID3D11VertexShader* vs = makeVertex(v, "", "full", "vs_5_0");
+    ID3D11PixelShader* ps = makePixel(v, "Texture2D<float4> t : register(t0); SamplerState s : register(s0); float4 m(V i) : SV_Target { return t.Sample(s, i.t) * i.c; }", "m", "ps_5_0");
+    float two[128] = {};
+    two[4] = 1, two[5] = .5f, two[6] = .25f, two[7] = 1;
+    two[68] = .25f, two[69] = 1, two[70] = .75f, two[71] = 1;
+    ID3D11Buffer* cb = buffer(v, two, sizeof two, D3D11_BIND_CONSTANT_BUFFER);
+    D3D11_BLEND_DESC bd = {};
+    bd.RenderTarget[0] = {TRUE, D3D11_BLEND_BLEND_FACTOR, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, D3D11_BLEND_ONE, D3D11_BLEND_ZERO, D3D11_BLEND_OP_ADD, 15};
+    ID3D11BlendState* b1 = 0;
+    CK(v.d->CreateBlendState(&bd, &b1));
+    float fac[4] = {.8f, .9f, 1, 1};
+    UINT off0 = 0, off16 = 16, num16 = 16;
+    auto box = [&](float x, float y, float w, float h) {
+        D3D11_VIEWPORT vp = {x, y, w, h, 0, 1};
+        v.c->RSSetViewports(1, &vp);
+        v.c->VSSetShader(vs, 0, 0), v.c->PSSetShader(ps, 0, 0);
+        v.c->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        v.c->Draw(3, 0);
+    };
+    v.c->OMSetBlendState(b1, fac, ~0u);
+    c1->VSSetConstantBuffers1(0, 1, &cb, &off0, &num16), c1->PSSetConstantBuffers1(0, 1, &cb, &off0, &num16);
+    box(0, 0, S / 2.f, S / 2.f);
+    v.c->PSSetShaderResources(0, 1, &s1), v.c->OMSetBlendState(b1, fac, ~0u);
+    c1->VSSetConstantBuffers1(0, 1, &cb, &off16, &num16), c1->PSSetConstantBuffers1(0, 1, &cb, &off16, &num16);
+    box(S / 2.f, 0, S / 2.f, S / 2.f);
+    ID3D11Buffer* dcb = buffer(v, two, 64, D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_DYNAMIC);
+    v.c->VSSetConstantBuffers(0, 1, &dcb), v.c->PSSetConstantBuffers(0, 1, &dcb);
+    box(0, S / 2.f, S / 4.f, S / 2.f);
+    D3D11_MAPPED_SUBRESOURCE m;
+    CK(v.c->Map(dcb, 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
+    float moved[16] = {0, 0, 0, 0, .5f, 1, .5f, 1};
+    memcpy(m.pData, moved, sizeof moved);
+    v.c->Unmap(dcb, 0);
+    v.c->VSSetConstantBuffers(0, 1, &dcb), v.c->PSSetConstantBuffers(0, 1, &dcb);
+    box(S / 4.f, S / 2.f, S / 4.f, S / 2.f);
+    dcb->Release(), s1->Release(), t1->Release(), b1->Release();
+    ID3D11Texture2D* t2 = texture(v, 4, 4, DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, D3D11_BIND_SHADER_RESOURCE, &d2);
+    ID3D11ShaderResourceView* s2 = srv(v, t2);
+    bd.RenderTarget[0].SrcBlend = D3D11_BLEND_INV_BLEND_FACTOR;
+    ID3D11BlendState* b2 = 0;
+    CK(v.d->CreateBlendState(&bd, &b2));
+    v.c->OMSetBlendState(b2, fac, ~0u);
+    float fresh[16] = {0, 0, 0, 0, 1, .75f, 1, 1};
+    ID3D11Buffer* cb2 = buffer(v, fresh, sizeof fresh, D3D11_BIND_CONSTANT_BUFFER);
+    v.c->VSSetConstantBuffers(0, 1, &cb2), v.c->PSSetConstantBuffers(0, 1, &cb2);
+    box(S / 2.f, S / 2.f, S / 2.f, S / 2.f);
+    cb2->Release(), b2->Release(), s2->Release(), t2->Release(), cb->Release(), ps->Release(), vs->Release(), c1->Release();
+}
 
 static const struct {
     const char* name;
@@ -1001,6 +1059,7 @@ static const struct {
     {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0}, {"logic", logic, 0, 0}, {"no target", no_target, 1, 0}, {"vertex writes", vertex_writes, 1, 0}, {"alpha only", alpha_only, 1, 0},
     {"four bits", four_bits, 1, 0},
     {"three numbers", three_numbers, 1, 0},
+    {"rebound", rebound, 1, 0},
 };
 
 static void run(Dev& v, void (*draw)(Dev&, Out&), Out& o) {

@@ -1,0 +1,11 @@
+invalid rejected: 1
+cold red: ff0000ff
+cold gradient: 2080e0ff
+cached on disk: 1, negative: 1
+warm disk hit: 00ff00ff
+warm gradient: 2080e0ff
+corrupt repaired: ff0000ff
+cache off ignores disk: ff0000ff
+cache off writes none: 1
+done: 0
+[exit 0]

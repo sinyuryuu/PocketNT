@@ -139,6 +139,12 @@ bool run_triangle_test(VkPhysicalDevice phys, TriangleTestPayload* out) {
         if (out) out->vk_result = static_cast<i32>(r);
         return fail("vkCreateDevice", r);
     }
+#ifdef __ANDROID__
+    if (!pnt_vk_loader::load_device(dev)) {
+        if (out) out->vk_result = static_cast<i32>(VK_ERROR_INITIALIZATION_FAILED);
+        return fail("load_device");
+    }
+#endif
 
     VkQueue queue = VK_NULL_HANDLE;
     vkGetDeviceQueue(dev, static_cast<uint32_t>(qfam), 0, &queue);

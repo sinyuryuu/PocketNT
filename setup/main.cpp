@@ -162,7 +162,8 @@ void parts(Entry& root, const Node& image, const std::string& lang, std::initial
     }
 }
 
-// What 32-bit programs need beside the rest. It is added to a root made without it.
+// What 32-bit programs need beside the rest, and x64 ones that are made with .NET. It is added to a root made without it: a PocketNT
+// before 0.2.5 left out the former, one before 0.2.6 the latter and the lists that sign Windows' files.
 // The app knows this part by a number (WindowsImage.java), which changes with it: scripts/check_images.py --x86 says the new one.
 void choose_x86(Entry& root, const Node& image, const std::string& lang) {
     const Node* system = at(image, "Windows/SysWOW64");
@@ -170,7 +171,8 @@ void choose_x86(Entry& root, const Node& image, const std::string& lang) {
     files_by_type(root.path("Windows/SysWOW64"), *system);
     parts(root, image, lang, {"Windows/SysWOW64/en-US", "Windows/SysWOW64/{lang}", "Windows/SysWOW64/WindowsPowerShell", "Windows/SysWOW64/wbem",
                               "Windows/Microsoft.NET/Framework", "Windows/Microsoft.NET/assembly/GAC_32", "Windows/assembly/GAC_32",
-                              "Program Files (x86)/Common Files", "Windows/UUS/x86"});
+                              "Program Files (x86)/Common Files", "Windows/UUS/x86", "Windows/Microsoft.NET/Framework64",
+                              "Windows/Microsoft.NET/assembly/GAC_64", "Windows/System32/CatRoot"});
     common_controls(root, image, lang, "x86", "Windows/SysWOW64");
 }
 
@@ -296,7 +298,7 @@ const Wim::Edition& edition(const Wim& wim, const char* index) {
     fail("The image has no edition %s.", index);
 }
 
-void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume = false);
+void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume = false, const std::string& base = {});
 
 void install(const Wim& wim, const char* index, const std::string& out, bool edge) {
     const Wim::Edition& e = edition(wim, index);
@@ -326,7 +328,7 @@ void add_names(Sha1Sum& sum, const Entry& e, const std::string& path) {
 }
 
 // The part for 32-bit programs, or one file or directory of the image, to where it belongs below `out`. `base` is the root the
-// part is for: both have to be of the same Windows. What an earlier try left in `out` is used.
+// part is for: both have to be of the same Windows. What an earlier try left in `out` is used, and what `base` has is left out.
 void add(const Wim& wim, const char* index, const std::string& out, const std::string& part, const std::string& base) {
     const Wim::Edition& e = edition(wim, index);
     const std::unique_ptr<Node> image = wim.tree(e.index);
@@ -341,7 +343,7 @@ void add(const Wim& wim, const char* index, const std::string& out, const std::s
         std::printf("contents ");
         for (const u8 b : sum.done().b) std::printf("%02x", b);
         std::printf("\n");
-        return unpack(root, wim, out, true);
+        return unpack(root, wim, out, true, base);
     }
     const Node* n = at(*image, part);
     if (!n) fail("The image has no %s.", part.c_str());
@@ -350,10 +352,12 @@ void add(const Wim& wim, const char* index, const std::string& out, const std::s
     unpack(root, wim, out);
 }
 
-void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume) {
+void unpack(const Entry& root, const Wim& wim, const std::string& out, bool resume, const std::string& base) {
     std::vector<std::unique_ptr<Output>> files;
     lay_out(root, out, wim, files);
-    if (resume) std::erase_if(files, [](auto& f) { return whole(f->path, f->size, f->node->hash); });
+    if (resume) std::erase_if(files, [&](auto& f) {
+        return whole(f->path, f->size, f->node->hash) || (!base.empty() && whole(base + f->path.substr(out.size()), f->size, f->node->hash));
+    });
     u64 total = 0;
     for (auto& f : files) total += f->size;
     struct statvfs fs{};

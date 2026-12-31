@@ -3,6 +3,45 @@
 #define ALT_STACK 0x80000
 #define TOP       0x40
 
+// int pn_save(uint64_t regs[23]), void pn_back(const uint64_t regs[23]): Jump in thread.hpp.
+    .text
+    .p2align 4
+    .global pn_save
+    .type pn_save, @function
+pn_save:
+    movq    %rbx, (%rdi)
+    movq    %rbp, 8(%rdi)
+    movq    %r12, 16(%rdi)
+    movq    %r13, 24(%rdi)
+    movq    %r14, 32(%rdi)
+    movq    %r15, 40(%rdi)
+    leaq    8(%rsp), %rax
+    movq    %rax, 48(%rdi)
+    movq    (%rsp), %rax
+    movq    %rax, 56(%rdi)
+    stmxcsr 64(%rdi)
+    fnstcw  68(%rdi)
+    xorl    %eax, %eax
+    ret
+    .size pn_save, .-pn_save
+
+    .p2align 4
+    .global pn_back
+    .type pn_back, @function
+pn_back:
+    movq    (%rdi), %rbx
+    movq    8(%rdi), %rbp
+    movq    16(%rdi), %r12
+    movq    24(%rdi), %r13
+    movq    32(%rdi), %r14
+    movq    40(%rdi), %r15
+    ldmxcsr 64(%rdi)
+    fldcw   68(%rdi)
+    movq    48(%rdi), %rsp
+    movl    $1, %eax
+    jmpq    *56(%rdi)
+    .size pn_back, .-pn_back
+
 // From here to pn_signal_end FS may have either.
     .text
     .p2align 4

@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.5.2
+
+**Graphics**
+
+- **Direct3D 9 is drawn by the phone's GPU**, not by the processor any more, for ARM64, x64 and 32-bit programs. Most games from before 2010 use it.
+- **Direct3D 11 and OpenGL draw up to three times as many things** in the same time: commands are sent while the program goes on, and what is set already is not sent again. By Tapo4ku4D, [#790](https://github.com/everettjf/PocketNT/pull/790).
+- **OpenGL programs start faster** the second time: their compiled shaders are kept. By Tapo4ku4D, [#789](https://github.com/everettjf/PocketNT/pull/789).
+- **x64 programs** draw faster, since the drivers for graphics and sound they use need no translation. By Tapo4ku4D, [#791](https://github.com/everettjf/PocketNT/pull/791).
+- **Another Vulkan driver** than the phone's, such as Turnip for Adreno, can be imported and chosen in the settings. One that crashes is given up by itself. By Azer-Tea, [#848](https://github.com/everettjf/PocketNT/pull/848).
+- **Vulkan for Windows programs** draws in windows. It is not finished, and off unless `POCKETNT_VULKAN=1` is set. By Azer-Tea, [#849](https://github.com/everettjf/PocketNT/pull/849).
+- **A game goes on** when the GPU's driver crashes at one of its shaders, as some Mali drivers do ([#404](https://github.com/everettjf/PocketNT/issues/404)).
+- **The screen's own frame rate** is used, such as 120 a second, and there is no black bar beside the camera. By dragonx943, [#851](https://github.com/everettjf/PocketNT/pull/851).
+
+**Phones, touch and keyboards**
+
+- **Huawei phones**: the desktop no longer ends with `setjmp checksum mismatch` ([#471](https://github.com/everettjf/PocketNT/issues/471), [#673](https://github.com/everettjf/PocketNT/issues/673)). We have no such phone; please tell us whether it works.
+- **Chinese with a keyboard with keys** on input methods that show what is typed in a field of their own, such as Huawei's ([#678](https://github.com/everettjf/PocketNT/issues/678)).
+- **Programs that ask for touch devices**, such as Unity games, get an answer ([#488](https://github.com/everettjf/PocketNT/issues/488)).
+- **The virtual mouse's pointer** shows when a program is busy. By henryz78, [#854](https://github.com/everettjf/PocketNT/pull/854).
+- **.NET Framework for x64 programs** is offered to a Windows that was installed with a PocketNT before 0.2.6 ([#654](https://github.com/everettjf/PocketNT/issues/654)).
+
+**Network**
+
+- **Remote Desktop and other programs with a protocol of their own over UDP** no longer freeze after a minute or lose what comes at once. By BIANper, [#876](https://github.com/everettjf/PocketNT/pull/876).
+
+**Linux**
+
+- An icon in the tray hides and shows the window ([#857](https://github.com/everettjf/PocketNT/pull/857)), Chinese, Japanese and Korean have their letters on Fedora ([#853](https://github.com/everettjf/PocketNT/pull/853)), and programs with many files no longer run out of them ([#855](https://github.com/everettjf/PocketNT/pull/855)). By andyching168.
+- Programs are told the real size of the graphics card's memory ([#856](https://github.com/everettjf/PocketNT/issues/856)).
+
 ## 0.5.1
 
 **Files and network**

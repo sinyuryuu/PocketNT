@@ -628,6 +628,7 @@ final class ExternalOutput {
             float size = Math.max(18f, 24f * density) * pointerSize / 100f;
             boolean pressed = cursorButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil;
             cursorArt.draw(canvas, cursorShape, x, y, size, pressed ? 0.9f : 1f);
+            CursorArt.turn(this, cursorShape);
         }
 
         private void drawComposing(Canvas canvas, float scale) {

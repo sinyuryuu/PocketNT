@@ -3,8 +3,11 @@
 
 #include <d3dcompiler.h>
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+
+#include <unordered_map>
 
 namespace gl {
 
@@ -22,11 +25,327 @@ Context* current() { return static_cast<Context*>(TlsGetValue(slot)); }
 
 // ---- Direct3D ------------------------------------------------------------------------------
 
+// Compiled shaders are kept on disk so that x64 and 32-bit programs do not wait for the translated compiler again.
+namespace {
+
+class CachedBlob final : public ID3DBlob {
+public:
+    CachedBlob(const void* data, size_t size) : data_(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + size) {}
+    explicit CachedBlob(std::vector<uint8_t>&& data) : data_(std::move(data)) {}
+
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** out) override {
+        if (!out) return E_POINTER;
+        if (iid == __uuidof(IUnknown) || iid == __uuidof(ID3D10Blob)) {
+            *out = static_cast<ID3DBlob*>(this);
+            AddRef();
+            return S_OK;
+        }
+        *out = nullptr;
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return InterlockedIncrement(&refs_); }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG r = InterlockedDecrement(&refs_);
+        if (!r) delete this;
+        return r;
+    }
+    LPVOID STDMETHODCALLTYPE GetBufferPointer() override { return data_.empty() ? nullptr : data_.data(); }
+    SIZE_T STDMETHODCALLTYPE GetBufferSize() override { return data_.size(); }
+
+private:
+    std::vector<uint8_t> data_;
+    LONG refs_ = 1;
+};
+
+struct Sha256 {
+    uint32_t s[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au, 0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
+    uint8_t buf[64]{};
+    uint64_t bytes = 0;
+
+    static uint32_t rotr(uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
+
+    void block(const uint8_t p[64]) {
+        static constexpr uint32_t k[64] = {
+            0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
+            0xd807aa98u, 0x12835b01u, 0x243185beu, 0x550c7dc3u, 0x72be5d74u, 0x80deb1feu, 0x9bdc06a7u, 0xc19bf174u,
+            0xe49b69c1u, 0xefbe4786u, 0x0fc19dc6u, 0x240ca1ccu, 0x2de92c6fu, 0x4a7484aau, 0x5cb0a9dcu, 0x76f988dau,
+            0x983e5152u, 0xa831c66du, 0xb00327c8u, 0xbf597fc7u, 0xc6e00bf3u, 0xd5a79147u, 0x06ca6351u, 0x14292967u,
+            0x27b70a85u, 0x2e1b2138u, 0x4d2c6dfc,  0x53380d13u, 0x650a7354u, 0x766a0abbu, 0x81c2c92eu, 0x92722c85u,
+            0xa2bfe8a1u, 0xa81a664bu, 0xc24b8b70u, 0xc76c51a3u, 0xd192e819u, 0xd6990624u, 0xf40e3585u, 0x106aa070u,
+            0x19a4c116u, 0x1e376c08u, 0x2748774cu, 0x34b0bcb5u, 0x391c0cb3u, 0x4ed8aa4au, 0x5b9cca4fu, 0x682e6ff3u,
+            0x748f82eeu, 0x78a5636fu, 0x84c87814u, 0x8cc70208u, 0x90befffau, 0xa4506cebu, 0xbef9a3f7u, 0xc67178f2u};
+        uint32_t w[64];
+        for (int i = 0; i < 16; ++i)
+            w[i] = (uint32_t(p[i * 4]) << 24) | (uint32_t(p[i * 4 + 1]) << 16) | (uint32_t(p[i * 4 + 2]) << 8) | uint32_t(p[i * 4 + 3]);
+        for (int i = 16; i < 64; ++i) {
+            const uint32_t s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+            const uint32_t s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+        }
+        uint32_t a = s[0], b = s[1], c = s[2], d = s[3], e = s[4], f = s[5], g = s[6], h = s[7];
+        for (int i = 0; i < 64; ++i) {
+            const uint32_t S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const uint32_t ch = (e & f) ^ (~e & g);
+            const uint32_t t1 = h + S1 + ch + k[i] + w[i];
+            const uint32_t S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
+            const uint32_t t2 = S0 + maj;
+            h = g, g = f, f = e, e = d + t1, d = c, c = b, b = a, a = t1 + t2;
+        }
+        s[0] += a, s[1] += b, s[2] += c, s[3] += d, s[4] += e, s[5] += f, s[6] += g, s[7] += h;
+    }
+
+    void update(const void* data, size_t len) {
+        const auto* p = static_cast<const uint8_t*>(data);
+        size_t idx = size_t(bytes & 63);
+        bytes += len;
+        if (idx && idx + len >= 64) {
+            const size_t take = 64 - idx;
+            memcpy(buf + idx, p, take);
+            block(buf);
+            p += take, len -= take, idx = 0;
+        }
+        while (len >= 64) {
+            block(p);
+            p += 64, len -= 64;
+        }
+        if (len) memcpy(buf + idx, p, len);
+    }
+
+    void finish(uint8_t out[32]) {
+        const uint64_t bits = bytes * 8;
+        const uint8_t one = 0x80, zero = 0;
+        update(&one, 1);
+        while ((bytes & 63) != 56) update(&zero, 1);
+        uint8_t tail[8];
+        for (int i = 0; i < 8; ++i) tail[i] = uint8_t(bits >> (56 - i * 8));
+        update(tail, 8);
+        for (int i = 0; i < 8; ++i) {
+            out[i * 4] = uint8_t(s[i] >> 24);
+            out[i * 4 + 1] = uint8_t(s[i] >> 16);
+            out[i * 4 + 2] = uint8_t(s[i] >> 8);
+            out[i * 4 + 3] = uint8_t(s[i]);
+        }
+    }
+};
+
+struct Key256 {
+    uint64_t w[4];
+    bool operator==(const Key256& o) const { return w[0] == o.w[0] && w[1] == o.w[1] && w[2] == o.w[2] && w[3] == o.w[3]; }
+};
+struct Key256Hash {
+    size_t operator()(const Key256& k) const noexcept { return size_t(k.w[0] ^ (k.w[1] * 0x9E3779B97F4A7C15ULL)); }
+};
+
+enum : uint8_t { kBytecode = 1, kNoGradients = 2 };
+
+struct CacheEntry {
+    uint8_t status = 0;
+    std::vector<uint8_t> payload;
+};
+
+struct DiskHeader {
+    uint32_t magic;
+    uint8_t status;
+    uint8_t pad[3];
+    uint32_t size;
+    uint32_t fnv32;
+};
+constexpr uint32_t kCacheMagic = 0x31434750u;  // "PGC1"
+constexpr uint32_t kMaxCacheBlob = 16u << 20;
+
+uint32_t fnv1a_32(const uint8_t* p, size_t n) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; ++i) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+
+struct ShaderCacheState {
+    bool enabled = false;
+    std::wstring dir;
+    SRWLOCK lock = SRWLOCK_INIT;
+    std::unordered_map<Key256, CacheEntry, Key256Hash> mem, old;
+};
+
+bool prepare_cache_dir(const WCHAR* root, DWORD n, std::wstring& out) {
+    if (!n || n >= MAX_PATH) return false;
+    std::wstring dir(root, n);
+    if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') dir += L'\\';
+    dir += L"PocketNT\\shaders";
+    if (dir.size() + 96 >= MAX_PATH) return false;  // room for <64-hex>.dxbc.<pid>.<tid>.tmp
+    for (size_t at = 3; (at = dir.find_first_of(L"\\/", at)) != std::wstring::npos; ++at)
+        CreateDirectoryW(dir.substr(0, at).c_str(), nullptr);
+    if (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return false;
+    const DWORD attr = GetFileAttributesW(dir.c_str());
+    if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY)) return false;
+    out = dir + L'\\';
+    return true;
+}
+
+BOOL WINAPI init_shader_cache(PINIT_ONCE, void* param, void**) {
+    auto& st = *static_cast<ShaderCacheState*>(param);
+    WCHAR off[8] = {};
+    if (const DWORD k = GetEnvironmentVariableW(L"POCKETNT_NO_SHADER_CACHE", off, 8); k >= 8 || (k > 0 && off[0] != L'0'))
+        return TRUE;
+
+    WCHAR root[MAX_PATH] = {};
+    if (prepare_cache_dir(root, GetEnvironmentVariableW(L"LOCALAPPDATA", root, MAX_PATH), st.dir) ||
+        prepare_cache_dir(root, GetTempPathW(MAX_PATH, root), st.dir))
+        st.enabled = true;
+    return TRUE;
+}
+
+ShaderCacheState& cache_state() {
+    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+    static auto& st = *new ShaderCacheState;
+    InitOnceExecuteOnce(&once, init_shader_cache, &st, nullptr);
+    return st;
+}
+
+Key256 make_shader_key(UINT flags, const char* kind, const char* entry, const std::string& text, WCHAR hex[65]) {
+    Sha256 h;
+    const uint32_t schema = 1, compiler = D3D_COMPILER_VERSION;
+    h.update(&schema, sizeof schema);
+    h.update(&compiler, sizeof compiler);
+    h.update(&flags, sizeof flags);
+    h.update(kind, strlen(kind) + 1);
+    h.update(entry, strlen(entry) + 1);
+    const uint64_t len = text.size();
+    h.update(&len, sizeof len);
+    if (len) h.update(text.data(), text.size());
+    uint8_t digest[32];
+    h.finish(digest);
+    static constexpr WCHAR kHex[] = L"0123456789abcdef";
+    for (int i = 0; i < 32; ++i) {
+        hex[i * 2] = kHex[digest[i] >> 4];
+        hex[i * 2 + 1] = kHex[digest[i] & 15];
+    }
+    hex[64] = 0;
+    Key256 k{};
+    memcpy(&k, digest, 32);
+    return k;
+}
+
+bool read_disk_cache(const std::wstring& path, CacheEntry& out) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(f, &sz) || sz.QuadPart <= LONGLONG(sizeof(DiskHeader)) ||
+        sz.QuadPart > LONGLONG(sizeof(DiskHeader) + kMaxCacheBlob)) {
+        CloseHandle(f);
+        return false;
+    }
+    const DWORD total = DWORD(sz.QuadPart);
+    out.payload.resize(total);
+    DWORD got = 0;
+    const BOOL ok = ReadFile(f, out.payload.data(), total, &got, nullptr);
+    CloseHandle(f);
+    if (!ok || got != total) return false;
+
+    DiskHeader hdr{};
+    memcpy(&hdr, out.payload.data(), sizeof hdr);
+    const uint32_t payload_len = total - uint32_t(sizeof hdr);
+    const uint8_t* payload = out.payload.data() + sizeof hdr;
+    if (hdr.magic != kCacheMagic || (hdr.status != kBytecode && hdr.status != kNoGradients) || hdr.size != payload_len ||
+        fnv1a_32(payload, payload_len) != hdr.fnv32)
+        return false;
+
+    out.status = hdr.status;
+    out.payload.erase(out.payload.begin(), out.payload.begin() + sizeof hdr);
+    return true;
+}
+
+void write_disk_cache(const std::wstring& final_path, uint8_t status, const void* data, size_t len) {
+    if (!len || len > kMaxCacheBlob) return;
+    WCHAR suffix[48];
+    swprintf(suffix, 48, L".%lu.%lu.tmp", GetCurrentProcessId(), GetCurrentThreadId());
+    const std::wstring tmp_path = final_path + suffix;
+    HANDLE f = CreateFileW(tmp_path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return;
+
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    DiskHeader hdr{kCacheMagic, status, {0, 0, 0}, uint32_t(len), fnv1a_32(bytes, len)};
+    DWORD w1 = 0, w2 = 0;
+    const BOOL ok = WriteFile(f, &hdr, sizeof hdr, &w1, nullptr) && w1 == sizeof hdr &&
+                    WriteFile(f, bytes, DWORD(len), &w2, nullptr) && w2 == DWORD(len);
+    CloseHandle(f);
+    if (!ok || !MoveFileExW(tmp_path.c_str(), final_path.c_str(), MOVEFILE_REPLACE_EXISTING))
+        DeleteFileW(tmp_path.c_str());
+}
+
+void store_l1(ShaderCacheState& st, const Key256& key, uint8_t status, const void* data, size_t len) {
+    AcquireSRWLockExclusive(&st.lock);
+    if (st.mem.size() >= 2048) st.old = std::move(st.mem), st.mem.clear();
+    auto& e = st.mem[key];
+    e.status = status;
+    e.payload.assign(static_cast<const uint8_t*>(data), static_cast<const uint8_t*>(data) + len);
+    ReleaseSRWLockExclusive(&st.lock);
+}
+
+}  // namespace
+
 Com<ID3DBlob> compile(const std::string& text, const char* entry, const char* kind, std::string* errors) {
+    if (errors) errors->clear();
+    const UINT flags = *kind == 'g' ? D3DCOMPILE_AVOID_FLOW_CONTROL : 0;
+    ShaderCacheState& st = cache_state();
+    WCHAR hex[65];
+    Key256 key{};
+    std::wstring disk_path;
+
+    if (st.enabled) {
+        key = make_shader_key(flags, kind, entry, text, hex);
+        AcquireSRWLockShared(&st.lock);
+        const CacheEntry* found = nullptr;
+        if (auto it = st.mem.find(key); it != st.mem.end()) found = &it->second;
+        else if (auto it2 = st.old.find(key); it2 != st.old.end()) found = &it2->second;
+        if (found) {
+            Com<ID3DBlob> hit;
+            if (found->status == kBytecode) {
+                *hit.put() = new CachedBlob(found->payload.data(), found->payload.size());
+            } else if (errors) {
+                errors->assign(reinterpret_cast<const char*>(found->payload.data()), found->payload.size());
+            }
+            ReleaseSRWLockShared(&st.lock);
+            return hit;
+        }
+        ReleaseSRWLockShared(&st.lock);
+
+        disk_path = st.dir;
+        disk_path.append(hex, 64);
+        disk_path += L".dxbc";
+        CacheEntry disk_hit;
+        if (read_disk_cache(disk_path, disk_hit)) {
+            store_l1(st, key, disk_hit.status, disk_hit.payload.data(), disk_hit.payload.size());
+            Com<ID3DBlob> hit;
+            if (disk_hit.status == kBytecode) {
+                *hit.put() = new CachedBlob(std::move(disk_hit.payload));
+            } else if (errors) {
+                errors->assign(reinterpret_cast<const char*>(disk_hit.payload.data()), disk_hit.payload.size());
+            }
+            return hit;
+        }
+    }
+
     Com<ID3DBlob> code, said;
-    if (FAILED(D3DCompile(text.data(), text.size(), nullptr, nullptr, nullptr, entry, kind, *kind == 'g' ? D3DCOMPILE_AVOID_FLOW_CONTROL : 0, 0, code.put(), said.put()))) {
-        *errors = said ? static_cast<const char*>(said->GetBufferPointer()) : "does not compile";
+    if (FAILED(D3DCompile(text.data(), text.size(), nullptr, nullptr, nullptr, entry, kind, flags, 0, code.put(), said.put()))) {
+        std::string err = "does not compile";
+        if (said && said->GetBufferPointer() && said->GetBufferSize() > 0) {
+            err.assign(static_cast<const char*>(said->GetBufferPointer()), said->GetBufferSize());
+            while (!err.empty() && !err.back()) err.pop_back();
+        }
         code.reset();
+        if (st.enabled && !err.empty() && err.find("gradient") != std::string::npos) {
+            store_l1(st, key, kNoGradients, err.data(), err.size());
+            write_disk_cache(disk_path, kNoGradients, err.data(), err.size());
+        }
+        if (errors) *errors = std::move(err);
+        return code;
+    }
+
+    if (st.enabled && code && code->GetBufferSize() > 0) {
+        store_l1(st, key, kBytecode, code->GetBufferPointer(), code->GetBufferSize());
+        write_disk_cache(disk_path, kBytecode, code->GetBufferPointer(), code->GetBufferSize());
     }
     return code;
 }
@@ -113,7 +432,7 @@ bool Surface::fit(Device& d) {
     if (IsIconic(window) && color) return true;  // it comes back with the size it had
     d.context->OMSetRenderTargets(0, nullptr, nullptr);
     forget(d);
-    target.reset(), view.reset(), depth_view.reset(), depth_seen.reset(), color.reset(), depth.reset();
+    back_target.reset(), target.reset(), view.reset(), depth_view.reset(), depth_seen.reset(), color.reset(), depth.reset();
     width = w, height = h;
     D3D11_TEXTURE2D_DESC t{};
     t.Width = w, t.Height = h, t.MipLevels = t.ArraySize = 1, t.SampleDesc.Count = 1;
@@ -144,25 +463,31 @@ bool Surface::fit(Device& d) {
 
 void Surface::present(Device& d) {
     if (!chain || !view) return;
-    Com<ID3D11Texture2D> back;
-    Com<ID3D11RenderTargetView> to;
-    if (FAILED(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(back.put()))) ||
-        FAILED(d.device->CreateRenderTargetView(back.get(), nullptr, to.put())))
-        return;
+    if (!back_target) {
+        Com<ID3D11Texture2D> back;
+        if (FAILED(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(back.put()))) ||
+            FAILED(d.device->CreateRenderTargetView(back.get(), nullptr, back_target.put())))
+            return;
+    }
     ID3D11DeviceContext& c = *d.context.get();
-    c.ClearState();
-    forget(d);
-    ID3D11RenderTargetView* targets[] = {to.get()};
-    ID3D11ShaderResourceView* views[] = {view.get()};
+    ID3D11RenderTargetView* targets[] = {back_target.get()};
+    ID3D11ShaderResourceView *views[] = {view.get()}, *none = nullptr;
     const D3D11_VIEWPORT port{0, 0, float(width), float(height), 0, 1};
     c.OMSetRenderTargets(1, targets, nullptr);
+    c.OMSetBlendState(nullptr, nullptr, ~0u);
+    c.OMSetDepthStencilState(nullptr, 0);
+    c.RSSetState(nullptr);
     c.RSSetViewports(1, &port);
+    c.IASetInputLayout(nullptr);
     c.IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     c.VSSetShader(d.over_all.get(), nullptr, 0);
+    c.GSSetShader(nullptr, nullptr, 0);
     c.PSSetShader(d.turned.get(), nullptr, 0);
     c.PSSetShaderResources(0, 1, views);
     c.Draw(3, 0);
-    c.ClearState();
+    c.PSSetShaderResources(0, 1, &none);
+    c.OMSetRenderTargets(0, nullptr, nullptr);
+    forget(d);
     chain->Present(interval, 0);
 }
 

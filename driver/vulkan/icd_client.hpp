@@ -83,7 +83,7 @@ public:
     bool create_descriptor_pool(const CreateDescriptorPoolReq& req, u64& out_handle);
     bool destroy_descriptor_pool(u64 device, u64 handle);
     bool reset_descriptor_pool(u64 device, u64 pool, u32 flags);
-    bool allocate_descriptor_set(u64 device, u64 pool, u64 set_layout, u64& out_handle);
+    bool allocate_descriptor_set(u64 device, u64 pool, u64 set_layout, u64& out_handle, i32* out_vk_result = nullptr);
     bool free_descriptor_set(u64 device, u64 pool, u64 set);
     bool update_descriptor_set(const UpdateDescriptorSetReq& req);
     bool cmd_bind_descriptor_sets(const CmdBindDescriptorSetsReq& req);
@@ -114,10 +114,63 @@ public:
     bool create_win32_surface(u64 instance, u64 hwnd, u64& out_surface);
     bool destroy_surface(u64 instance, u64 surface);
     bool create_swapchain(const CreateSwapchainReq& req, u64& out_swapchain);
+    bool create_swapchain_ex(const CreateSwapchainReq& req, CreateSwapchainExReply& out_reply);
     bool destroy_swapchain(u64 device, u64 swapchain);
     bool get_swapchain_images(u64 device, u64 swapchain, std::vector<u64>& out_images);
     bool acquire_next_image(const AcquireNextImageReq& req, u32& out_index);
-    bool queue_present(const QueuePresentReq& req);
+    bool queue_present(const QueuePresentReq& req, i32* out_vk_result = nullptr);
+    bool present_window(const PresentWindow& pw);
+
+    // Extended Vulkan 1.0/1.1 query and graphics helpers.
+    bool enumerate_device_extensions(u64 physical_device, std::vector<ExtensionPropertyPayload>& out_exts);
+    bool get_physical_device_format_properties(u64 physical_device, u32 format, FormatPropertiesPayload& out_props);
+    bool get_physical_device_image_format_properties(const GetImageFormatPropertiesReq& req, ImageFormatPropertiesPayload& out_props);
+    bool create_device_ex(const CreateDeviceExReq& req, u64& out_handle);
+    bool create_render_pass_ex(const CreateRenderPassExReq& req, u64& out_handle);
+    bool create_framebuffer_ex(const CreateFramebufferExReq& req, u64& out_handle);
+    bool create_pipeline_layout_ex(const CreatePipelineLayoutExReq& req, u64& out_handle);
+    bool create_graphics_pipeline_ex(const CreateGraphicsPipelineExReq& req, u64& out_handle);
+    bool cmd_begin_render_pass_ex(const CmdBeginRenderPassExReq& req);
+    bool queue_submit_ex(const SubmitCmdExReq& req);
+    bool cmd_push_constants(const CmdPushConstantsReq& req);
+    bool cmd_pipeline_barrier_ex(const CmdPipelineBarrierExReq& req);
+    bool cmd_clear_color_image(const CmdClearColorImageReq& req);
+    bool cmd_blit_image(const CmdBlitImageReq& req);
+    bool cmd_copy_image(const CmdCopyImageReq& req);
+    bool reset_command_buffer(u64 device, u64 cmd, u32 flags);
+
+    // Dynamic rendering, timeline semaphores, buffer device address, and extended feature queries.
+    bool get_physical_device_extended_features(u64 physical_device, ExtendedFeaturesPayload& out_feats);
+    bool cmd_begin_rendering(const CmdBeginRenderingReq& req);
+    bool cmd_end_rendering(u64 device, u64 cmd);
+    bool create_semaphore_ex(const CreateSemaphoreExReq& req, u64& out_handle);
+    bool signal_semaphore(const SignalSemaphoreReq& req, i32& out_vk_result);
+    bool wait_semaphores(const WaitSemaphoresReq& req, i32& out_vk_result);
+    bool get_semaphore_counter_value(u64 device, u64 semaphore, GetSemaphoreCounterReply& out_reply);
+    bool get_buffer_device_address(u64 device, u64 buffer, u64& out_address);
+    bool create_render_pass2(const CreateRenderPass2Req& req, u64& out_handle);
+    bool cmd_clear_attachments(const CmdClearAttachmentsReq& req);
+    bool cmd_clear_depth_stencil_image(const CmdClearDepthStencilImageReq& req);
+    bool cmd_resolve_image(const CmdResolveImageReq& req);
+    bool cmd_fill_buffer(const CmdFillBufferReq& req);
+    bool cmd_update_buffer(u64 device, u64 cmd, u64 buffer, u64 offset, const void* data, u32 size);
+    bool create_compute_pipeline(const CreateComputePipelineReq& req, u64& out_handle);
+    bool cmd_dispatch(const CmdDispatchReq& req);
+    bool cmd_dispatch_indirect(const CmdIndirectReq& req);
+    bool cmd_draw_indirect(const CmdIndirectReq& req);
+    bool cmd_draw_indexed_indirect(const CmdIndirectReq& req);
+    bool create_buffer_view(const CreateBufferViewReq& req, u64& out_handle);
+    bool destroy_buffer_view(u64 device, u64 handle);
+    bool create_query_pool(const CreateQueryPoolReq& req, u64& out_handle);
+    bool destroy_query_pool(u64 device, u64 handle);
+    bool get_query_pool_results(const GetQueryPoolResultsReq& req, void* out_data, u32 out_size, i32& out_vk_result);
+    bool cmd_reset_query_pool(const CmdQueryReq& req);
+    bool cmd_begin_query(const CmdQueryReq& req);
+    bool cmd_end_query(const CmdQueryReq& req);
+    bool cmd_write_timestamp(const CmdQueryReq& req);
+    bool cmd_set_dynamic_state(const CmdSetDynamicStateReq& req);
+    bool export_memory_map(u64 device, u64 memory, ExportMemoryMapReply& out_reply);
+    bool sync_mapped_memory(const SyncMappedMemoryReq& req);
 
     // Maps a page-aligned host-allocated memory FD (e.g. dma_buf / memfd) into guest memory.
     bool map_memory(u32 flags, u64 size, u32& out_id, u64& out_guest_addr);

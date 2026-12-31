@@ -25,7 +25,7 @@ sed -E 's#\]\((\.\./)?([a-zA-Z-]+\.md)#](https://github.com/everettjf/PocketNT/b
 drivers="d3d audio sxs ui gl vk"
 if [ $cpu = x64 ]; then
     cp build/guest/pntshell64.exe "$out/windows/pntshell.exe"
-    for d in $drivers; do cp build/guest/pnt${d}64.dll "$out/windows/pnt$d.dll"; done
+    for d in $drivers; do cp build/guest/x64/pnt$d.dll "$out/windows/pnt$d.dll"; done
 else
     cp build/guest/pntshell.exe "$out/windows/"
     for d in $drivers; do cp build/guest/pnt${d}{,64}.dll "$out/windows/"; done

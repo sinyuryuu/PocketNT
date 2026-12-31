@@ -145,6 +145,8 @@ final class Kernel {
             {"pntsxs.dll", "System32/pntsxs.dll"}, {"pntsxs64.dll", "System32/pntsxs64.dll"},
             {"pntui.dll", "System32/pntui.dll"}, {"pntui64.dll", "System32/pntui64.dll"},
             {"pntgl.dll", "System32/pntgl.dll"}, {"pntgl64.dll", "System32/pntgl64.dll"},
+            {"pntvk.dll", "System32/pntvk.dll"}, {"pntvk64.dll", "System32/pntvk64.dll"},
+            {"pntvk.json", "System32/pntvk.json"},
             // Where 32-bit programs look for the same names.
             {"pntshell.exe", "SysWOW64/pntshell.exe"}, {"pntd3d32.dll", "SysWOW64/pntd3d.dll"}, {"pntaudio32.dll", "SysWOW64/pntaudio.dll"},
             {"pntsxs32.dll", "SysWOW64/pntsxs.dll"}, {"pntui32.dll", "SysWOW64/pntui.dll"}, {"pntgl32.dll", "SysWOW64/pntgl.dll"},
@@ -241,9 +243,12 @@ final class Kernel {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log()));
         pb.environment().put("TMPDIR", ctx.getCacheDir().getAbsolutePath());
+        String vkDriver = VulkanDrivers.envValue(ctx);
+        if (vkDriver != null) pb.environment().put("POCKETNT_VULKAN_DRIVER", vkDriver);
         pb.environment().put("POCKETNT_SCREEN_SIZE", width + "x" + height);
         pb.environment().put("POCKETNT_PRIVATE_GROUP", "1");
         pb.environment().put("POCKETNT_DPI", String.valueOf(dpi));
+        pb.environment().put("POCKETNT_HZ", String.valueOf(Refresh.rate(ctx)));
         pb.environment().put("POCKETNT_LOG_LIMIT", "2000000");
         pb.environment().put("POCKETNT_SERVICES", Services.setting(ctx));
         pb.environment().put("POCKETNT_KEYBOARD_EXTRA", KeyboardLayouts.setting(ctx));

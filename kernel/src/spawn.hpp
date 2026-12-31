@@ -86,6 +86,7 @@ int spawn_gpu(const std::vector<int>& fds);
 int spawn_gpu_info(const std::vector<int>& fds);
 // Starts the Vulkan ICD daemon (pntvk) for Windows Vulkan programs.
 bool vulkan_available();
+bool vulkan_offered();  // whether programs are told of it: only with POCKETNT_VULKAN=1, until it does all that it says
 int spawn_vulkan(const std::vector<int>& fds);
 
 // ---- in a child ----

@@ -332,7 +332,11 @@ program → d3d11.dll → pntd3d.dll ──ring and arenas──► pntgpu → V
 **Direct3D 12** runs on WARP with display driver model 2: programs submit command lists to queues, wait
 for fences in shared memory, and use the GPU's addresses, which for WARP are those of the process
 (`dxgk_work.cpp`). The kernel keeps the order of submissions, waits and signals; WARP's threads draw.
-**Direct3D 9** is WARP's too, which has that driver interface itself.
+
+**Direct3D 9** has a driver interface of its own, older than that of 10 and 11: `d3d9.cpp`, in the same `pntd3d.dll`. Windows' runtime turns lights and
+materials into shaders, so the driver gets shaders (models 1.1 to 3.0) and states. `sm9.cpp` translates these shaders into those of Direct3D 10;
+states that the GPU lacks, such as fog, the alpha test and texture stages, are parts of the shader, made for each set of them. From there on
+the way is that of Direct3D 11. `POCKETNT_D3D9=warp` has WARP draw, which has that interface, too; it also stands in where there is no GPU, and for DirectDraw.
 
 **OpenGL.** Windows' `opengl32.dll` draws 1.1 itself and loads a driver for the rest. Ours is `pntgl.dll` (`driver/glicd`), OpenGL 3.3
 with the old parts, for each of the three processors. It draws with Direct3D 11, on whatever adapter that has:

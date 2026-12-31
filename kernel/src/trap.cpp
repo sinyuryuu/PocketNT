@@ -139,8 +139,17 @@ static void on_fault(int sig, siginfo_t* si, void* ucv) {
 
 // ---- user-mode callbacks ------------------------------------------------------------------
 
+void jump_mask(Jump& j, bool masked) {
+    j.masked = masked;
+    if (masked) syscall(SYS_rt_sigprocmask, SIG_SETMASK, nullptr, &j.mask, sizeof j.mask);
+}
+void jump_back(const Jump& j) {
+    if (j.masked) syscall(SYS_rt_sigprocmask, SIG_SETMASK, &j.mask, nullptr, sizeof j.mask);
+    pn_back(j.regs);
+}
+
 struct Thread::Callout {
-    sigjmp_buf back;
+    Jump back;
     std::vector<u8> out;
     NTSTATUS status = 0;
 };
@@ -190,7 +199,7 @@ NTSTATUS user_callback(Call& c, u32 api, const void* in, u32 len, std::vector<u8
     th->callouts.push_back(&co);
     u32 locked = win32k::user_unlock_all();  // user code runs without the user lock
     ucontext_t* call = th->in_call.exchange(nullptr);  // it is in its program for as long
-    if (sigsetjmp(co.back, 1) == 0) {
+    if (JUMP_HERE(co.back, true) == 0) {
         set_signal_stack(th->callout_stacks[depth]);
         cpu_enter_callback(c, sp);
     }
@@ -215,7 +224,7 @@ u64 guest_call(Call& c, u64 fn, std::initializer_list<u64> args) {
     Thread::Callout co;
     th->callouts.push_back(&co);
     u32 locked = win32k::user_unlock_all();  // user code runs without the user lock
-    if (sigsetjmp(co.back, 1) == 0) {
+    if (JUMP_HERE(co.back, true) == 0) {
         set_signal_stack(th->callout_stacks[depth]);
         cpu_enter_function(c, fn, args);
     }
@@ -235,7 +244,7 @@ NTSYS(NtCallbackReturn) {
     u32 n = c.arg32(1);
     co->status = static_cast<NTSTATUS>(c.arg32(2));
     if (p && n && AddressSpace::get().readable(p, n)) co->out.assign(gp<u8>(p), gp<u8>(p) + n);
-    siglongjmp(co->back, 1);
+    jump_back(co->back);
 }
 
 extern "C" char __executable_start;
@@ -607,7 +616,7 @@ u64 next_client_id() {
 }
 
 void run_initial_thread(Thread* th, const Context& ctx) {
-    if (sigsetjmp(th->exit_jmp, 1) == 0) {
+    if (JUMP_HERE(th->exit_jmp, true) == 0) {
         if (th->ending) exit_current_thread(th->ending_status);  // it never began: none of its code runs, which could take locks
         cpu_thread_init(*th);
         cpu_enter_thread(*th, ctx);
@@ -660,7 +669,7 @@ void exit_current_thread(u32 status) {
         ss.ss_flags = SS_DISABLE;
         set_signal_stack_old(ss);
     }
-    siglongjmp(th->exit_jmp, 1);
+    jump_back(th->exit_jmp);
 }
 
 void exit_process(u32 status) {

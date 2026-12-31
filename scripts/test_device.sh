@@ -49,13 +49,13 @@ if command -v zig >/dev/null; then
     [ "${NO_BUILD:-0}" = 1 ] || { ./scripts/build_driver.sh && ./scripts/build_shell.sh; } >/dev/null
     if [ "$machine" = x86_64 ]; then  # a Windows for x64
         [ -n "${X86:-}" ] || X64=1
-        for f in pnt{d3d,audio,vk,gl,sxs,ui}64.dll pntshell64.exe; do
-            [ -f build/guest/$f ] && adb push -q build/guest/$f "$PNT_DIR/rootfs/Windows/System32/${f/64/}"
-        done
+        [ -f build/guest/x64/pntd3d.dll ] && adb push -q build/guest/x64/pnt{d3d,audio,vk,gl,sxs,ui}.dll "$PNT_DIR/rootfs/Windows/System32/"
+        [ -f build/guest/pntshell64.exe ] && adb push -q build/guest/pntshell64.exe "$PNT_DIR/rootfs/Windows/System32/pntshell.exe"
     else
         [ -f build/guest/pntd3d.dll ] && adb push -q build/guest/pnt{d3d,audio,vk,gl,sxs,ui}{,64}.dll "$PNT_DIR/rootfs/Windows/System32/"
         [ -f build/guest/pntshell.exe ] && adb push -q build/guest/pntshell.exe "$PNT_DIR/rootfs/Windows/System32/"
     fi
+    [ -f driver/vulkan/pntvk.json ] && adb push -q driver/vulkan/pntvk.json "$PNT_DIR/rootfs/Windows/System32/"
     if [ -n "${X86:-}" ]; then
         for d in d3d audio vk gl sxs ui; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
         adb shell "cp $PNT_DIR/rootfs/Windows/System32/pntshell.exe $PNT_DIR/rootfs/Windows/SysWOW64/"
@@ -147,6 +147,7 @@ if command -v zig >/dev/null; then
     guest pipenames
     guest pipewhole
     guest screen9 -ld3d9 -luser32 -lgdi32
+    guest draw9 -ld3d9 -ld3dcompiler_47 -luser32
     guest pipegaps
     guest pipenowait
     guest extendview
@@ -170,6 +171,7 @@ if command -v zig >/dev/null; then
     guest gl_old -lopengl32 -lgdi32 -luser32
     guest gl_new -lopengl32 -lgdi32 -luser32
     guest gl_late -lgdi32 -luser32
+    guest gl_cache -lopengl32 -lgdi32 -luser32
     guest vk_draw
     guest workgroup -lnetapi32
     guest clock -lapi-ms-win-core-realtime-l1-1-1
@@ -190,7 +192,10 @@ if command -v zig >/dev/null; then
     guest addresses
     guest pieces
     guest unanswered -lrpcrt4
+    guest pointers -luser32
+    guest clrhost
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
+    guest datagrams -lws2_32
     guest networks -lws2_32 -liphlpapi
     guest devices -lsetupapi -lcfgmgr32 -ladvapi32 -luser32
     guest consoleio
@@ -237,7 +242,7 @@ if command -v zig >/dev/null; then
     guest textures -ld3d11 -ldxgi -ldxguid
     guest rows -ld3d11
     guest sound -lole32 -lwinmm -luser32 -lmf -lmfplat -lmfuuid -ldsound -ldxguid -luuid
-    cpu=x86_64 dir=build/guest/x64 guest x64 -luser32 -fexceptions  # always for x64
+    cpu=x86_64 dir=build/guest/x64 guest x64 -lole32 -lopengl32 -lgdi32 -luser32 -fexceptions  # always for x64
     cpu=x86_64 dir=build/guest/x64 guest splitlock  # always for x64
     for v in a:1:0x300000 b:2:64; do  # its two libraries; not built again while another of these scripts reads them
         IFS=: read -r l value room <<<"$v"
@@ -276,7 +281,7 @@ for n in "${names[@]}"; do
         # Mali has no distances that cull: see test_gpu.sh. Only that one scene may differ for it.
         if [ "$n" = gpu ] && grep -q "^culled: DIFFERENT" "$tmp/$n.out" && [ "$(adb shell getprop ro.hardware.egl </dev/null | tr -d '\r')" = mali ]; then
             sed -i.all -e '/^culled: DIFFERENT/,/pixels off/c\
-culled: same' -e 's/^54 of 55 scenes/55 of 55 scenes/' -e 's/^exit code 1/exit code 0/' "$tmp/$n.out"
+culled: same' -e 's/^55 of 56 scenes/56 of 56 scenes/' -e 's/^exit code 1/exit code 0/' "$tmp/$n.out"
         fi
         expected=tests/guest/$n.expected  # tests/guest/on_x64 has what a Windows for x64 says otherwise
         [ "$machine" = x86_64 ] && [ -f "tests/guest/on_x64/$n.expected" ] && expected=tests/guest/on_x64/$n.expected

@@ -5,7 +5,6 @@
 // reads the number of the Windows service from the `svc` instruction (ARM64) or from rax (x64)
 // and dispatches it.
 #pragma once
-#include <setjmp.h>
 #include <signal.h>
 #include <ucontext.h>
 
@@ -22,6 +21,20 @@
 #include "object.hpp"
 
 namespace pn {
+
+// A place to go back to, over all that was called since: `if (JUMP_HERE(j, true) == 0) ...`, and jump_back(j) makes that 1. As sigsetjmp
+// and siglongjmp do, but those of some phones check more than the registers and end the process: Huawei's says "setjmp checksum mismatch".
+struct Jump {
+    u64 regs[23];
+    u64 mask;
+    bool masked;
+};
+extern "C" int pn_save(u64* regs) __attribute__((returns_twice));
+extern "C" [[noreturn]] void pn_back(const u64* regs);
+void jump_mask(Jump& j, bool masked);  // with the signals that are held back, if they are to be the same again
+[[noreturn]] void jump_back(const Jump& j);
+#define JUMP_HERE(j, masked) (jump_mask(j, masked), pn_save((j).regs))
+
 
 struct Process : Object {
     Process() : Object(ObjType::Process) {}
@@ -85,7 +98,7 @@ struct Thread : Object {
     std::chrono::steady_clock::time_point rung{};  // since when it is asked to come out of x64 code (trap.cpp)
     bool started = true;                        // false until a thread created here first runs
     Context first{};                            // what it starts with
-    sigjmp_buf exit_jmp;
+    Jump exit_jmp;
     void* altstack = nullptr;
     u64 host_scs[kX64 ? 1 : 512] = {};  // x18 target for host code (shadow call stack, if used)
     bool waitable() const override { return true; }

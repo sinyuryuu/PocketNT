@@ -57,6 +57,7 @@ Stream vertices{D3D11_BIND_VERTEX_BUFFER}, indices{D3D11_BIND_INDEX_BUFFER};
 
 Com<ID3D11Buffer> driver_constants;
 struct Values { int first_vertex; float size, window[2], clip[8]; UINT swizzles[16][4]; } driver_values = {INT_MIN};  // as kHelpers in glsl.cpp has them
+static_assert(offsetof(Values, swizzles) == 48);
 
 D3D11_BLEND blend_of(GLenum f, bool alpha) {
     switch (f) {
@@ -104,13 +105,14 @@ void state(Context& c, Device& d, const Targets& s, bool widened) {
     D3D11_BLEND_DESC b;
     memset(&b, 0, sizeof b);
     b.AlphaToCoverageEnable = c.enabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    const bool blend = c.enabled(GL_BLEND);
     auto& t = b.RenderTarget[0];
-    t.BlendEnable = c.enabled(GL_BLEND);
+    t.BlendEnable = blend;
     t.SrcBlend = blend_of(c.blend_src, false), t.DestBlend = blend_of(c.blend_dst, false), t.BlendOp = blend_op(c.blend_op);
     t.SrcBlendAlpha = blend_of(c.blend_src_alpha, true), t.DestBlendAlpha = blend_of(c.blend_dst_alpha, true), t.BlendOpAlpha = blend_op(c.blend_op_alpha);
     for (int k = 0; k < 8; ++k) {
         if (k) b.RenderTarget[k] = t;
-        b.RenderTarget[k].BlendEnable = c.enabled(GL_BLEND) && !c.no_blend[k];
+        b.RenderTarget[k].BlendEnable = blend && !c.no_blend[k];
         if (c.no_blend[k] != c.no_blend[0]) b.IndependentBlendEnable = TRUE;
         b.RenderTarget[k].RenderTargetWriteMask = 0;
         for (int i = 0; i < 4; ++i) b.RenderTarget[k].RenderTargetWriteMask |= c.color_mask[k][i] << i;
@@ -240,7 +242,7 @@ bool input(Context& c, Device& d, const Draw& w, int low, int high) {
     ID3D11Buffer* buffers[16] = {};
     UINT strides[16] = {}, offsets[16] = {};
     UINT n = 0;
-    std::string key;
+    Program::LayoutKey key;
     std::vector<u_char> made;
     for (const glsl::Variable& v : p.l.attributes) {
         int places = v.type.cols;
@@ -292,50 +294,87 @@ bool input(Context& c, Device& d, const Draw& w, int low, int high) {
                 }
             }
             e[n] = {"ATTR", UINT(at), f, n, 0, divisor ? D3D11_INPUT_PER_INSTANCE_DATA : D3D11_INPUT_PER_VERTEX_DATA, divisor};
-            const int say[] = {at, int(f), int(divisor)};
-            key.append(reinterpret_cast<const char*>(say), sizeof say);
+            key.at[n] = u_char(at), key.format[n] = u_short(f), key.divisor[n] = divisor;
         }
     }
-    auto [i, fresh] = p.layouts.try_emplace(key);
-    if (fresh && n && FAILED(d.device->CreateInputLayout(e, n, p.code->GetBufferPointer(), p.code->GetBufferSize(), i->second.put()))) say("[pntgl] no input layout for the program");
-    x.IASetInputLayout(i->second.get());
+    key.n = u_char(n);
+    ID3D11InputLayout* layout = nullptr;
+    bool found = false;
+    for (auto& [k, v] : p.layouts)
+        if (k == key) { layout = v.get(), found = true; break; }
+    if (!found && n) {
+        Com<ID3D11InputLayout> made_layout;
+        if (FAILED(d.device->CreateInputLayout(e, n, p.code->GetBufferPointer(), p.code->GetBufferSize(), made_layout.put())))
+            say("[pntgl] no input layout for the program");
+        layout = made_layout.get();
+        p.layouts.emplace_back(key, std::move(made_layout));
+    }
+    x.IASetInputLayout(layout);
     if (n) x.IASetVertexBuffers(0, n, buffers, strides, offsets);
-    return !n || i->second;
+    return !n || layout;
 }
 
-void constants(Context& c, Device& d, const Values& values) {
+void constants(Context& c, Device& d, const Values& values, bool swizzled) {
     ID3D11DeviceContext& x = *d.context.get();
     Program& p = *c.program;
+    const bool has_gs = !p.l.geometry.empty();
     if (p.constants) {
         if (p.dirty) x.UpdateSubresource(p.constants.get(), 0, nullptr, p.uniforms.data(), 0, 0);
         ID3D11Buffer* b = p.constants.get();
-        x.VSSetConstantBuffers(0, 1, &b), x.GSSetConstantBuffers(0, 1, &b), x.PSSetConstantBuffers(0, 1, &b);
+        x.VSSetConstantBuffers(0, 1, &b), x.PSSetConstantBuffers(0, 1, &b);
+        if (has_gs) x.GSSetConstantBuffers(0, 1, &b);
     }
     p.dirty = false;
+    if (p.block_buffers.size() < p.l.blocks.size()) p.block_buffers.resize(p.l.blocks.size());
     for (size_t i = 0; i < p.l.blocks.size(); ++i) {
         const Range& r = c.uniform_ranges[p.block_binding[i]];
         if (!r.buffer) continue;
         // A constant buffer can be nothing else for Direct3D, so the part gets one of its own.
-        const size_t want = size_t(p.l.blocks[i].size), have = r.offset < r.buffer->data.size() ? r.buffer->data.size() - r.offset : 0;
-        std::vector<u_char> bytes((want + 15) / 16 * 16);
-        memcpy(bytes.data(), r.buffer->data.data() + r.offset, std::min(want, have));
-        const D3D11_BUFFER_DESC desc{UINT(bytes.size()), D3D11_USAGE_IMMUTABLE, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
-        const D3D11_SUBRESOURCE_DATA data{bytes.data(), 0, 0};
-        Com<ID3D11Buffer> b;
-        if (FAILED(d.device->CreateBuffer(&desc, &data, b.put()))) continue;
-        ID3D11Buffer* raw = b.get();
-        x.VSSetConstantBuffers(UINT(i) + 1, 1, &raw), x.GSSetConstantBuffers(UINT(i) + 1, 1, &raw), x.PSSetConstantBuffers(UINT(i) + 1, 1, &raw);
+        const size_t want = size_t(p.l.blocks[i].size), padded = (want + 15) / 16 * 16;
+        if (!padded) continue;
+        const size_t have = r.offset < r.buffer->data.size() ? r.buffer->data.size() - r.offset : 0;
+        const size_t copy = std::min(want, have);
+        const u_char* src = r.buffer->data.data() + r.offset;
+        auto& slot = p.block_buffers[i];
+        if (!slot.gpu || slot.bytes.size() != padded) {
+            slot.bytes.assign(padded, 0);
+            memcpy(slot.bytes.data(), src, copy);
+            const D3D11_BUFFER_DESC desc{UINT(padded), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
+            const D3D11_SUBRESOURCE_DATA data{slot.bytes.data(), 0, 0};
+            if (FAILED(d.device->CreateBuffer(&desc, &data, slot.gpu.put()))) {
+                slot.bytes.clear();
+                continue;
+            }
+        } else {
+            bool tail_dirty = false;
+            for (size_t k = copy; k < padded; ++k)
+                if (slot.bytes[k]) { tail_dirty = true; break; }
+            if (tail_dirty || memcmp(slot.bytes.data(), src, copy) != 0) {
+                memcpy(slot.bytes.data(), src, copy);
+                memset(slot.bytes.data() + copy, 0, padded - copy);
+                x.UpdateSubresource(slot.gpu.get(), 0, nullptr, slot.bytes.data(), 0, 0);
+            }
+        }
+        ID3D11Buffer* raw = slot.gpu.get();
+        x.VSSetConstantBuffers(UINT(i) + 1, 1, &raw), x.PSSetConstantBuffers(UINT(i) + 1, 1, &raw);
+        if (has_gs) x.GSSetConstantBuffers(UINT(i) + 1, 1, &raw);
     }
     if (!driver_constants) {
         const D3D11_BUFFER_DESC b{sizeof(Values), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
-        d.device->CreateBuffer(&b, nullptr, driver_constants.put());
+        if (SUCCEEDED(d.device->CreateBuffer(&b, nullptr, driver_constants.put()))) d.driver_constants_bound = false;
     }
-    if (memcmp(&driver_values, &values, sizeof values)) {
-        driver_values = values;
-        x.UpdateSubresource(driver_constants.get(), 0, nullptr, &driver_values, 0, 0);
+    if (driver_constants) {
+        const size_t n_bytes = swizzled ? sizeof(Values) : offsetof(Values, swizzles);
+        if (memcmp(&driver_values, &values, n_bytes) != 0) {
+            memcpy(&driver_values, &values, n_bytes);
+            x.UpdateSubresource(driver_constants.get(), 0, nullptr, &driver_values, 0, 0);
+        }
+        if (!d.driver_constants_bound) {
+            ID3D11Buffer* b = driver_constants.get();
+            x.VSSetConstantBuffers(13, 1, &b), x.GSSetConstantBuffers(13, 1, &b), x.PSSetConstantBuffers(13, 1, &b);
+            d.driver_constants_bound = true;
+        }
     }
-    ID3D11Buffer* b = driver_constants.get();
-    x.VSSetConstantBuffers(13, 1, &b), x.GSSetConstantBuffers(13, 1, &b), x.PSSetConstantBuffers(13, 1, &b);
 }
 
 // The pictures the program looks at, for all of its shaders. True: some have their parts in another order.
@@ -346,7 +385,6 @@ bool pictures(Context& c, Device& d, Values* values) {
     ID3D11SamplerState* samplers[16] = {};
     int n = 0;
     bool swizzled = false;
-    for (auto& s : values->swizzles) for (UINT i = 0; i < 4; ++i) s[i] = i;
     for (const glsl::Variable& v : p.l.samplers) {
         const GLenum target = target_of(v.type.sampler);
         const int slot = target_slot(target), count = v.type.dims.empty() ? 1 : v.type.dims[0];
@@ -358,7 +396,10 @@ bool pictures(Context& c, Device& d, Values* values) {
             n = std::max(n, v.location + k + 1);
             if (!u.t[slot]) continue;
             if (memcmp(u.t[slot]->swizzle, kStraight, sizeof kStraight)) {
-                swizzled = true;
+                if (!swizzled) {
+                    for (auto& s : values->swizzles) for (UINT i = 0; i < 4; ++i) s[i] = i;
+                    swizzled = true;
+                }
                 for (int i = 0; i < 4; ++i) {
                     const GLenum e = u.t[slot]->swizzle[i];
                     values->swizzles[v.location + k][i] = e == GL_ZERO ? 4 : e == GL_ONE ? 5 : e - GL_RED;
@@ -492,7 +533,7 @@ void draw(const Draw& w) {
     Widen widen = kNothing;  // pixels that Direct3D would leave out
     const bool own_size = c->enabled(GL_PROGRAM_POINT_SIZE) && p.l.sized;
     if (!geometry && !c->feedback.on) widen = w.mode == GL_POINTS && (own_size || c->point_size > 1) ? kPoints : lines && c->line_width >= 1.5f ? kLines : kNothing;
-    Values values{};
+    Values values;
     values.first_vertex = w.type ? w.base : build ? 0 : w.first;
     values.size = widen == kPoints ? own_size ? 0 : c->point_size : roundf(c->line_width);
     for (int i = 0; i < 2; ++i) values.window[i] = float(std::max(c->viewport[2 + i], 1));
@@ -507,7 +548,7 @@ void draw(const Draw& w) {
     x.GSSetShader(captures ? capturing(d, p, swizzled) : widen != kNothing ? widening(d, p, widen) : shaders->geometry.get(), nullptr, 0);
     x.PSSetShader(shaders->fragment.get(), nullptr, 0);
     x.IASetPrimitiveTopology(how);
-    constants(*c, d, values);
+    constants(*c, d, values, swizzled);
     if (!input(*c, d, w, low, high)) return;
     if (captures && !begin_capture(*c, d)) return c->fail(GL_INVALID_OPERATION);
     struct Captured { ID3D11DeviceContext& x; bool on; ~Captured() { if (on) x.SOSetTargets(0, nullptr, nullptr); } } captured{x, captures};
@@ -545,7 +586,7 @@ void APIENTRY MultiDrawElementsBaseVertex(GLenum mode, const GLsizei* n, GLenum 
 
 }  // namespace
 
-void forget(Device& d) { d.last = nullptr; }
+void forget(Device& d) { d.last = nullptr, d.driver_constants_bound = false; }
 
 // In a list the arrays are kept as they are now.
 std::shared_ptr<VertexArray> kept(const VertexArray& a, int low, int high) {

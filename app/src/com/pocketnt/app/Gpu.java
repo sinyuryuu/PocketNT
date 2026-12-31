@@ -32,6 +32,7 @@ final class Gpu {
 
     /** Runs this on the main thread once the answer is there, at once if it is already. Main thread. */
     static void ask(Context ctx, Runnable then) {
+        VulkanDrivers.giveUp(ctx);
         if (text != null) {
             then.run();
             return;
@@ -50,11 +51,28 @@ final class Gpu {
         waiting.add(then);
         Context app = ctx.getApplicationContext();
         new Thread(() -> {
-            String said = pretend != null ? pretend : probe(app);
+            String said;
+            if (pretend != null) {
+                said = pretend;
+            } else {
+                VulkanDrivers.Entry custom = VulkanDrivers.activeEntry(app);
+                if (custom != null) {
+                    said = probe(app, custom.library.getAbsolutePath(), true);
+                    if (!said.endsWith("\nok")) {
+                        // Custom driver crashed (SIGSEGV/SIGABRT/SIGBUS), hung, or failed --probe:
+                        // revert to Android's system driver once and re-probe so Windows starts cleanly.
+                        VulkanDrivers.fallbackToSystem(app, custom, failureReason(said));
+                        said = probe(app, "system", false);
+                    }
+                } else {
+                    said = probe(app, VulkanDrivers.envValue(app), false);
+                }
+            }
             Log.i(Kernel.TAG, "gpu: " + said.replace('\n', ' '));
+            final String answer = said;
             new Handler(Looper.getMainLooper()).post(() -> {
-                text = said;
-                if (pretend == null && fits()) prefs.edit().putString("gpu asked", version(app)).putString("gpu", said).apply();
+                text = answer;
+                if (pretend == null && fits()) prefs.edit().putString("gpu asked", version(app)).putString("gpu", answer).apply();
                 List<Runnable> all = waiting;
                 waiting = null;
                 for (Runnable r : all) r.run();
@@ -64,7 +82,13 @@ final class Gpu {
 
     /** What an answer is good for. */
     private static String version(Context ctx) {
-        return Updates.version(ctx) + " " + Build.FINGERPRINT;
+        return Updates.version(ctx) + " " + Build.FINGERPRINT + " " + VulkanDrivers.activeId(ctx);
+    }
+
+    /** Clears the cached probe so the newly selected Vulkan driver is probed on the next start. */
+    static void reset(Context ctx) {
+        text = null;
+        ctx.getSharedPreferences("app", Context.MODE_PRIVATE).edit().remove("gpu asked").remove("gpu").apply();
     }
 
     static boolean fits() {
@@ -108,12 +132,26 @@ final class Gpu {
         return "?";
     }
 
-    private static String probe(Context ctx) {
+    private static String failureReason(String said) {
+        if (said == null || said.isEmpty()) return "probe failed";
+        String[] lines = said.split("\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String line = lines[i].trim();
+            if (line.startsWith("no ")) return line.substring(3).trim();
+            if (line.startsWith("no:")) return line.substring(3).trim();
+        }
+        return "probe failed";
+    }
+
+    private static String probe(Context ctx, String vkDriver, boolean strict) {
         StringBuilder said = new StringBuilder();
         Process p;
         try {
-            p = new ProcessBuilder(new File(ctx.getApplicationInfo().nativeLibraryDir, "libpntgpu.so").getAbsolutePath(), "--probe")
-                    .redirectErrorStream(true).start();
+            ProcessBuilder pb = new ProcessBuilder(new File(ctx.getApplicationInfo().nativeLibraryDir, "libpntgpu.so").getAbsolutePath(), "--probe")
+                    .redirectErrorStream(true);
+            if (vkDriver != null) pb.environment().put("POCKETNT_VULKAN_DRIVER", vkDriver);
+            if (strict) pb.environment().put("POCKETNT_VULKAN_STRICT", "1");
+            p = pb.start();
         } catch (IOException e) {
             return "no " + e.getMessage();
         }
