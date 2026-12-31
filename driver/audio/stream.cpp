@@ -242,11 +242,11 @@ void Stream::wait() {
     if (!control(sound::kWait, &r, &s, sizeof s)) Sleep(10);
 }
 
-sound::Master master(const sound::Request* change) {
+sound::Master master(bool recording, sound::Request change) {
     static HANDLE device = open_device();
-    static const sound::Request none{};
+    if (recording) change.value |= 4;
     sound::Master m{1, 0, {}};
     DWORD n;
-    DeviceIoControl(device, sound::kMaster, const_cast<sound::Request*>(change ? change : &none), sizeof none, &m, sizeof m, &n, nullptr);
+    DeviceIoControl(device, sound::kMaster, &change, sizeof change, &m, sizeof m, &n, nullptr);
     return m;
 }

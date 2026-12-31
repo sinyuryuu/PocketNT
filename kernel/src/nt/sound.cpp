@@ -115,11 +115,12 @@ NTSTATUS sound_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len
     sound::Request r{};
     if (code != sound::kWrite) std::memcpy(&r, gp<void>(in), std::min<u32>(in_len, sizeof r));
     if (code == sound::kMaster) {
-        if (r.value & 1) all->gain = std::bit_cast<u32>(r.gain[0]);
-        if (r.value & 2) all->mute = r.value2 != 0;
+        auto& level = all->level[r.value & 4 ? 1 : 0];
+        if (r.value & 1) level.gain = std::bit_cast<u32>(r.gain[0]);
+        if (r.value & 2) level.mute = r.value2 != 0;
         if (out_len < sizeof(sound::Master)) return st::SUCCESS;
-        auto peak = [&](int c) { return all->alive ? std::bit_cast<float>(all->peak[c].load()) : 0; };
-        *gp<sound::Master>(out) = {std::bit_cast<float>(all->gain.load()), all->mute, {peak(0), peak(1)}};
+        auto peak = [&](int c) { return all->alive ? std::bit_cast<float>(level.peak[c].load()) : 0; };
+        *gp<sound::Master>(out) = {std::bit_cast<float>(level.gain.load()), level.mute, {peak(0), peak(1)}};
         info = sizeof(sound::Master);
         return st::SUCCESS;
     }

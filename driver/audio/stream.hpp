@@ -76,4 +76,4 @@ private:
     UINT64 rate_written_ = 0, rate_device_ = 0;
 };
 
-sound::Master master(const sound::Request* change = nullptr);  // the volume of everything
+sound::Master master(bool recording, sound::Request change = {});  // the volume of everything that plays, or of the microphone
