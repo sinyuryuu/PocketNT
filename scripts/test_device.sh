@@ -186,6 +186,7 @@ if command -v zig >/dev/null; then
     guest hung -luser32 -lshell32
     guest iconplaces -luser32 -lshell32 -lole32 -luuid -ladvapi32
     guest awake -lpowrprof
+    guest shutdownlevel
     guest powersettings -lpowrprof
     guest fibers
     guest stackroom -lntdll
