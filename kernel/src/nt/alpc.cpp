@@ -1322,12 +1322,6 @@ NTSYS(NtAlpcSendWaitReceivePort) {
                     result = st2::PORT_DISCONNECTED;
                     return true;
                 }
-                // Whose messages are announced at a completion port never waits here, whatever the timeout. There may be nothing for
-                // an announcement: the sender took the message back. A thread of rpcrt4's pool would wait for good, each time one more.
-                if (po->completion) {
-                    result = st::UNSUCCESSFUL;
-                    return true;
-                }
                 return false;
             }
             m = p->queue.front();
