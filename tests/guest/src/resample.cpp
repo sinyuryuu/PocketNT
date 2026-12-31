@@ -4,6 +4,12 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
+
+// Whatever is read behind the end of something is not a number, and is heard.
+void* operator new(size_t n) { return memset(malloc(n + 4096), 0xff, n + 4096); }
+void operator delete(void* p) noexcept { free(p); }
+void operator delete(void* p, size_t) noexcept { free(p); }
 
 static double level(const std::vector<Frame> &v, double turns) {  // of one tone, in dB
     double re = 0, im = 0, sum = 0;

@@ -164,7 +164,7 @@ void Resampler::run(const Frame* in, size_t n, std::vector<Frame>& out) {
     while (at_ + double(reach_) < double(last_.size())) {
         const size_t i = static_cast<size_t>(at_);
         const float phase = static_cast<float>((at_ - double(i)) * kPhases);
-        const int p = static_cast<int>(phase);
+        const int p = std::min(static_cast<int>(phase), kPhases - 1);  // just before the next frame it is rounded up to that
         const float t = phase - static_cast<float>(p);
         const float *a = &table_[p * 2 * reach_], *b = a + 2 * reach_;
         const Frame* f = &last_[i + 1 - reach_];
