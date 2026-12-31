@@ -115,7 +115,7 @@ jobs:
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 365 -dname "CN=Android Debug"
       - name: Build
         run: |
-          sed -i 's/translatable="false">PocketNT</translatable="false">PocketNT Test</' app/res/values/strings.xml
+          sed -i 's/1PocketNT dev/1PocketNT Test/' scripts/build_apk.sh
           ./scripts/build_apk.sh
         env:
           POCKETNT_APP_ID: com.pocketnt.app.test
