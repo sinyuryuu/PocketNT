@@ -63,7 +63,8 @@ StackGrowth grow_stack(u64 addr) {
         const u64 base = get(0x08, 0x04), limit = get(0x10, 0x08);
         const u64 guaranteed = wow ? *gp<u32>(teb + 0xF78) : *gp<u32>(teb + 0x1748);  // SetThreadStackGuarantee
         MemInfo m;
-        if (page >= limit || limit > base || !as.query(page, m)) continue;
+        // Any guard page of the stack, not only the one below the limit: _resetstkoflw and Java put some there themselves.
+        if (page >= base || limit > base || !as.query(page, m)) continue;
         const u64 lowest = m.AllocationBase;  // the TEB's DeallocationStack is 0 in a fiber
         if (!as.query(limit, m) || m.AllocationBase != lowest || !as.clear_guard(page)) continue;
         auto commit = [&](u64 from, u64 to, u32 prot) {
