@@ -188,6 +188,7 @@ if command -v zig >/dev/null; then
     guest iconplaces -luser32 -lshell32 -lole32 -luuid -ladvapi32
     guest awake -lpowrprof
     guest shutdownlevel
+    guest firstsetup
     guest powersettings -lpowrprof
     guest fibers
     guest stackroom -lntdll
