@@ -1,11 +1,40 @@
 # Changelog
 
-## 0.5.7 (not yet released)
+## 0.6.0 (not released yet)
 
-- **Text in Japanese, Chinese and Korean** is right in older programs that draw with ANSI calls, and their lists of fonts have the fonts of the language. By LuKazuu, [#1007](https://github.com/everettjf/PocketNT/pull/1007).
-- **Sound comes sooner**, about 30 ms after the program instead of 90, without clicks when it starts, stops or changes its volume. Programs can also record what the speaker plays. By s32323, [#1015](https://github.com/everettjf/PocketNT/pull/1015).
-- **OpenSSH for Windows** connects; it ended with "Unexpected IO state". It is in *Get programs* now, and it accepts its own settings in the user's folder, because the files there belong to the user and no longer to everyone. By MosheL, [#1018](https://github.com/everettjf/PocketNT/pull/1018), [#1020](https://github.com/everettjf/PocketNT/pull/1020), [#1026](https://github.com/everettjf/PocketNT/pull/1026).
+- **Dev-C++ shows what a program prints.** So does every console program that a 32-bit program starts in a console of its own ([#396](https://github.com/everettjf/PocketNT/issues/396)).
+- **Dark colors like Windows'**: the app's own keyboard, touchpad and pages are neutral dark gray, no longer dark blue.
+
+## 0.5.7
+
+**Graphics and games**
+
+- **Older games in full screen are seen.** Those that use Direct3D 8 had sound, but the screen stayed white or black. It may be what [#964](https://github.com/everettjf/PocketNT/issues/964) and [#974](https://github.com/everettjf/PocketNT/issues/974) are about.
+- **Direct3D 9 in full screen is twice as fast**: it waited 30 ms before each frame, so no game had more than about 27 frames a second.
+- **Games with 256 colors** (DirectDraw, 8 bits) start, with the right colors.
+- **Games that look at the graphics card first** find its name, its maker, its driver and its memory, also with Direct3D 9 and in 32-bit programs. DxDiag tells them, too ([#827](https://github.com/everettjf/PocketNT/issues/827), [#879](https://github.com/everettjf/PocketNT/issues/879)).
+- **Frames go to the display without a copy**, in full screen and in a window that is not covered. By BunnHack, [#890](https://github.com/everettjf/PocketNT/pull/890).
+- **Faster Direct3D and OpenGL**: images lie in the GPU's memory as it likes them best, and memory for data on the way is used again. By BunnHack, [#881](https://github.com/everettjf/PocketNT/pull/881).
+- **Compressed textures** (BC1) stay small on phones whose GPU does not know them, such as those with a Mali. By Tapo4ku4D, [#807](https://github.com/everettjf/PocketNT/pull/807).
+- **Phones with an older Vulkan driver** (1.1, without SPIR-V 1.4) should draw with the GPU now; there is no such phone here to try it on ([#692](https://github.com/everettjf/PocketNT/issues/692), [#1021](https://github.com/everettjf/PocketNT/issues/1021), [#1035](https://github.com/everettjf/PocketNT/issues/1035)).
+- **Gamepads** work in games that ask Windows' newer interface for them, `Windows.Gaming.Input` ([#1017](https://github.com/everettjf/PocketNT/issues/1017), [#971](https://github.com/everettjf/PocketNT/issues/971)).
+
+**Programs**
+
+- **Blender 3.6** for x64 opens, on the phone's GPU: its scene can be seen, turned and changed ([#695](https://github.com/everettjf/PocketNT/issues/695)). Rendering a picture was not tried.
+- **OpenGL in x64 programs**: those that write to a buffer in place (`glMapBufferRange`) got a wrong address and ended.
+- **Sublime Text** starts, and so may other programs that ended while they loaded their icon ([#985](https://github.com/everettjf/PocketNT/issues/985)).
+- **Dark programs** paint their menu bar dark ([#1045](https://github.com/everettjf/PocketNT/issues/1045)).
 - **UniGetUI and other programs with a see-through background** show what is in their windows, and stay dark when they are maximized or come back; programs made with .NET no longer end when a file is read to its end. By vthonte, [#993](https://github.com/everettjf/PocketNT/pull/993), [#994](https://github.com/everettjf/PocketNT/pull/994), [#995](https://github.com/everettjf/PocketNT/pull/995).
+- **Text in Japanese, Chinese and Korean** is right in older programs that draw with ANSI calls, and their lists of fonts have the fonts of the language. By LuKazuu, [#1007](https://github.com/everettjf/PocketNT/pull/1007).
+- **OpenSSH for Windows** connects; it ended with "Unexpected IO state". It is in *Get programs* now, and it accepts its own settings in the user's folder, because the files there belong to the user and no longer to everyone. By MosheL, [#1018](https://github.com/everettjf/PocketNT/pull/1018), [#1020](https://github.com/everettjf/PocketNT/pull/1020), [#1026](https://github.com/everettjf/PocketNT/pull/1026).
+- **Firefox** finds the version of the graphics driver, which it wants before it draws with an Adreno GPU ([#1034](https://github.com/everettjf/PocketNT/issues/1034)). Mali and PowerVR are not on its list: there it goes on to draw with the processor.
+- **Named pipes** keep the permissions that a program gives them ([#1028](https://github.com/everettjf/PocketNT/issues/1028)).
+- **Start** closes on a tap beside it also in the first half minute ([#1016](https://github.com/everettjf/PocketNT/issues/1016)).
+
+**Sound**
+
+- **Sound comes sooner**, about 30 ms after the program instead of 90, without clicks when it starts, stops or changes its volume. Programs can also record what the speaker plays. By s32323, [#1015](https://github.com/everettjf/PocketNT/pull/1015).
 
 ## 0.5.6
 

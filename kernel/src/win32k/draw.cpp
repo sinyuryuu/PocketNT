@@ -294,6 +294,11 @@ Painter::Painter(u32* pixels, i32 width, i32 height, const Rect& clip) {
     d.clips.push_back(clip);
 }
 
+u32 Painter::at(i32 x, i32 y) const {
+    const Rect r = offset(place(Rect{x, y, x + 1, y + 1}), -d.top_x, -d.top_y);
+    if (!d.surface || r.left < 0 || r.top < 0 || r.left >= d.surface->width || r.top >= d.surface->height) return 0;
+    return d.surface->row(r.top)[r.left] & 0xFFFFFF;
+}
 void Painter::fill(const Rect& r, u32 pixel) { win32k::fill(d, offset(place(r), -d.top_x, -d.top_y), pixel); }
 void Painter::fill(const Rect& r, u32 pixel, const Rect& clip) { fill(intersect(r, clip), pixel); }
 void Painter::text(const Rect& clip, i32 x, i32 y, const std::u16string& s, u32 pixel, bool bold) {

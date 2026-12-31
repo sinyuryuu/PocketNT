@@ -260,6 +260,7 @@ final class PanelView extends View {
         if (b == null || getWidth() <= 0 || getHeight() <= 0) return;
         float scale = updateDst();
         Link.draw(canvas, b, dst, paint);
+        if (link != null) link.drawDirect(canvas, dst.left, dst.top, dst.width() / b.getWidth(), dst.height() / b.getHeight(), paint);
         if (!composing.isEmpty() && typed == null) drawComposing(canvas, scale);
         if (ownPointer() && (!pointerHidden || hasPointerCapture())) drawCursor(canvas);
         tellPointer();
@@ -288,11 +289,11 @@ final class PanelView extends View {
             padRect.set(margin, topPad, vw - margin, vh - bottomPad);
             float radius = dp(18);
             padPaint.setStyle(Paint.Style.FILL);
-            padPaint.setColor(lightPad ? 0xFFF8FAFC : 0xFF11161F);
+            padPaint.setColor(lightPad ? 0xFFFAFAFA : 0xFF1A1A1A);
             canvas.drawRoundRect(padRect, radius, radius, padPaint);
             padPaint.setStyle(Paint.Style.STROKE);
             padPaint.setStrokeWidth(dp(1));
-            padPaint.setColor(lightPad ? 0xFFC1CEDB : 0xFF232C3D);
+            padPaint.setColor(lightPad ? 0xFFD0D0D0 : 0xFF333333);
             canvas.drawRoundRect(padRect, radius, radius, padPaint);
 
             float cx = padRect.centerX();

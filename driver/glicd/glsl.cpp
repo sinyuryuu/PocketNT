@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <set>
 #include <optional>
 
 namespace glsl {
@@ -40,6 +41,7 @@ struct Expression {
     std::optional<long long> known;  // a constant whole number
     bool block = false;              // the name of a block, whose members have names of their own
     vector<string> parts;            // of an array constructor
+    string whole, at;                // an element, by an index only known at run time, of this vector or matrix
 };
 
 bool built_in_type(const string& n, Type* t) {
@@ -421,9 +423,9 @@ private:
         for (const char* s : signs)
             if (take(s)) {
                 Expression r = assignment();
-                if (string(s) == "=") return made("(" + l.s + " = " + r.s + ")", l.t);
-                const Expression v = binary(upto(s, strlen(s) - 1), l, r);
-                return made("(" + l.s + " = " + v.s + ")", l.t);
+                // Direct3D does not write to an element whose number it does not know.
+                auto put = [&](const string& v) { return made(l.at.empty() ? "(" + l.s + " = " + v + ")" : "put(" + l.whole + ", " + l.at + ", " + v + ")", l.t); };
+                return put(string(s) == "=" ? r.s : binary(upto(s, strlen(s) - 1), l, r).s);
             }
         return l;
     }
@@ -524,7 +526,9 @@ private:
                 else if (t.cols > 1) t.cols = 1;
                 else if (t.rows > 1) t.rows = 1;
                 else throw Oops{"'[' : this has no elements"};
+                const string whole = !i.known && e.t.dims.empty() && e.at.empty() ? e.s : "";
                 e = made(e.s + "[" + i.s + "]", t);
+                if (!whole.empty()) e.whole = whole, e.at = i.s;
             } else if (take(".")) {
                 const string m = name();
                 if (m == "length" && is("(")) {
@@ -697,7 +701,7 @@ private:
         auto seen = [&](const string& s) { return made("SWIZZLE(" + with(t, "w") + ", " + s + ")", result); };  // as glTexParameter has turned it
         auto drop = [&](const string& w) { const size_t p = f.find(w); if (p == string::npos) return false; f.erase(p, w.size()); return true; };
         if (f == "textureSize") {
-            const Type size = number(Base::Int, k == "1D" || k == "Buffer" ? 1 : k == "3D" || k == "2DArray" ? 3 : 2);
+            const Type size = number(Base::Int, k == "1D" || k == "Buffer" ? 1 : k == "3D" || k == "2DArray" || k == "2DMSArray" || k == "CubeArray" ? 3 : 2);
             return made("size" + (k == "2DRect" ? string("2D") : k) + "(" + t + (a.size() > 1 ? ", " + a[1].s : "") + ")", size);
         }
         if (f == "texelFetch" || f == "texelFetchOffset" || f == "texelFetchBuffer") {
@@ -729,6 +733,8 @@ private:
         else if (grad) more = ", " + a[next].s + ", " + a[next + 1].s, next += 2, how = "SampleGrad";
         const string moved = offset ? ", " + a[next++].s : "";
         const string state = with(t, "s");
+        // Whole numbers have no filter: Direct3D only loads them. Beyond the edge is the edge.
+        if (texel(s) != Base::Float && k != "Cube" && k != "CubeArray") return seen("nearest(" + t + ", " + p + ", " + (lod ? more.substr(2) : "0") + (offset ? moved : ", 0") + ")");
         if (cmp) return made(t + ".SampleCmpLevelZero(" + state + ", " + p + ", " + ref + moved + ")", result);
         if (!how && next < a.size() && fragment) more = ", " + a[next].s, how = "SampleBias";
         if (!how) how = fragment ? "SAMPLE" : "SampleLevel", more = fragment ? "" : ", 0";
@@ -754,7 +760,8 @@ private:
             string s = out_.stage == Stage::Geometry ? "to_stream" : "";
             for (size_t k = 0; k < a.size(); ++k) {
                 string v = a[k].t.base == Base::Sampler ? parts(a[k].s) : a[k].parts.empty() ? a[k].s : hoist(a[k]);
-                if (a[k].t != best->args[k] && !best->writes[k] && best->args[k].number()) v = cast(a[k], best->args[k]);
+                if ((a[k].t != best->args[k] || i->second.size() > 1) && !best->writes[k] && best->args[k].number())
+                    v = a[k].t != best->args[k] ? cast(a[k], best->args[k]) : "((" + hlsl(best->args[k]) + ")" + v + ")";  // said aloud where Direct3D has to choose as well
                 s += (s.empty() ? "" : ", ") + v;
             }
             return made(f + "_(" + s + ")", best->result);
@@ -1210,6 +1217,16 @@ float4x4 gl_inverse(float4x4 m) {
                   -m._m10 * c3 + m._m11 * c1 - m._m12 * c0, m._m00 * c3 - m._m01 * c1 + m._m02 * c0, -m._m30 * s3 + m._m31 * s1 - m._m32 * s0, m._m20 * s3 - m._m21 * s1 + m._m22 * s0};
     return r / (s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0);
 }
+#define PUTS(T) \
+T put(inout T##2 v, int i, T x) { v = int2(0, 1) == i ? x.xx : v; return x; } \
+T put(inout T##3 v, int i, T x) { v = int3(0, 1, 2) == i ? x.xxx : v; return x; } \
+T put(inout T##4 v, int i, T x) { v = int4(0, 1, 2, 3) == i ? x.xxxx : v; return x; }
+PUTS(float) PUTS(int) PUTS(uint) PUTS(bool)
+#define PUTM(R) \
+float##R put(inout float2x##R m, int i, float##R x) { if (i == 0) m[0] = x; else m[1] = x; return x; } \
+float##R put(inout float3x##R m, int i, float##R x) { if (i == 0) m[0] = x; else if (i == 1) m[1] = x; else m[2] = x; return x; } \
+float##R put(inout float4x##R m, int i, float##R x) { if (i == 0) m[0] = x; else if (i == 1) m[1] = x; else if (i == 2) m[2] = x; else m[3] = x; return x; }
+PUTM(2) PUTM(3) PUTM(4)
 #define SIZES(T) \
 int size1D(Texture1D<T> t, int l) { uint w, n; t.GetDimensions(l, w, n); return w; } \
 int2 size2D(Texture2D<T> t, int l) { uint w, h, n; t.GetDimensions(l, w, h, n); return int2(w, h); } \
@@ -1217,6 +1234,15 @@ int2 size2D(Texture2D<T> t) { return size2D(t, 0); } \
 int2 sizeCube(TextureCube<T> t, int l) { uint w, h, n; t.GetDimensions(l, w, h, n); return int2(w, h); } \
 int3 size3D(Texture3D<T> t, int l) { uint w, h, d, n; t.GetDimensions(l, w, h, d, n); return int3(w, h, d); } \
 int3 size2DArray(Texture2DArray<T> t, int l) { uint w, h, d, n; t.GetDimensions(l, w, h, d, n); return int3(w, h, d); } \
+int2 size1DArray(Texture1DArray<T> t, int l) { uint w, d, n; t.GetDimensions(l, w, d, n); return int2(w, d); } \
+int3 sizeCubeArray(TextureCubeArray<T> t, int l) { uint w, h, d, n; t.GetDimensions(l, w, h, d, n); return int3(w, h, d); } \
+int2 size2DMS(Texture2DMS<T> t) { uint w, h, n; t.GetDimensions(w, h, n); return int2(w, h); } \
+int3 size2DMSArray(Texture2DMSArray<T> t) { uint w, h, d, n; t.GetDimensions(w, h, d, n); return int3(w, h, d); } \
+T nearest(Texture1D<T> t, float p, float l, int o) { int s = size1D(t, l); return t.Load(int2(clamp(int(floor(p * s)) + o, 0, s - 1), l)); } \
+T nearest(Texture2D<T> t, float2 p, float l, int2 o) { int2 s = size2D(t, l); return t.Load(int3(clamp(int2(floor(p * s)) + o, 0, s - 1), l)); } \
+T nearest(Texture3D<T> t, float3 p, float l, int3 o) { int3 s = size3D(t, l); return t.Load(int4(clamp(int3(floor(p * s)) + o, 0, s - 1), l)); } \
+T nearest(Texture1DArray<T> t, float2 p, float l, int o) { int2 s = size1DArray(t, l); return t.Load(int3(clamp(int2(floor(p.x * s.x) + o, floor(p.y + 0.5)), 0, s - 1), l)); } \
+T nearest(Texture2DArray<T> t, float3 p, float l, int2 o) { int3 s = size2DArray(t, l); return t.Load(int4(clamp(int3(floor(p.xy * s.xy) + o, floor(p.z + 0.5)), 0, s - 1), l)); } \
 int sizeBuffer(Buffer<T> t) { uint w; t.GetDimensions(w); return w; }
 SIZES(float4) SIZES(int4) SIZES(uint4)
 cbuffer Driver : register(b13) { int first_vertex; float drawn_size; float2 window_size; float4 clip_on[2]; uint4 swizzles[16]; };
@@ -1358,7 +1384,16 @@ Linked link(const Shader& v, const Shader* g, const Shader& f, const Wishes& wis
     auto beginning = [&](const Shader& s) {
         string t = string(no_gradients ? "#define NO_GRADIENTS\n" : "") + kHelpers;
         if (s.body.find("resize") != string::npos) t += resizes();
+        std::set<string> left_out;  // too large for Direct3D: whoever declares such a one for storage buffers does not use it here
         for (const Struct& x : s.structs) {
+            if (std::any_of(x.members.begin(), x.members.end(), [&](const Member& m) {
+                    double n = 1;
+                    for (int d : m.type.dims) n *= d;
+                    return n > 65536 || (m.type.base == Base::Struct && left_out.count(s.structs[m.type.of].name));
+                })) {
+                left_out.insert(x.name);
+                continue;
+            }
             t += "struct " + x.name + "_ {\n" + fields(s.structs, x.members, x.size) + "};\n";
             string a, b;
             for (const Member& m : x.members) {

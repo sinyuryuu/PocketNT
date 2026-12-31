@@ -389,7 +389,7 @@ Known limits:
 - The GPU driver does not share textures between processes, has no pipeline statistics, counts
   stream output for stream 0 only, does not copy the stencil half of a depth buffer, and cannot
   read block formats back that the GPU lacks and that are unpacked on upload: BC6H and BC7 on PowerVR, also BC4 and BC5 on Xclipse,
-  all of them on Mali.
+  all of them on Mali, where BC1 is kept as ASTC.
 - Where a driver does not count what is streamed out (Mali-G76), `DrawAuto` draws nothing.
 
 ## The Android app

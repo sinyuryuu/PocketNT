@@ -908,18 +908,18 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         externalKeys.colors(light);
         panel.touchpadColors(light);
         GradientDrawable bar = (GradientDrawable) externalTop.getBackground();
-        bar.setColor(light ? 0xFFF1F5F9 : 0xFF151B26);
-        bar.setStroke(dp(1), light ? 0xFFCBD5E1 : 0xFF2B3548);
-        externalStatus.setTextColor(light ? 0xFF364D63 : 0xFFBCCCDC);
-        externalResolution.setTextColor(light ? 0xFF0F2940 : 0xFFF1F5F9);
+        bar.setColor(light ? 0xFFF3F3F3 : 0xFF202020);
+        bar.setStroke(dp(1), light ? 0xFFD0D0D0 : 0xFF3A3A3A);
+        externalStatus.setTextColor(light ? 0xFF5D5D5D : 0xFFC5C5C5);
+        externalResolution.setTextColor(light ? 0xFF1B1B1B : 0xFFFFFFFF);
         for (TextView button : externalChips) {
             boolean accent = button.isSelected() || button == externalReturn;
-            int ink = light && !accent ? 0xFF1E3448 : Color.WHITE;
+            int ink = light && !accent ? 0xFF1B1B1B : Color.WHITE;
             button.setTextColor(ink);
             button.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(ink));
             GradientDrawable bg = (GradientDrawable) button.getBackground();
-            bg.setColor(accent ? (button == externalReturn ? 0xFF0369A1 : 0xFF175885)
-                    : light ? 0xFFDBE6EF : 0xFF273142);
+            bg.setColor(accent ? (button == externalReturn ? 0xFF0067C0 : 0xFF005A9E)
+                    : light ? 0xFFE5E5E5 : 0xFF333333);
         }
     }
 
@@ -994,8 +994,8 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(0, dp(4), dp(4), dp(4));
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xE6151B26);
-        bg.setStroke(dp(1), 0xFF2B3548);
+        bg.setColor(0xE6202020);
+        bg.setStroke(dp(1), 0xFF3A3A3A);
         bg.setCornerRadius(dp(14));
         top.setBackground(bg);
 

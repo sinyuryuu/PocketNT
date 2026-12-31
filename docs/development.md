@@ -158,6 +158,7 @@ Environment variables for debugging:
 | `POCKETNT_COUNT=10` | every that many seconds, which services each process called most, how long they took, and how many faults were dealt with |
 | `POCKETNT_VERBOSE=2` | the level that `-v` stands for, also in the app, which gives no other |
 | `POCKETNT_HRTRACE=a.dll,b.dll` | every failing result these modules' status checks see |
+| `POCKETNT_HRRANGE=1a000-2f000` | with `POCKETNT_HRTRACE`: only the checks between these addresses of the module, for one that is so large that tracing all of it takes too long |
 | `POCKETNT_BREAK=a.dll+rva,...` | the registers whenever this code is reached |
 | `POCKETNT_BREAKMEM=1` | with `POCKETNT_BREAK`, also the memory around what `x2` points to |
 | `POCKETNT_NO_COUNTER=1` | on Linux: a read of the processor's cycle counter that the kernel has not replaced ends the program, as it ends some virtual machines |
@@ -176,7 +177,7 @@ Environment variables for debugging:
 | `POCKETNT_GPU_CACHE=FILE` | where the pipelines that the GPU's driver has made are kept; without it `rootfs.pipelines`, beside the root |
 | `POCKETNT_GPU_CRASH=N` | for tests: the GPU process crashes while it makes the n-th pipeline, as some drivers do; the next one leaves that pipeline out |
 | `POCKETNT_GPU_SPIRV=DIR` | the SPIR-V of every shader is written there, for `spirv-dis` and `spirv-val` of the NDK |
-| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), texels of alpha alone (`a8`), images of three 32-bit numbers (`rgb32`), of four bits a colour in the order that Direct3D has (`4444`), the block formats 1 to 3 (`bc`), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), geometry shaders (`geometry`: Metal), stream output (`streams`: Metal), draws of as many vertices as were streamed out (`streamed`: Mali), clip distances (`clip`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
+| `POCKETNT_GPU_LACKS=null,d24` | the GPU is one without these: `null` descriptors, instance `divisor`, `demote`, 24 bits of depth (`d24`), texels of alpha alone (`a8`), images of three 32-bit numbers (`rgb32`), of four bits a colour in the order that Direct3D has (`4444`), the block formats 1 to 3 (`bc`; `transcode`: nor ASTC in the place of BC1), 4 and 5 (`rgtc`), 6 and 7 (`bptc`), typed buffers that begin at any 16 bytes (`align`: only at 64), images it can compress (`compression`), vertex buffers that keep their strides (`strides`: older drivers of Mali mix them up), typed buffers of more than 65536 texels in one view (`texels`: PowerVR has no more), geometry shaders (`geometry`: Metal), stream output (`streams`: Metal), draws of as many vertices as were streamed out (`streamed`: Mali), clip distances (`clip`: Mali). `zero`: new images are magenta, which shows who counts on zeros |
 
 `--system` runs a program as the system account, as services run.
 

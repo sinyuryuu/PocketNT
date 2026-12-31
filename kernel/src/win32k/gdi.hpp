@@ -104,6 +104,8 @@ struct Palette : GdiObject {
     Palette() : GdiObject(GDI_PALETTE) {}
     std::vector<u32> entries;
 };
+bool has_palette();                       // whether the screen has one, for this program
+std::array<u32, 256> screen_palette();    // its colours, 0xFFRRGGBB
 
 struct Dc : GdiObject {
     Dc() : GdiObject(GDI_DC) {}
@@ -135,6 +137,7 @@ struct Dc : GdiObject {
     bool memory = false;
     u64 bitmap = 0;  // selected bitmap of a memory DC
     u64 font = 0;    // selected font
+    u64 palette = 0; // selected palette, only where the screen has one
     float world[6] = {1, 0, 0, 1, 0, 0};  // XFORM; its translation moves what is drawn, its scale sizes text
     struct Saved {
         std::vector<u8> attr;

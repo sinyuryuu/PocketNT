@@ -413,8 +413,6 @@ NTSYS(NtUserIsTopLevelWindow) {
     return w && w->parent() == desktop() ? 1 : 0;
 }
 
-NTSYS(NtUserSelectPalette) { return stock_object(15); }
-
 // ---- windows seen from outside ------------------------------------------------------------
 
 // NtUserBuildHwndList(hdesk, hwnd, children, ?, tid, max, HWND* list, u32* needed): the list
@@ -844,7 +842,7 @@ NTSYS(NtUserChangeDisplaySettings) {
     }
     // For a picture of 16 bits Direct3D 9 asks for the same 32 as for any other, word for word, but then wants to hear of
     // 16, and asks again, up to five times, when it does not. So who asks again gets the other answer.
-    if (flags & kDirect3D && display().mode_pid == current_pid() && m.w == screen_w() && m.h == screen_h() && m.bits == display().mode_bits)
+    if (flags & kDirect3D && m.bits >= 16 && display().mode_pid == current_pid() && m.w == screen_w() && m.h == screen_h() && m.bits == display().mode_bits)
         m.bits = 48 - m.bits;
     PN_INFO("[screen] %dx%d with %u bits%s", m.w, m.h, m.bits, flags & kTest ? ", only to try" : "");
     if (flags & (kTest | kNoReset)) return 0;
@@ -991,6 +989,7 @@ NTSYS(NtUserSetWindowCompositionAttribute) {
     PN_TRACE("[win32k] window %llx: composition attribute %u", static_cast<unsigned long long>(w->hwnd), what);
     if (what == 26 && data && size >= 4 && w->dark != (*gp<u32>(data) != 0)) {
         w->dark = !w->dark;
+        if (w->menu && !w->child()) w->ncpaint = true, invalidate(w, nullptr, false, false);  // the program paints its bar, or does no more
         redraw_title(w);
         damage(w);
     }

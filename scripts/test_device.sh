@@ -80,6 +80,7 @@ if command -v zig >/dev/null; then
     guest changes
     guest keysecurity -ladvapi32 -municode
     guest keyrights -ladvapi32 -lntdll
+    guest packageid -ladvapi32
     guest handover
     guest starting
     guest errormode -lntdll
@@ -124,10 +125,12 @@ if command -v zig >/dev/null; then
     guest menulook -luser32 -lgdi32
     guest openmenu -luser32 -lgdi32
     guest darkmenu -luser32 -lgdi32
+    guest darkbar -luser32 -lgdi32 -ldwmapi
     guest links -luser32
     guest sparse
     guest cases -ladvapi32 -luser32
     guest terminal -Wl,--subsystem,windows
+    guest newconsole -Wl,--subsystem,windows
     guest openmsi -lshell32
     guest closing -luser32
     guest minimized -luser32 -municode
@@ -180,6 +183,7 @@ if command -v zig >/dev/null; then
     guest times
     guest display -ldxgi -luser32
     guest modes -lddraw -ld3d9 -ld3d11 -ldxgi -luser32 -lgdi32
+    guest oldscreen tests/guest/src/oldscreen9.cpp -lddraw -ld3d9 -luser32 -lgdi32
     guest video -ld3d11 -ld3dcompiler_47 -ldxguid -luuid
     guest textscale -luser32 -lgdi32
     guest placement -luser32
@@ -282,6 +286,7 @@ for n in "${names[@]}"; do
         [ -n "${OLD_CPU:-}" ] && env+=" POCKETNT_OLD_CPU=1"
         [ -n "${UNTRAPPED:-}" ] && env+=" POCKETNT_UNTRAPPED=1"
         [ "$n" = dpi ] && env+=" POCKETNT_DPI=192 POCKETNT_SCREEN_SIZE=2560x1600"
+        [ "$n" = gpu ] && env+=" POCKETNT_GPU_LACKS=transcode"  # its block scenes compare random bytes with WARP
         [[ $n == powersettings || $n == typing ]] && env+=" POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = langswitch ] && env+=" POCKETNT_KEYBOARD=00000409,00000419 POCKETNT_KEYBOARD_EXTRA=00000409,0000040D,0002040D POCKETNT_CTRL_SHIFT_LAYOUT=1 POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = direction ] && env+=" POCKETNT_KEYBOARD=00000409,0000040D,0002040D POCKETNT_INPUT=rootfs/t/input.txt"

@@ -153,7 +153,7 @@ struct State {
     u16 version;
     u8 there, unknown, input;
     u32 packet;
-    u8 zero[2];
+    u8 type, bytes;  // of the report as the controller sends it: from here on, with more
     u16 buttons;
     u8 trigger[2];
     i16 stick[4];
@@ -190,6 +190,14 @@ struct FirstCapabilities {
     u8 motor[2];
 };
 #pragma pack(pop)
+
+State state_of(const Pad& p) {
+    State s{};
+    s.version = 0x101, s.there = 1, s.packet = p.packet, s.buttons = p.buttons;
+    s.bytes = 20;  // Windows.Gaming.Input takes a state without it for one that says nothing
+    std::memcpy(s.trigger, p.trigger, 2), std::memcpy(s.stick, p.stick, 8);
+    return s;
+}
 static_assert(sizeof(State) == 29 && sizeof(Capabilities) == 36 && sizeof(FirstState) == 20 && sizeof(FirstCapabilities) == 24);
 
 }  // namespace
@@ -391,24 +399,24 @@ bool pad_open(const std::u16string& name, File& f) {
     for (int k = 0; k < kPads * 2; ++k) {
         if (!pad_there(k / 2) || upcase(name) != upcase(path_of(k / 2, k & 1))) continue;
         f.con = static_cast<u8>(k / 2 | (k & 1 ? kIsHid : 0));
-        if (k & 1) {  // who reads waits for the next report, and that comes from another process: this looks for it
-            attach_watch(f, timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC));
-            f.state = std::make_shared<u32>(pads().pad[k / 2].packet);
-        }
+        // Who reads a report or waits for a state wants the next one, and that comes from another process: this looks for it.
+        attach_watch(f, timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC));
+        f.state = std::make_shared<u32>(pads().pad[k / 2].packet - (k & 1 ? 0 : 1));  // the first state is told at once
         return true;
     }
     return false;
 }
 
+static void clock(File& f, bool on) {
+    const itimerspec t{{0, on ? 4000000 : 0}, {0, on ? 4000000 : 0}};
+    timerfd_settime(watch_fd(f), 0, &t, nullptr);
+}
+
 NTSTATUS pad_read(Call& c, const std::shared_ptr<File>& f, u64 to, u32 len) {
     if (!(f->con & kIsHid)) return st::INVALID_DEVICE_REQUEST;
     if (len < kReport) return st::INVALID_PARAMETER;
-    auto clock = [](File& f, bool on) {
-        const itimerspec t{{0, on ? 4000000 : 0}, {0, on ? 4000000 : 0}};
-        timerfd_settime(watch_fd(f), 0, &t, nullptr);
-    };
     clock(*f, true);
-    return submit_io(c, f, POLLIN, [w = std::weak_ptr<File>(f), to, clock](NTSTATUS& s, u64& info, NTSTATUS end) {
+    return submit_io(c, f, POLLIN, [w = std::weak_ptr<File>(f), to](NTSTATUS& s, u64& info, NTSTATUS end) {
         const auto f = w.lock();
         if (!f) return s = end ? end : kGone, true;
         drain_watch(*f);
@@ -422,6 +430,31 @@ NTSTATUS pad_read(Call& c, const std::shared_ptr<File>& f, u64 to, u32 len) {
             if (p.packet - seen > 64) seen = p.packet - 1;  // it has not looked for long
             pad_report(i, ++seen, gp<u8>(to));
             s = st::SUCCESS, info = kReport;
+        }
+        clock(*f, false);
+        return true;
+    });
+}
+
+// The state as soon as it is another than the last that was told: Windows.Gaming.Input asks for nothing else.
+NTSTATUS pad_wait(Call& c, const std::shared_ptr<File>& f, u64 to, u32 len) {
+    if (f->con & kIsHid) return st::INVALID_DEVICE_REQUEST;
+    if (len < sizeof(State)) return st::BUFFER_TOO_SMALL;
+    clock(*f, true);
+    return submit_io(c, f, POLLIN, [w = std::weak_ptr<File>(f), to](NTSTATUS& s, u64& info, NTSTATUS end) {
+        const auto f = w.lock();
+        if (!f) return s = end ? end : kGone, true;
+        drain_watch(*f);
+        const Pad& p = pads().pad[f->con % kPads];
+        u32& seen = *std::static_pointer_cast<u32>(f->state);
+        s = end;
+        if (!end && !p.there) s = kGone;
+        if (!end && p.there) {
+            if (p.packet == seen) return false;
+            const State now = state_of(p);
+            seen = now.packet;
+            std::memcpy(gp<void>(to), &now, sizeof now);
+            s = st::SUCCESS, info = sizeof now;
         }
         clock(*f, false);
         return true;
@@ -453,6 +486,7 @@ NTSTATUS hid_ioctl(int i, u32 code, u64 out, u32 out_len, u64& info) {
         return give(&is, sizeof is);
     }
     case 0xB01A4: case 0xB0197: return st::SUCCESS;
+    case 0xB019C: return st::INVALID_DEVICE_REQUEST;  // how often to poll it: it is not polled, and DirectInput would wait for a report at once
     }
     PN_INFO("[pad] HID request %x not supported, %u bytes out", code, out_len);
     return st::INVALID_DEVICE_REQUEST;
@@ -480,10 +514,7 @@ NTSTATUS pad_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, 
             std::memcpy(s.trigger, p.trigger, 2), std::memcpy(s.stick, p.stick, 8);
             return give(s);
         }
-        State s{};
-        s.version = 0x101, s.there = 1, s.packet = p.packet, s.buttons = p.buttons;
-        std::memcpy(s.trigger, p.trigger, 2), std::memcpy(s.stick, p.stick, 8);
-        return give(s);
+        return give(state_of(p));
     }
     case 0x8000E004: {
         auto can = [&](auto s) {
@@ -520,7 +551,7 @@ NTSTATUS pad_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, 
         return st::SUCCESS;
     }
     }
-    PN_INFO("[pad] request %x not supported, %u bytes in, %u out", code, in_len, out_len);
+    PN_INFO("[pad] request %x not supported, %u bytes in (%x), %u out", code, in_len, in_len >= 4 ? *gp<u32>(in) : 0, out_len);
     return st::INVALID_DEVICE_REQUEST;
 }
 

@@ -762,6 +762,7 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         proc.image_ino = static_cast<u64>(sb.st_ino);
     }
     prepare_accounts(proc.image_path);
+    set_token_package(*process_token(), proc.image_path);
 
     // PEB.
     u64 p = proc.peb ? proc.peb : alloc_guest(g_wow ? 0x2000 : 0x1000);

@@ -95,9 +95,9 @@ std::vector<ScreenMode> screen_modes() {
     for (auto [mw, mh] : {std::pair{640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 1024}, {1366, 768}, {1600, 900}, {1920, 1080}}) {
         // The first three always: there are programs that go no lower, and the picture can also be made smaller.
         if ((mw > 1024 && (mw > w || mh > h)) || (mw == w && mh == h)) continue;
-        for (u32 bits : {16u, 32u}) out.push_back({mw, mh, bits});
+        for (u32 bits : {8u, 16u, 32u}) out.push_back({mw, mh, bits});
     }
-    for (u32 bits : {16u, 32u}) out.push_back({w, h, bits});
+    for (u32 bits : {8u, 16u, 32u}) out.push_back({w, h, bits});
     return out;
 }
 

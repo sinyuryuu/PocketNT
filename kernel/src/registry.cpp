@@ -2180,6 +2180,8 @@ bool reg_is_users(const RegNode& n) {
     return name == own || name == own + u"_CLASSES";
 }
 
+bool reg_is_app_hive(const RegNode& n) { return is_app_hive(n); }
+
 void registry_init(const std::string& root, const std::u16string& user_sid) {
     g_user_sid = user_sid;
     std::lock_guard lk(registry_mutex());

@@ -120,6 +120,28 @@ static void first_forms() {
     CloseHandle(f);
 }
 
+// What Windows.Gaming.Input does all the time: it waits for a state that it does not have yet. The state says how long the report is.
+static void waits() {
+    HANDLE f = CreateFileW(L"\\\\?\\usb#vid_045e&pid_028e#pnt0#{ec87f1e3-c13b-4100-b5f7-8b84d54260cb}", GENERIC_READ | GENERIC_WRITE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
+    BYTE want[4] = {2, 1, 0, 2}, b[29] = {};
+    OVERLAPPED o{};
+    o.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    for (int i = 0; i < 2; ++i) {
+        DWORD n = 0;
+        const BOOL at_once = DeviceIoControl(f, 0x8000E3AC, want, sizeof want, b, sizeof b, nullptr, &o);
+        const DWORD e = at_once ? 0 : GetLastError();
+        if (i) printf("  the next waits %d,", e == ERROR_IO_PENDING && WaitForSingleObject(o.hEvent, 100) == WAIT_TIMEOUT), send("j 0 4096 9 0 0 0 0 0");
+        const DWORD w = WaitForSingleObject(o.hEvent, 15000);
+        const BOOL ok = GetOverlappedResult(f, &o, &n, FALSE);
+        printf("%s %lu %d: %lu bytes, there %d, report of %d, buttons %02x%02x, trigger %d\n", i ? " then" : "the state now:", w, ok, n, b[2], b[10], b[12], b[11], b[13]);
+    }
+    const BOOL at_once = DeviceIoControl(f, 0x8000E3AC, want, sizeof want, b, sizeof b, nullptr, &o);
+    DWORD n = 0;
+    printf("  given up: %d %d %lu\n", at_once, CancelIo(f), (GetOverlappedResult(f, &o, &n, TRUE), GetLastError()));
+    CloseHandle(f);
+}
+
 static void hid(const WCHAR* path) {
     HANDLE f = CreateFileW(path, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr);
     HIDD_ATTRIBUTES a{};
@@ -241,6 +263,7 @@ int main() {
     printf("raw input: came %d, reports %d, the last", g_came, g_reports > 0);
     for (DWORD i = 0; i < g_bytes; ++i) printf(" %02x", g_last[i]);
     puts("");
+    waits();
     send("j 0");
     for (int i = 0; i < 1500 && !g_gone; ++i) pump(), Sleep(10);
     printf("gone %d\n", g_gone);
