@@ -26,7 +26,7 @@ namespace sound {
 
 struct Stream {
     std::atomic<uint32_t> pid;  // whose it is; 0: free
-    std::atomic<uint32_t> recording;
+    std::atomic<uint32_t> recording;   // 0: play, 1: record (microphone), 2: loopback (what plays)
     std::atomic<uint32_t> running;
     std::atomic<uint32_t> restart;     // the sound process is to forget what it has: set by Reset
     std::atomic<uint32_t> gain[2];     // the bits of a float
@@ -58,7 +58,7 @@ inline Frame* ring(Shared* s, uint32_t stream) {
 
 // Requests to the device, as control codes: {Request} in, and frames or a Status out.
 constexpr uint32_t code(uint32_t n) { return 0x00228000 | n << 2; }
-constexpr uint32_t kOpen = code(1);    // Request.value: 1 to record
+constexpr uint32_t kOpen = code(1);    // Request.value: 0 to play, 1 to record, 2 for loopback capture
 constexpr uint32_t kStart = code(2);
 constexpr uint32_t kStop = code(3);
 constexpr uint32_t kReset = code(4);

@@ -360,6 +360,7 @@ void find_narrow_procedures();  // those of a 32-bit program, once
 void repaint_children(Window* w, const Rect& area);  // before w is drawn
 void erase_siblings(Window* w, const Rect& area);
 void invalidate(Window* w, const Rect* r, bool erase, bool children);
+void frame_changed(Window* w);  // it is painted again, and what is in it is not
 // A window of the thread that needs painting, or null.
 Window* window_to_paint(Call& c, u32 tid);
 void paint_frame(Call& c, Window* w);  // by who draws it

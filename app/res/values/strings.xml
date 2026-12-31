@@ -276,6 +276,7 @@
     <string name="programs_basics">Basics</string>
     <string name="programs_everyday">Everyday tools</string>
     <string name="program_find">Find files by their name</string>
+    <string name="program_ssh">Connect to another computer over SSH</string>
     <string name="program_there">installed</string>
     <string name="program_size">%1$d MB</string>
     <string name="program_about">It is downloaded from %1$s (about %2$d MB) and then installed in Windows. Installing needs up to %3$d MB of free space; part of it is free again afterwards.</string>

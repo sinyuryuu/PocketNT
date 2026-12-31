@@ -1,7 +1,12 @@
-// Security descriptors. Nothing here is enforced. An object is the user's and Everyone may do anything
-// with it, but for the folders of Windows and of its programs, which programs look at before they trust what is there; until a program gives a file or directory a descriptor: that one is kept beside the file, in
-// an extended attribute of the host's, because programs look at what they wrote (the Recycle Bin does). That of a registry key is
-// kept with the key: crypt32 makes its list of the user's root certificates again if it does not have the one that it was given.
+// Security descriptors. Nothing here is enforced; they are what programs read, and what a program sets is given back.
+// A file gets one by where it is, unless a program gave it one: that one is kept beside the file, in an extended attribute of the host's,
+// because programs look at what they or others wrote (the Recycle Bin does, and OpenSSH refuses a config or a key that others may read).
+//   - the drive's own folder and what Windows' setup makes there, and anything in Windows or Program Files: TrustedInstaller (the first
+//     two) or Administrators, with SYSTEM, Administrators, and read/run for Users;
+//   - a user's own folders, C:\Users\...: that user, with SYSTEM, Administrators and the user having all;
+//   - anything else: the user, and Everyone may do anything.
+// That of a registry key is kept with the key: crypt32 makes its list of the user's root certificates again if it does not have the one
+// that it was given.
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -147,6 +152,27 @@ Descriptor system_descriptor(int place, bool directory) {
     return d;
 }
 
+// A user's own folders: what a program writes there belongs to the user, SYSTEM and Administrators, as Windows' profile does.
+bool user_place(const std::string& path) {
+    const std::string& c = volumes().front().host;
+    if (path.compare(0, c.size(), c) != 0 || path.size() <= c.size() + 1 || path[c.size()] != '/') return false;
+    const size_t from = c.size() + 1, end = path.find('/', from);
+    return !strcasecmp(path.substr(from, end == std::string::npos ? end : end - from).c_str(), "Users");
+}
+
+Descriptor user_descriptor(bool directory) {
+    Descriptor d;
+    alignas(4) u8 b[64] = {};
+    const u64 at = reinterpret_cast<u64>(b);
+    const u32 n = write_account_sid(at, Account::User);
+    d.owner.assign(reinterpret_cast<char*>(b), n);
+    d.group = d.owner;
+    // SYSTEM, Administrators, the user
+    d.dacl = make_dacl({{kAll, 5, {18}}, {kAll, 5, {32, 544}}, {kAll, 5, {21, 1385281523, 3014575127, 2380912836, 1000}}}, directory ? kInherit : 0);
+    d.control = kDaclPresent;
+    return d;
+}
+
 Descriptor descriptor_of(const std::string& path) {
     if (path.empty()) return default_descriptor();
     char b[kMax];
@@ -154,7 +180,10 @@ Descriptor descriptor_of(const std::string& path) {
     if (n >= 20) return read_descriptor(reinterpret_cast<u64>(b));
     const int place = system_place(path);
     struct stat sb;
-    return place ? system_descriptor(place, stat(path.c_str(), &sb) == 0 && S_ISDIR(sb.st_mode)) : default_descriptor();
+    const bool directory = stat(path.c_str(), &sb) == 0 && S_ISDIR(sb.st_mode);
+    if (place) return system_descriptor(place, directory);
+    if (user_place(path)) return user_descriptor(directory);
+    return default_descriptor();
 }
 
 // What NtSetSecurityObject changes of it.

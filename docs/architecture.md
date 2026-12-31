@@ -107,6 +107,13 @@ to be. What was not replaced traps, and the handler does its work.
 | The store of drivers: which packages there are. None of them runs | `nt/drivers.cpp` |
 | Services that start when a program looks for their interface | `nt/triggers.cpp` |
 
+**Security descriptors.** None is enforced; a program that reads one sees what Windows would give it. What a program sets
+with `NtSetSecurityObject` is kept beside the file, in an extended attribute of the host's, and reported back as given. A file no
+one gave a descriptor to gets one by where it is: the folders Windows and its programs live in belong to TrustedInstaller (the
+drive's own and what Windows' setup makes) or Administrators, with SYSTEM, Administrators and read/run for Users; a user's own
+folders (`C:\Users\…`) belong to that user, with SYSTEM, Administrators and the user; anything else is the user's and open to
+Everyone. A registry key keeps its descriptor with the key.
+
 **Waits.** One lock guards all signal states of a process. A thread that blocks registers a
 `Waiter` that says what for: objects, a completion port, or an alert to itself. A signal wakes
 only those it concerns. State shared with other processes is in the session, and a change there

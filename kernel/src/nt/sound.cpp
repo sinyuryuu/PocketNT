@@ -88,14 +88,14 @@ void copy(Frame* ring, u64 at, Frame* frames, u32 n, bool into) {
     }
 }
 
-int take_stream(bool recording) {
+int take_stream(u32 mode) {
     Shared* s = shared();
     for (u32 i = 0; i < sound::kStreams; ++i) {
         Stream& t = s->streams[i];
         u32 nobody = 0;
         if (!t.pid.compare_exchange_strong(nobody, static_cast<u32>(getpid()))) continue;
         t.running = 0;
-        t.recording = recording;
+        t.recording = mode;
         t.written = t.read = 0;
         t.restart = 0;
         for (int c = 0; c < 2; ++c) t.gain[c] = std::bit_cast<u32>(1.0f), t.peak[c] = 0;
@@ -125,8 +125,8 @@ NTSTATUS sound_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len
         return st::SUCCESS;
     }
     if (code == sound::kOpen) {
-        if (open->stream >= 0) return st::INVALID_PARAMETER;
-        open->stream = take_stream(r.value == 1);
+        if (open->stream >= 0 || r.value > 2) return st::INVALID_PARAMETER;
+        open->stream = take_stream(static_cast<u32>(r.value));
         return open->stream < 0 ? st::NO_MEMORY : st::SUCCESS;
     }
     if (open->stream < 0) return st::INVALID_PARAMETER;
@@ -145,6 +145,7 @@ NTSTATUS sound_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len
         case sound::kReset:
             if (s.running) return st::INVALID_PARAMETER;
             s.written = s.read = 0;
+            s.restart.fetch_add(1);
             return st::SUCCESS;
         case sound::kWrite: {
             u64 at = s.written;

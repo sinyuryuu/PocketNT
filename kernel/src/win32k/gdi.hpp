@@ -37,6 +37,12 @@ struct GdiObject {
 };
 
 // Pixels are 32-bit BGRX, top-down, whatever the bitmap's nominal format.
+// A bitmap may be as long as it likes, for what matters is how much there is of it: an image list is one column of 128
+// pictures, which with large ones on a sharp screen is more than 16384 lines.
+inline bool bitmap_fits(i32 w, i32 h) {
+    return w > 0 && h > 0 && w <= 0x100000 && h <= 0x100000 && u64(w) * u64(h) <= u64(16384) * 16384;
+}
+
 struct Bitmap : GdiObject {
     Bitmap() : GdiObject(GDI_BITMAP) {}
     i32 width = 0, height = 0;

@@ -1,0 +1,9 @@
+small buffer: ok
+large buffer: ok
+capture loopback rejected: ok
+loopback render rejected: ok
+loopback stereo: ok
+loopback tone: ok
+click-free ramp: ok
+exit code 0
+[exit 0]

@@ -70,6 +70,14 @@ void invalidate(Window* w, const Rect* r, bool erase, bool children) {
     q.notify(0x20 /*QS_PAINT*/);
 }
 
+void frame_changed(Window* w) {
+    if (!w->tid) return;
+    w->ncpaint = true;
+    Queue& q = queue_of(w->tid);
+    q.paint_pending = true;
+    q.notify(0x20 /*QS_PAINT*/);
+}
+
 // A window that does not clip its children draws over them, so they have to be drawn after it.
 void repaint_children(Window* w, const Rect& area) {
     if ((w->style() & WS_CLIPCHILDREN) || area.empty()) return;

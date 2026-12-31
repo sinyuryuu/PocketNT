@@ -97,6 +97,24 @@ bool x86_allowed() {
     }
     return yes = true;
 }
+// The names of the DLLs that an image cannot start without, in capitals.
+std::vector<std::u16string> image_imports(int fd, const ImageInfo& img) {
+    std::vector<std::u16string> names;
+    auto read = [&](u32 rva, void* dst, size_t len) {
+        for (auto& s : img.sections)
+            if (rva >= s.va && u64{rva} + len <= u64{s.va} + s.raw_size) return full_pread(fd, dst, len, s.raw_off + (rva - s.va));
+        return false;
+    };
+    for (u32 at = img.imports_rva; at && names.size() < 1000; at += 20) {
+        u32 entry[5];
+        if (!read(at, entry, sizeof entry) || !entry[3]) break;
+        std::u16string name;
+        for (char ch; name.size() < 260 && read(entry[3] + static_cast<u32>(name.size()), &ch, 1) && ch;) name += static_cast<u8>(ch);
+        names.push_back(upcase(name));
+    }
+    return names;
+}
+
 bool ImageInfo::runs() const {
     if (g_wow && machine == IMAGE_FILE_MACHINE_I386) return true;
     return il_only || machine == (ec_view() ? IMAGE_FILE_MACHINE_AMD64 : kMachine);
@@ -245,6 +263,7 @@ static NTSTATUS parse_headers(int fd, const u8* hdr, ssize_t n, ImageInfo& out, 
     out.reloc_size = out.reloc_rva ? rd<u32>(dirs + 5 * 8 + 4) : 0;
     config_rva = out.config_rva = dir(10);
     out.exports_rva = dir(0);
+    out.imports_rva = dir(1);
     const u8* sh = oh + opt_size;
     if (sh + nsec * 40 > hdr + n) return st::INVALID_IMAGE_FORMAT;
     out.sections.clear();

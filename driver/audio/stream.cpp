@@ -194,18 +194,19 @@ static HANDLE open_device() {
     return CreateFileW(L"\\\\.\\PntSound", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
 }
 
-bool Stream::open(bool recording, const Format& format) {
+bool Stream::open(bool recording, const Format& format, bool loopback) {
     close();
     device_ = open_device();
     if (device_ == INVALID_HANDLE_VALUE) return false;
-    sound::Request r{recording ? 1ull : 0ull, 0, {}};
+    const bool capture = recording || loopback;
+    sound::Request r{loopback ? 2ull : recording ? 1ull : 0ull, 0, {}};
     if (!control(sound::kOpen, &r)) {
         close();
         return false;
     }
-    recording_ = recording;
+    recording_ = capture;
     format_ = format;
-    if (recording) resampler_.set(sound::kRate, format.rate);
+    if (capture) resampler_.set(sound::kRate, format.rate);
     else resampler_.set(format.rate, sound::kRate);
     written_ = taken_ = rate_written_ = rate_device_ = 0;
     rate_ = format.rate;
@@ -255,10 +256,24 @@ void Stream::write(const BYTE* data, UINT32 frames) {
     if (data) format_.decode(data, frames, decoded_.data());
     ready_.clear();
     resampler_.run(decoded_.data(), frames, ready_);
-    DWORD n;
-    DeviceIoControl(device_, sound::kWrite, ready_.data(), static_cast<DWORD>(ready_.size() * sizeof(Frame)), nullptr, 0, &n, nullptr);
+    size_t off = 0;
+    const size_t total = ready_.size();
+    for (int tries = 0; off < total && tries < 200; ++tries) {
+        DWORD n = 0;
+        const DWORD want = static_cast<DWORD>((total - off) * sizeof(Frame));
+        if (!DeviceIoControl(device_, sound::kWrite, ready_.data() + off, want, nullptr, 0, &n, nullptr)) break;
+        if (n) {
+            off += n / sizeof(Frame);
+            continue;
+        }
+        if (!status().running) break;
+        ReleaseSRWLockExclusive(&lock_);
+        wait();
+        AcquireSRWLockExclusive(&lock_);
+    }
     ready_.clear();
-    written_ += frames;
+    if (off == total) written_ += frames;
+    else if (total) written_ += static_cast<UINT64>(frames) * off / total;
     ReleaseSRWLockExclusive(&lock_);
 }
 

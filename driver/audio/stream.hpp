@@ -40,7 +40,7 @@ private:
 class Stream {
 public:
     ~Stream() { close(); }
-    bool open(bool recording, const Format& format);
+    bool open(bool recording, const Format& format, bool loopback = false);
     void close();
     bool is_open() const { return device_ != INVALID_HANDLE_VALUE; }
     const Format& format() const { return format_; }

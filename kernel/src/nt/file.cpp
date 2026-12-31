@@ -12,6 +12,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <set>
+#include <map>
+#include <mutex>
 
 #include "../debug.hpp"
 #include "../boot.hpp"
@@ -22,6 +25,7 @@
 #include "../ke.hpp"
 #include "../log.hpp"
 #include "../oldlinux.hpp"
+#include "../registry.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "../win32k/session.hpp"
@@ -380,6 +384,10 @@ static std::shared_ptr<File> file_of(u64 h, NTSTATUS& s) { return ref_as<File>(h
 // what follows: the event, the APC, or a packet at the port the file is associated with.
 void complete_io(Call& c, u64 event, u64 iosb, NTSTATUS s, u64 info) {
     put_iosb(iosb, s, info);
+    // On Windows, synchronous NT_ERROR returns (including STATUS_END_OF_FILE) never
+    // signal the event or queue an APC / IOCP packet; callers treat them as completed
+    // immediately and may free the OVERLAPPED / TP_IO right away.
+    if (s >= 0xC0000000) return;
     std::shared_ptr<Event> ev;
     NTSTATUS es;
     if (event) ev = ref_as<Event>(event, ObjType::Event, es);
@@ -1827,6 +1835,94 @@ NTSYS(NtCreateSectionEx) {
     return create_section(c, c.arg(0), c.arg32(1), c.arg(2), c.arg(3), c.arg32(4), c.arg32(5), c.arg(6));
 }
 
+// Which DLL stands behind each API set, whose names here end before their last hyphen: `API-MS-WIN-DEVICES-CONFIG-L1-1` and CFGMGR32.DLL.
+static std::map<std::u16string, std::u16string> api_sets() {
+    std::map<std::u16string, std::u16string> all;
+    ResolvedPath rp;
+    if (!nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\System32\\apisetschema.dll", rp)) || !rp.exists) return all;
+    const std::vector<u8> b = pe_section_bytes(rp.host, ".apiset");
+    auto word = [&](size_t at) {
+        u32 v = 0;
+        if (at + 4 <= b.size()) std::memcpy(&v, b.data() + at, 4);
+        return v;
+    };
+    auto text = [&](u32 at, u32 bytes) {
+        std::u16string s;
+        if (u64{at} + bytes <= b.size()) s.assign(reinterpret_cast<const char16_t*>(b.data() + at), bytes / 2);
+        return upcase(s);
+    };
+    if (word(0) != 6) return all;
+    for (u32 i = 0, count = word(12), at = word(16); i < count && at + 24 <= b.size(); ++i, at += 24) {
+        const u32 values = word(at + 16), n = word(at + 20);
+        if (n && word(values + 16)) all[text(word(at + 4), word(at + 12))] = text(word(values + 12), word(values + 16));
+    }
+    return all;
+}
+
+// Windows' own DLLs that a program gets from Windows, whatever lies beside it: those that the registry names, and what they need.
+static bool known_dll(const std::u16string& name, const std::u16string& directory) {
+    static std::mutex mu;
+    static std::set<std::u16string> all;
+    std::lock_guard lk(mu);
+    if (all.empty()) {
+        std::vector<std::u16string> next;
+        {
+            RegistryLock rl;
+            std::shared_ptr<RegNode> n;
+            if (nt_success(reg_open(u"\\Registry\\Machine\\System\\CurrentControlSet\\Control\\Session Manager\\KnownDLLs", false, n)) && n) {
+                reg_load(*n);
+                for (const RegValue& v : n->values)
+                    if (std::u16string s(reinterpret_cast<const char16_t*>(v.data.data()), v.data.size() / 2); v.type == reg::REG_SZ) {
+                        s.resize(std::min(s.size(), s.find(u'\0')));
+                        if (s = upcase(s); s.ends_with(u".DLL")) next.push_back(s);
+                    }
+            }
+        }
+        all.insert(u"");
+        const auto sets = api_sets();
+        while (!next.empty()) {
+            std::u16string dll = std::move(next.back());
+            next.pop_back();
+            if (dll.starts_with(u"API-MS-") || dll.starts_with(u"EXT-MS-")) {
+                const auto set = sets.find(dll.substr(0, dll.rfind(u'-')));
+                if (set == sets.end()) continue;
+                dll = set->second;
+            }
+            if (all.contains(dll)) continue;
+            NTSTATUS s;
+            auto sec = open_image_section(u"\\??\\" + directory + dll, s);
+            if (!sec) continue;
+            all.insert(dll);
+            for (auto& needs : image_imports(sec->fd, sec->img)) next.push_back(std::move(needs));
+        }
+    }
+    return all.contains(name);
+}
+
+// Windows' own DLL, if the program has a file of that name beside it that is not to be used: for a known DLL whatever it is, and else one
+// for another processor. Some programs bring those, and end with STATUS_INVALID_IMAGE_FORMAT when they get them (#705). In all other
+// cases the loader finds the file by itself.
+static std::shared_ptr<Section> known_dll_section(const std::u16string& up) {
+    const bool wow = up.starts_with(u"\\KNOWNDLLS32\\");
+    if ((!wow && !up.starts_with(u"\\KNOWNDLLS\\")) || !up.ends_with(u".DLL")) return nullptr;
+    const std::u16string name = up.substr(up.rfind(u'\\') + 1), directory = wow ? u"C:\\Windows\\SysWOW64\\" : u"C:\\Windows\\System32\\";
+    const std::u16string& program = process().image_path;
+    const std::u16string beside = program.substr(0, program.rfind(u'\\') + 1);
+    if (beside.empty() || upcase(beside).ends_with(upcase(directory.substr(2)))) return nullptr;
+    ResolvedPath rp;
+    if (!nt_success(resolve_nt_path(beside + name, rp)) || !rp.exists) return nullptr;
+    if (!known_dll(name, directory)) {
+        ImageInfo img;
+        const int fd = ::open(rp.host.c_str(), O_RDONLY | O_CLOEXEC);
+        const bool other = fd >= 0 && nt_success(read_image_info(fd, img)) && !img.runs() && (img.contains_code || img.managed);
+        if (fd >= 0) ::close(fd);
+        if (!other) return nullptr;
+    }
+    PN_INFO("[section] %s is Windows' own, not the one beside the program", narrow(name).c_str());
+    NTSTATUS s;
+    return open_image_section(u"\\??\\" + directory + name, s);
+}
+
 NTSYS(NtOpenSection) {
     std::u16string path;
     NTSTATUS s = object_path(c.arg(2), path);
@@ -1844,7 +1940,7 @@ NTSYS(NtOpenSection) {
         const std::u16string up = upcase(path);
         const char16_t* file = up == u"\\KNOWNDLLS\\NTDLL.DLL" ? u"\\??\\C:\\Windows\\System32\\ntdll.dll"
                              : up == u"\\KNOWNDLLS32\\NTDLL.DLL" ? u"\\??\\C:\\Windows\\SysWOW64\\ntdll.dll" : nullptr;
-        if (file) o = open_image_section(file, s);
+        o = file ? open_image_section(file, s) : known_dll_section(up);
     }
     if (!o) return st::OBJECT_NAME_NOT_FOUND;
     if (o->type != ObjType::Section) return st::OBJECT_TYPE_MISMATCH;

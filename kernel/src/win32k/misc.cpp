@@ -684,6 +684,7 @@ NTSYS(NtUserSetWindowRgn) {
     damage(w);
     // The window hears of it as of a new frame, and is asked anew how much of it the client area takes: LINE takes its title bar away then.
     set_window_pos(c, w, 0, 0, 0, 0, 0, 0x37 /*NOSIZE, NOMOVE, NOZORDER, NOACTIVATE, FRAMECHANGED*/ | (c.arg32(2) ? 0 : 0x8 /*NOREDRAW*/));
+    if (!w->dead && (c.arg32(2) || w->top_level())) invalidate(w, nullptr, true, true);  // more of it may be seen now
     return 1;
 }
 NTSYS(NtUserGetWindowRgnEx) {

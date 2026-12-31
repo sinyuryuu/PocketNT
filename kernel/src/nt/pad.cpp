@@ -170,8 +170,27 @@ struct Capabilities {
     u8 more[6];
     u8 motor[2];
 };
+// The first forms of both: the state for xinput9_1_0.dll, which asks with one byte, and the capabilities for xinput1_1.dll to xinput1_3.dll, which
+// games bring along. Capabilities of the first form do not say whose the controller is.
+struct FirstState {
+    u8 there, zero[2];
+    u32 packet;
+    u8 more;
+    u16 buttons;
+    u8 trigger[2];
+    i16 stick[4];
+};
+struct FirstCapabilities {
+    u16 version;
+    u8 type, subtype;
+    u16 buttons;
+    u8 trigger[2];
+    i16 stick[4];
+    u8 more[6];
+    u8 motor[2];
+};
 #pragma pack(pop)
-static_assert(sizeof(State) == 29 && sizeof(Capabilities) == 36);
+static_assert(sizeof(State) == 29 && sizeof(Capabilities) == 36 && sizeof(FirstState) == 20 && sizeof(FirstCapabilities) == 24);
 
 }  // namespace
 
@@ -455,19 +474,33 @@ NTSTATUS pad_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, 
         return give(is);
     }
     case 0x8000E00C: {
+        if (out_len >= sizeof(FirstState) && out_len < sizeof(State)) {
+            FirstState s{};
+            s.there = 1, s.packet = p.packet, s.buttons = p.buttons;
+            std::memcpy(s.trigger, p.trigger, 2), std::memcpy(s.stick, p.stick, 8);
+            return give(s);
+        }
         State s{};
         s.version = 0x101, s.there = 1, s.packet = p.packet, s.buttons = p.buttons;
         std::memcpy(s.trigger, p.trigger, 2), std::memcpy(s.stick, p.stick, 8);
         return give(s);
     }
     case 0x8000E004: {
-        if (out_len < sizeof(Capabilities)) PN_INFO("[pad] short capabilities: %u bytes", out_len);
+        auto can = [&](auto s) {
+            s.type = 1, s.subtype = 1, s.buttons = 0xF7FF;
+            for (auto& t : s.trigger) t = 255;
+            for (auto& t : s.stick) t = static_cast<i16>(0xFFC0);
+            s.motor[0] = s.motor[1] = 255;
+            return s;
+        };
+        if (out_len >= sizeof(FirstCapabilities) && out_len < sizeof(Capabilities)) {
+            FirstCapabilities s{};
+            s.version = 0x101;
+            return give(can(s));
+        }
         Capabilities s{};
-        s.version = 0x102, s.type = 1, s.flags = 1 /* it can shake */, s.subtype = 1, s.vendor = 0x45E, s.product = 0x28E, s.revision = 0x114, s.buttons = 0xF7FF;
-        for (auto& t : s.trigger) t = 255;
-        for (auto& t : s.stick) t = static_cast<i16>(0xFFC0);
-        s.motor[0] = s.motor[1] = 255;
-        return give(s);
+        s.version = 0x102, s.flags = 1 /* it can shake */, s.vendor = 0x45E, s.product = 0x28E, s.revision = 0x114;
+        return give(can(s));
     }
     case 0x8000E008: {  // which quarter of its ring is lit
         const u8 is[3] = {1, 1, static_cast<u8>(6 + f.con)};

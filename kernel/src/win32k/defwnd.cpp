@@ -564,6 +564,8 @@ NTSYS(NtUserMessageCall) {
     u64 wp = c.arg(2), lp = c.arg(3), result_info = c.arg(4);
     u32 type = c.arg32(5);
     bool ansi = c.arg32(6) != 0;
+    // What SendMessage and SendMessageTimeout send to HWND_BROADCAST comes as this type, to the desktop's window.
+    if (type == 0x2B2 && hwnd == desktop()->hwnd) hwnd = 0xFFFF, type = 0x2B3;
     // SendMessageTimeout's {u32 flags, timeout; u64 done@8, result@0x10}
     u32 timeout = 0;
     bool unless_hung = false;

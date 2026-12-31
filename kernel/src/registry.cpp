@@ -900,6 +900,30 @@ u64 id_register(std::string_view reg, u32 cpu) {
     if (reg == "S3_0_C0_C7_0") return 0xFF000000;  // ID_AA64MMFR0_EL1, as Linux shows it: no page sizes
     return 0;
 }
+
+// Large cores of Arm's let an LDAPUR wait for every STLUR before it, as an LDAR would, though its order does not ask for that. An LDAPR
+// does not wait. Compilers avoid LDAPUR for the same ones.
+bool ldapur_waits() {
+    for (u32 i = 0; i < g_config.cpus; ++i) {
+        const u64 id = processor_id(i);
+        if (id >> 24 != 0x41) continue;
+        switch (id >> 4 & 0xFFF) {
+            case 0xD4E:              // Cortex-X3
+            case 0xD82:              // Cortex-X4
+            case 0xD85:              // Cortex-X925
+            case 0xD8C: case 0xD90:  // C1-Ultra and C1-Premium
+            case 0xD4F: case 0xD83: case 0xD84: return true;  // Neoverse V2 and V3
+        }
+    }
+    return false;
+}
+
+// Prism goes by these registers. With the second version of LRCPC it reads with LDAPUR what x64 code reads, and with the first one with
+// LDAPR, which takes an instruction more for an offset: so that is only for processors that gain by it.
+u64 for_translator(std::string_view reg, u64 v) {
+    constexpr u64 kLrcpc = 0xF00000;  // of ID_AA64ISAR1_EL1
+    return reg == "S3_0_C0_C6_1" && (v & kLrcpc) > 0x100000 && ldapur_waits() ? (v & ~kLrcpc) | 0x100000 : v;
+}
 #endif
 
 void build_hardware(RegNode& machine) {
@@ -949,7 +973,7 @@ void build_hardware(RegNode& machine) {
         u64 v = 0;                                                             \
         if (readable || reg[3] == '3') __asm__ volatile("mrs %0, " reg : "=r"(v)); \
         else v = id_register(reg, i);                                          \
-        set_qword(c, name, v);                                                 \
+        set_qword(c, name, for_translator(reg, v));                            \
     }
         PN_ID(u"CP 4000", "S3_0_C0_C0_0") PN_ID(u"CP 4005", "S3_0_C0_C0_5") PN_ID(u"CP 4006", "S3_0_C0_C0_6")
         PN_ID(u"CP 5801", "S3_3_C0_C0_1") PN_ID(u"CP 5807", "S3_3_C0_C0_7")
@@ -1654,11 +1678,34 @@ static void fix_software_classes() {
         set_sz(shell, u"", u"open");
     }
     // Disc images: opening one puts it into the drive (nt/disc.cpp). Windows' own verb asks a driver that is not here.
-    if (RegNode* disc = reg_child(*classes, u"Windows.IsoFile")) {
+    // Explorer reads HKEY_CLASSES_ROOT, the machine's classes with the user's over them, so a Windows.IsoFile of
+    // the user's would keep Windows' verb, and the handler values on the verb itself would run that handler
+    // instead of the command below it: both trees are told, and those values go.
+    auto disc_image = [&](RegNode& classes) {
+        RegNode* disc = reg_child(classes, u"Windows.IsoFile");
+        if (!disc) return false;
         RegNode& shell = ensure(*disc, u"shell", false);
-        command(ensure(shell, u"mount", false), u"mount");
+        RegNode& mount = ensure(shell, u"mount", false);
+        for (const char16_t* v : {u"ExplorerCommandHandler", u"DelegateExecute"}) drop_value(mount, v);
+        command(mount, u"mount");
+        drop_value(*reg_child(mount, u"command"), u"ExplorerCommandHandler");
         set_sz(shell, u"", u"mount");
         drop_key(shell, u"burn");
+        return true;
+    };
+    if (disc_image(*classes)) {
+        // The extension itself, lest it name a type that is not there and the verb never be found. A type the
+        // user chose for it is theirs: only an empty or broken one of theirs is put back.
+        set_sz(ensure(*classes, u".iso", false), u"", u"Windows.IsoFile");
+        if (RegNode* user = reg_child(*g_root, u"USER"))
+            for (auto& kid : reg_kids(*user)) {
+                if (!upcase(kid->name).ends_with(u"_CLASSES")) continue;
+                disc_image(*kid);
+                if (RegNode* ext = reg_child(*kid, u".iso")) {
+                    const std::u16string id = sz_of(*ext, u"");
+                    if (id.empty() || (!reg_child(*kid, id) && !reg_child(*classes, id))) set_sz(*ext, u"", u"Windows.IsoFile");
+                }
+            }
     }
     RegNode& kinds = ensure(*classes, u"SystemFileAssociations", false);
     if (!program_there(u"\"%ProgramFiles%\\Windows Media Player\\wmplayer.exe\"") && !program_there(u"\"%ProgramFiles(x86)%\\Windows Media Player\\wmplayer.exe\"")) {

@@ -64,7 +64,8 @@ bool parse(u64 info, u32 usage, Dib& d) {
         d.height = -d.height;
         d.bottom_up = false;
     }
-    if (d.width <= 0 || d.width > 32768 || d.height > 32768 || !d.bpp) return false;
+    if (d.width <= 0 || d.height < 0 || d.width > 0x100000 || d.height > 0x100000 || !d.bpp) return false;
+    if (u64(d.width) * u64(d.height) > u64(32768) * 32768) return false;
     d.stride = (u32(d.width) * d.bpp + 31) / 32 * 4;
     for (u32 i = 0; i < d.ncolors; ++i) {
         u32 px;
@@ -458,7 +459,7 @@ NTSYS(NtGdiCreateDIBitmapInternal) {
     }
     if (!b) {
         h = std::abs(h);
-        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return 0;
+        if (!bitmap_fits(w, h)) return 0;
         b = std::make_shared<Bitmap>();
         b->width = w;
         b->height = h;
