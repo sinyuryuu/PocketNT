@@ -458,7 +458,7 @@ void session_init(int w, int h, const std::string& socket, const std::vector<std
     if (fd < 0 || ftruncate(fd, kPage) != 0) fatal("memfd: %s", strerror(errno));
     keep_as(fd, kTimeFd);
     float whole = 1;
-    pwrite(kSoundFd, &whole, sizeof whole, offsetof(sound::Shared, gain));
+    for (int i = 0; i < 2; ++i) pwrite(kSoundFd, &whole, sizeof whole, offsetof(sound::Shared, level) + i * sizeof(sound::Shared::Level) + offsetof(sound::Shared::Level, gain));
     place_session();
     Root* r = root();
     r->bump = align_up(g_session_base + sizeof(Root), kPage);

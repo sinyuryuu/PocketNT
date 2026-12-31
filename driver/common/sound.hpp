@@ -41,8 +41,10 @@ struct Shared {
     std::atomic<uint32_t> alive;       // the sound process runs
     std::atomic<uint32_t> wanted;      // it is to be started
     std::atomic<uint32_t> latency;     // frames between a ring and the ear
-    std::atomic<uint32_t> gain, mute;  // of everything (the bits of a float)
-    std::atomic<uint32_t> peak[2];
+    struct Level {
+        std::atomic<uint32_t> gain, mute;  // (the bits of a float)
+        std::atomic<uint32_t> peak[2];
+    } level[2];                        // of everything that plays, and of the microphone
     std::atomic<uint32_t> silent;      // the sound process was waited for, and did not come
     Stream streams[kStreams];
 };
@@ -65,7 +67,7 @@ constexpr uint32_t kRead = code(6);    // frames out
 constexpr uint32_t kStatus = code(7);  // Status out
 constexpr uint32_t kWait = code(8);    // until `position` (Status) is at least Request.value, or some time passed
 constexpr uint32_t kGain = code(9);    // Request.gain of the stream
-constexpr uint32_t kMaster = code(10); // Request.value: 1 sets the gain, 2 the mute (value2); Master out
+constexpr uint32_t kMaster = code(10); // Request.value: 1 sets the gain, 2 the mute (value2), 4: of the microphone; Master out
 
 struct Request {
     uint64_t value;

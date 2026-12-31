@@ -598,6 +598,7 @@ namespace {
 // ---- the volume of the device ----------------------------------------------------------------
 
 struct EndpointVolume final : Object<IAudioEndpointVolumeEx, IAudioMeterInformation> {
+    explicit EndpointVolume(bool recording) : recording(recording) {}
     static constexpr float kLeast = -65.25f;
     void* find(REFIID id) override {
         if (IsEqualIID(id, __uuidof(IAudioEndpointVolume)) || IsEqualIID(id, __uuidof(IAudioEndpointVolumeEx))) return static_cast<IAudioEndpointVolumeEx*>(this);
@@ -610,11 +611,10 @@ struct EndpointVolume final : Object<IAudioEndpointVolumeEx, IAudioMeterInformat
     static float level_of(float gain) { return gain > 0 ? std::max(kLeast, 20 * log10f(gain)) : kLeast; }
     HRESULT set(float scalar) {
         if (!(scalar >= 0 && scalar <= 1)) return E_INVALIDARG;
-        sound::Request r{1, 0, {gain_of(scalar), 0}};
-        master(&r);
+        master(recording, {1, 0, {gain_of(scalar), 0}});
         return S_OK;
     }
-    float get() { return scalar_of(master().gain); }
+    float get() { return scalar_of(master(recording).gain); }
 
     HRESULT STDMETHODCALLTYPE RegisterControlChangeNotify(IAudioEndpointVolumeCallback* p) override { return p ? S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE UnregisterControlChangeNotify(IAudioEndpointVolumeCallback* p) override { return p ? S_OK : E_POINTER; }
@@ -624,19 +624,18 @@ struct EndpointVolume final : Object<IAudioEndpointVolumeEx, IAudioMeterInformat
         return set(db <= kLeast ? 0 : scalar_of(powf(10, db / 20)));
     }
     HRESULT STDMETHODCALLTYPE SetMasterVolumeLevelScalar(float v, LPCGUID) override { return set(v); }
-    HRESULT STDMETHODCALLTYPE GetMasterVolumeLevel(float* v) override { return v ? *v = level_of(master().gain), S_OK : E_POINTER; }
+    HRESULT STDMETHODCALLTYPE GetMasterVolumeLevel(float* v) override { return v ? *v = level_of(master(recording).gain), S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE GetMasterVolumeLevelScalar(float* v) override { return v ? *v = get(), S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE SetChannelVolumeLevel(UINT c, float v, LPCGUID g) override { return c > 1 ? E_INVALIDARG : SetMasterVolumeLevel(v, g); }
     HRESULT STDMETHODCALLTYPE SetChannelVolumeLevelScalar(UINT c, float v, LPCGUID) override { return c > 1 ? E_INVALIDARG : set(v); }
     HRESULT STDMETHODCALLTYPE GetChannelVolumeLevel(UINT c, float* v) override { return c > 1 ? E_INVALIDARG : GetMasterVolumeLevel(v); }
     HRESULT STDMETHODCALLTYPE GetChannelVolumeLevelScalar(UINT c, float* v) override { return c > 1 ? E_INVALIDARG : GetMasterVolumeLevelScalar(v); }
     HRESULT STDMETHODCALLTYPE SetMute(WINBOOL m, LPCGUID) override {
-        if (!!master().mute == !!m) return S_FALSE;
-        sound::Request r{2, m ? 1ull : 0ull, {}};
-        master(&r);
+        if (!!master(recording).mute == !!m) return S_FALSE;
+        master(recording, {2, m ? 1ull : 0ull, {}});
         return S_OK;
     }
-    HRESULT STDMETHODCALLTYPE GetMute(WINBOOL* m) override { return m ? *m = master().mute != 0, S_OK : E_POINTER; }
+    HRESULT STDMETHODCALLTYPE GetMute(WINBOOL* m) override { return m ? *m = master(recording).mute != 0, S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE GetVolumeStepInfo(UINT* step, UINT* count) override {
         if (step) *step = static_cast<UINT>(lroundf(get() * 50));
         if (count) *count = 51;
@@ -656,17 +655,19 @@ struct EndpointVolume final : Object<IAudioEndpointVolumeEx, IAudioMeterInformat
 
     HRESULT STDMETHODCALLTYPE GetPeakValue(float* v) override {
         if (!v) return E_POINTER;
-        sound::Master m = master();
+        sound::Master m = master(recording);
         *v = std::max(m.peak[0], m.peak[1]);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE GetMeteringChannelCount(UINT* n) override { return n ? *n = 2, S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE GetChannelsPeakValues(UINT32 n, float* v) override {
         if (!v) return E_POINTER;
-        sound::Master m = master();
+        sound::Master m = master(recording);
         for (UINT32 c = 0; c < n; ++c) v[c] = c < 2 ? m.peak[c] : 0;
         return S_OK;
     }
+
+    const bool recording;
 };
 
 // ---- devices ---------------------------------------------------------------------------------
@@ -742,7 +743,7 @@ struct Device final : Object<IMMDevice, IMMEndpoint> {
         if (IsEqualIID(id, __uuidof(IAudioClient)) || IsEqualIID(id, __uuidof(IAudioClient2)) || IsEqualIID(id, __uuidof(IAudioClient3)))
             return hand_out(new Client(recording), id, out);
         if (IsEqualIID(id, __uuidof(IAudioEndpointVolume)) || IsEqualIID(id, __uuidof(IAudioEndpointVolumeEx)) || IsEqualIID(id, __uuidof(IAudioMeterInformation)))
-            return hand_out(new EndpointVolume, id, out);
+            return hand_out(new EndpointVolume(recording), id, out);
         if (IsEqualIID(id, __uuidof(IAudioSessionManager)) || IsEqualIID(id, __uuidof(IAudioSessionManager2))) return hand_out(new SessionManager, id, out);
         return E_NOINTERFACE;
     }

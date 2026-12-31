@@ -69,23 +69,29 @@ void mix(Frame* out, uint32_t n) {
         for (int c = 0; c < 2; ++c) s.peak[c] = std::bit_cast<uint32_t>(peak[c]);
         s.read.compare_exchange_strong(at, at + k);  // not if it was reset meanwhile
     }
-    float gain = g_shared->mute ? 0 : value(g_shared->gain), peak[2] = {};
+    Shared::Level& all = g_shared->level[0];
+    float gain = all.mute ? 0 : value(all.gain), peak[2] = {};
     for (uint32_t j = 0; j < n; ++j) {
         out[j].left = std::clamp(out[j].left * gain, -1.0f, 1.0f);
         out[j].right = std::clamp(out[j].right * gain, -1.0f, 1.0f);
         peak[0] = std::max(peak[0], fabsf(out[j].left));
         peak[1] = std::max(peak[1], fabsf(out[j].right));
     }
-    for (int c = 0; c < 2; ++c) g_shared->peak[c] = std::bit_cast<uint32_t>(peak[c]);
+    for (int c = 0; c < 2; ++c) all.peak[c] = std::bit_cast<uint32_t>(peak[c]);
 }
 
 void record(const float* mono, uint32_t n) {
+    Shared::Level& all = g_shared->level[1];
+    const float gain_all = all.mute ? 0 : value(all.gain);
+    float peak_all = 0;
+    for (uint32_t j = 0; mono && j < n; ++j) peak_all = std::max(peak_all, fabsf(mono[j] * gain_all));
+    for (auto& p : all.peak) p = std::bit_cast<uint32_t>(peak_all);
     for (uint32_t i = 0; i < kStreams; ++i) {
         Stream& s = g_shared->streams[i];
         if (!s.pid || !s.running || !s.recording) continue;
         uint64_t at = s.written;
         Frame* ring = sound::ring(g_shared, i);
-        float gain = value(s.gain[0]), peak = 0;
+        float gain = value(s.gain[0]) * gain_all, peak = 0;
         // Who does not fetch what was recorded loses the newest.
         uint32_t k = static_cast<uint32_t>(std::min<uint64_t>(n, kRingFrames - std::min<uint64_t>(at - s.read, kRingFrames)));
         for (uint32_t j = 0; j < k; ++j) {
@@ -172,7 +178,10 @@ int sound_main() {
         if (g_failed.exchange(false)) out.reset(), in.reset();
         // The system's audio sleeps when nothing has played for some seconds.
         if (out && now - last_out > 3000000000ull) out.reset();
-        if (in && now - last_in > 1000000000ull) in.reset();
+        if (in && now - last_in > 1000000000ull) {
+            in.reset();
+            for (auto& p : g_shared->level[1].peak) p = 0;
+        }
         if (!file && plays && !out && now >= retry_out && !(out = open_device(false))) retry_out = now + 2000000000ull;
         if (!file && records && !in && now >= retry_in && !(in = open_device(true))) retry_in = now + 2000000000ull;
         if (!plays && !records && now - std::max(last_out, last_in) > 10000000000ull) {
