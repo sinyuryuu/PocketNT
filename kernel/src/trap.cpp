@@ -63,9 +63,10 @@ StackGrowth grow_stack(u64 addr) {
         const u64 base = get(0x08, 0x04), limit = get(0x10, 0x08);
         const u64 guaranteed = wow ? *gp<u32>(teb + 0xF78) : *gp<u32>(teb + 0x1748);  // SetThreadStackGuarantee
         MemInfo m;
-        // Any guard page of the stack, not only the one below the limit: _resetstkoflw and Java put some there themselves.
         if (page >= base || limit > base || !as.query(page, m)) continue;
         const u64 lowest = m.AllocationBase;  // the TEB's DeallocationStack is 0 in a fiber
+        const u64 guard = std::max<u64>(3 * kPage, align_up(guaranteed, kPage) + kPage), floor = lowest + kPage;
+        // Above the limit it is a page that the program protected itself, and the stack grows from there again (_resetstkoflw, Java).
         if (!as.query(limit, m) || m.AllocationBase != lowest || !as.clear_guard(page)) continue;
         auto commit = [&](u64 from, u64 to, u32 prot) {
             u64 size = to - from;
@@ -73,7 +74,6 @@ StackGrowth grow_stack(u64 addr) {
         };
         auto set_limit = [&](u64 v) { wow ? void(*gp<u32>(teb + 0x08) = u32(v)) : void(*gp<u64>(teb + 0x10) = v); };
         if (!commit(page + kPage, limit, PAGE_READWRITE)) return StackGrowth::None;  // guard pages that it jumped over
-        const u64 guard = std::max<u64>(3 * kPage, align_up(guaranteed, kPage) + kPage), floor = lowest + kPage;
         if (page < floor + guard) {  // the rest is for the program to handle that
             commit(floor, page, PAGE_READWRITE);
             set_limit(std::min(floor, page));

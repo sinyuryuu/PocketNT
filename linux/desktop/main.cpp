@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <climits>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +32,7 @@
 #include "../../driver/sound/device.hpp"
 #include "setup.hpp"
 #include "text.hpp"
+#include "tray.hpp"
 #include "updates.hpp"
 
 namespace {
@@ -148,6 +150,7 @@ struct Session {
             if (getppid() != parent) _exit(1);
             setpgid(0, 0);  // Ctrl+C in the terminal is for this program, which then ends Windows
             setenv("POCKETNT_DPI", scale.c_str(), 1);
+            setenv("POCKETNT_DESKTOP_HOST", "1", 1);  // it shows icons of the tray, notifications and files
             dup2(open("/dev/null", O_RDONLY), 0);
             std::vector<const char*> v{program.c_str(), "--root", root.c_str(), "--no-console", "--log", log.c_str(), "--session", name.c_str()};
             if (getenv("POCKETNT_VERBOSE")) v.push_back("-v");
@@ -262,6 +265,33 @@ struct App {
     // clipboard
     std::string clip;
     SDL_Gamepad* pads[4] = {};
+    void tray_update(const std::string& s) {
+        if (test) return;
+        const size_t tab = s.find('\t');
+        std::string tip = tab != s.npos ? s.substr(tab + 1) : "";
+        unsigned long long hwnd = 0;
+        unsigned id = 0;
+        int sz = 0, off = 0;
+        if (std::sscanf(s.c_str(), "T %llu %u %d %n", &hwnd, &id, &sz, &off) != 3) return;
+        const size_t end = tab != s.npos ? tab : s.size();
+        std::vector<uint32_t> px;
+        if (sz > 0 && sz <= 256 && off > 0 && end >= static_cast<size_t>(off) + static_cast<size_t>(sz) * static_cast<size_t>(sz) * 8) {
+            px.resize(static_cast<size_t>(sz) * static_cast<size_t>(sz));
+            auto hex = [](char c) -> uint32_t { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : 0; };
+            const char* p = s.c_str() + off;
+            for (uint32_t& v : px) {
+                uint32_t u = 0;
+                for (int i = 0; i < 8; ++i) u = (u << 4) | hex(*p++);
+                v = u;
+            }
+        }
+        tray::update(hwnd, id, sz, std::move(px), std::move(tip));
+    }
+    void tray_remove(const std::string& s) {
+        unsigned long long hwnd = 0;
+        unsigned id = 0;
+        if (std::sscanf(s.c_str(), "t %llu %u", &hwnd, &id) == 2) tray::remove(hwnd, id);
+    }
 
     void send(const std::string& s) const { if (session) session->send(s); }
     template <class... T> void send(const char* format, T... v) const {
@@ -439,9 +469,84 @@ struct App {
             clip = t;
             SDL_SetClipboardText(t.c_str());
         } else if (s.starts_with("I ")) take_picture(s);
+        else if (s.starts_with("T ")) tray_update(s);
+        else if (s.starts_with("t ")) tray_remove(s);
+        else if (s.starts_with("N ")) show_notification(s);
         else if (s.starts_with("y ")) s == "y 1" ? SDL_DisableScreenSaver() : SDL_EnableScreenSaver();
-        else if (s.starts_with("s open http://") || s.starts_with("s open https://")) SDL_OpenURL(l + 7);
+        else if (s.starts_with("s open http://") || s.starts_with("s open https://") || s.starts_with("s open mailto:")) SDL_OpenURL(l + 7);
+        else if (s.starts_with("s open /")) runs(l + 7) ? reveal_path(l + 7) : void(SDL_OpenURL(file_uri(l + 7).c_str()));
+        else if (s.starts_with("s reveal /")) reveal_path(l + 9);
         else if (s.starts_with("x ")) ended = true, again = s != "x 0";
+    }
+
+    void show_notification(const std::string& s) const {
+        if (test) return;
+        const size_t tab = s.find('\t', 2);
+        std::string title = tab != s.npos ? s.substr(2, tab - 2) : s.substr(2);
+        std::string body = tab != s.npos ? s.substr(tab + 1) : "";
+        if (title.empty()) title = "PocketNT";
+        const std::string icon = home + "/pocketnt.png";
+        std::thread([icon, title = std::move(title), body = std::move(body)] {
+            const pid_t pid = fork();
+            if (pid == 0) {
+                const int devnull = ::open("/dev/null", O_WRONLY);
+                if (devnull >= 0) dup2(devnull, 1), dup2(devnull, 2), close(devnull);
+                execlp("gdbus", "gdbus", "call", "--session", "--dest", "org.freedesktop.Notifications",
+                       "--object-path", "/org/freedesktop/Notifications", "--method", "org.freedesktop.Notifications.Notify",
+                       "--", "PocketNT", "0", icon.c_str(), title.c_str(), body.c_str(), "[]", "{}", "5000", static_cast<char*>(nullptr));
+                _exit(127);
+            }
+            if (pid > 0) waitpid(pid, nullptr, 0);
+        }).detach();
+    }
+
+    // Whether the computer would start something of the file's own when it opens it. A program in Windows can ask for any file: such a one
+    // is only shown in its folder, and who wants to start it does so there.
+    static bool runs(const std::string& path) {
+        char real[PATH_MAX];
+        struct stat st{};
+        if (!realpath(path.c_str(), real) || stat(real, &st) != 0) return true;
+        if (S_ISDIR(st.st_mode)) return false;
+        if (!S_ISREG(st.st_mode) || (st.st_mode & 0111)) return true;
+        std::string name = real;
+        const size_t dot = name.find_last_of("./");
+        if (dot == name.npos || name[dot] == '/') return true;  // the computer looks into it for what it is
+        std::string end = name.substr(dot + 1);
+        for (char& c : end) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        static constexpr const char* kShown[] = {"txt", "log", "md", "csv", "pdf", "rtf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "epub",
+                                                 "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "heic", "avif", "svg", "ico", "mp3", "wav", "flac", "ogg",
+                                                 "opus", "m4a", "aac", "wma", "mp4", "mkv", "webm", "mov", "avi", "wmv", "m4v", "zip", "7z", "rar", "tar", "gz", "xz", "iso"};
+        return std::none_of(std::begin(kShown), std::end(kShown), [&](const char* k) { return end == k; });
+    }
+    static std::string file_uri(const std::string& path) {
+        std::string out = "file://";
+        static const char kHex[] = "0123456789ABCDEF";
+        for (unsigned char c : path) {
+            if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' || c == '/')
+                out += static_cast<char>(c);
+            else out += '%', out += kHex[c >> 4], out += kHex[c & 15];
+        }
+        return out;
+    }
+    static void reveal_path(const std::string& path) {
+        const std::string uri = file_uri(path);
+        const size_t slash = path.rfind('/');
+        const std::string parent = slash != path.npos && slash > 0 ? path.substr(0, slash) : "/";
+        std::thread([uri, parent] {
+            const std::string arg = "['" + uri + "']";
+            const pid_t pid = fork();
+            if (pid == 0) {
+                const int devnull = ::open("/dev/null", O_WRONLY);
+                if (devnull >= 0) dup2(devnull, 1), dup2(devnull, 2), close(devnull);
+                execlp("gdbus", "gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                       "--object-path", "/org/freedesktop/FileManager1", "--method", "org.freedesktop.FileManager1.ShowItems",
+                       arg.c_str(), "", static_cast<char*>(nullptr));
+                _exit(127);
+            }
+            int status = 0;
+            if (pid < 0 || waitpid(pid, &status, 0) < 0 || !WIFEXITED(status) || WEXITSTATUS(status) != 0)
+                SDL_OpenURL(file_uri(parent).c_str());
+        }).detach();
     }
 
     // ---- the clipboard ----
@@ -913,6 +1018,12 @@ int main(int argc, char** argv) {
             SDL_PushEvent(&e);
         }
     }).detach();
+    if (!app.test) tray::start([](uint64_t hwnd, uint32_t id, int action) {
+        SDL_Event e{};
+        e.type = g_event + 1, e.user.code = 5;
+        e.user.data1 = new std::string("T " + std::to_string(hwnd) + " " + std::to_string(id) + " " + std::to_string(action));
+        SDL_PushEvent(&e);
+    });
     SDL_StartTextInput(app.window);
     app.begin();
     if (!app.test || std::getenv("POCKETNT_PRETEND_LATEST")) updates::look(state, [](const std::string& version) {
@@ -933,6 +1044,12 @@ int main(int argc, char** argv) {
             if (e.user.code == 2) {
                 if (app.test) std::printf("new version %s\n", s->c_str()), std::fflush(stdout);
                 else updates::offer(app.window, state, *s);
+                continue;
+            }
+            if (e.user.code == 5) {  // the icon of a program in the tray
+                SDL_ShowWindow(app.window), SDL_RaiseWindow(app.window);
+                if (tray_toggle) SDL_SetTrayEntryLabel(tray_toggle, "Hide");
+                app.send(*s);
                 continue;
             }
             if (e.user.code == 1) {
@@ -967,6 +1084,7 @@ int main(int argc, char** argv) {
     }
     if (app.session) app.session->end();
     if (tray) SDL_DestroyTray(tray);
+    tray::stop();
     SDL_Quit();
     return 0;
 }

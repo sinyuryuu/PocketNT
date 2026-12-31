@@ -111,6 +111,7 @@
     <string name="screen_keys_place">摆放</string>
     <string name="screen_keys_hide">隐藏</string>
     <string name="screen_keys_done">把每个按键拖到想要的位置，点按可改变大小。完成后点这里。</string>
+    <string name="virtual_gamepad">虚拟手柄 (Xbox)</string>
     <string name="bar_display">显示</string>
     <string name="display_auto">自动</string>
     <string name="display_presets">预设</string>

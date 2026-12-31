@@ -816,6 +816,18 @@ struct Factory final : Object<IClassFactory> {
     }
 };
 
+// Two functions without a name, by which Windows' speech library asks for a part of a microphone that hears a word while the computer
+// sleeps. There is none. The library could not be loaded without them, and no program could speak.
+extern "C" HRESULT WINAPI PntDevicePart(IMMDevice*, void** out) {
+    if (out) *out = nullptr;
+    return E_NOTIMPL;
+}
+
+extern "C" HRESULT WINAPI PntDevicePartInterface(void*, GUID, void** out) {
+    if (out) *out = nullptr;
+    return E_NOTIMPL;
+}
+
 // ActivateAudioInterfaceAsync: the object is there at once, but the program hears of it from
 // another thread, as it expects.
 struct Activation final : Object<IActivateAudioInterfaceAsyncOperation> {

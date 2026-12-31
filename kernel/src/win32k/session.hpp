@@ -164,6 +164,7 @@ bool want_user_manager();   // whether it runs by now
 // first looks for it. Without a theme in the image it does nothing.
 void want_theme();
 bool theme_loader();  // whether this process is the one doing it
+bool on_desktop();    // the display is that of a Linux desktop, which has a tray, notifications and a file manager of its own
 
 // A thread or a process of the session ended: its windows, classes, menus... go (window.cpp).
 void thread_gone(u32 tid);

@@ -110,7 +110,7 @@ if command -v zig >/dev/null; then
     guest known -luser32 tests/guest/src/known.rc
     guest sharing
     guest shorter
-    guest assemblies
+    guest assemblies tests/guest/src/assemblies.rc
     guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
     guest hotkeys -luser32
     guest idle -luser32
@@ -247,6 +247,11 @@ if command -v zig >/dev/null; then
     guest rows -ld3d11
     guest sound -lole32 -lwinmm -luser32 -lmf -lmfplat -lmfuuid -ldsound -ldxguid -luuid
     guest wavenames -lole32 -lwinmm
+    guest speech -lole32 -luuid
+    guest fixeddll
+    guest nesting -luser32
+    guest stackend -fms-extensions -Wno-infinite-recursion
+    guest shortdib -lgdi32 -luser32
     cpu=x86_64 dir=build/guest/x64 guest x64 -lole32 -lopengl32 -lgdi32 -luser32 -fexceptions  # always for x64
     cpu=x86_64 dir=build/guest/x64 guest splitlock  # always for x64
     for v in a:1:0x300000 b:2:64; do  # its two libraries; not built again while another of these scripts reads them

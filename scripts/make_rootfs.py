@@ -61,6 +61,8 @@ explorer.exe notepad.exe regedit.exe WindowsShell.Manifest System32/en-US System
 LATER = """Microsoft.NET/FrameworkArm64 Microsoft.NET/assembly/GAC_MSIL Microsoft.NET/assembly/GAC_Arm64
 assembly/GAC_MSIL assembly/GAC_Arm64 assembly/GAC_64 System32/WindowsPowerShell System32/wbem Media System32/spool/drivers/color
 Microsoft.NET/Framework64 Microsoft.NET/assembly/GAC_64 System32/CatRoot System32/catroot2
+System32/Speech SysWOW64/Speech System32/Speech_OneCore SysWOW64/Speech_OneCore
+Speech/Common Speech/Engines/TTS Speech/Engines/Lexicon Speech_OneCore/Engines/TTS
 UUS/uusp.json UUS/arm64/UusBrain.dll UUS/arm64/wuapicore.dll UUS/arm64/wupscore.dll UUS/arm64/wutrust.dll
 UUS/arm64/en-US/wuapicore.dll.mui UUS/arm64/{lang}/wuapicore.dll.mui""".split()
 

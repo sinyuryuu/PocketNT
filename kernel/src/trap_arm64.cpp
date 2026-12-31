@@ -103,6 +103,7 @@ void raise_exception(ucontext_t* uc, const ExceptionRecord& rec) {
     if (!AddressSpace::get().writable(sp, 0x450)) {
         logf("[exception] %08x at %llx: no room on the stack, terminating", rec.ExceptionCode,
              (unsigned long long)rec.ExceptionAddress);
+        dump_state(uc, 0);
         exit_process(rec.ExceptionCode);
     }
     std::memcpy(gp<void>(sp), &ctx, sizeof(ctx));
@@ -401,7 +402,7 @@ bool cpu_pass_over(ucontext_t* uc) {
     const bool vector = w >> 26 & 1;
     i64 step = 0;  // what the address register moves by
     bool load = false;
-    u32 t2 = 31;
+    u32 t2 = 31, registers = 1;
     bool pair = false;
     if ((w & 0xFFFFFFE0) == 0xD50B7420) {  // DC ZVA, of memset
     } else if ((w & 0x3A000000) == 0x28000000) {  // LDP, STP
@@ -414,13 +415,26 @@ bool cpu_pass_over(ucontext_t* uc) {
         if ((w & 0x3B200400) == 0x38000400) step = static_cast<i64>(static_cast<u64>(w >> 12 & 0x1FF) << 55) >> 55;
     } else if ((w & 0x3FBFFC00) == 0x089FFC00) {  // STLR, LDAR
         load = w >> 22 & 1;
+    } else if ((w & 0xBE000000) == 0x0C000000) {  // LD1 to LD4 and ST1 to ST4, of loops over pixels
+        load = w >> 22 & 1;
+        const u32 op = w >> 12 & 15, wide = w >> 30 & 1, rm = w >> 16 & 31;
+        u32 bytes;
+        if (w >> 24 & 1) {  // one element of each register, or one for all of it
+            const u32 kind = op >> 2, unit = w >> 10 & 3;
+            registers = ((op >> 1 & 1) << 1 | (w >> 21 & 1)) + 1;
+            bytes = registers << (kind == 3 ? unit : kind == 2 && unit & 1 ? 3 : kind);
+        } else {
+            registers = op == 7 ? 1 : op == 8 || op == 10 ? 2 : op == 4 || op == 6 ? 3 : 4;
+            bytes = registers * (8u << wide);
+        }
+        if (w >> 23 & 1) step = rm == 31 ? bytes : static_cast<i64>(m.regs[rm]);
     } else {
         return false;
     }
     if (load && vector) {
         auto* f = fpsimd_of(uc);
         if (!f) return false;
-        f->vregs[t] = 0;
+        for (u32 i = 0; i < registers; ++i) f->vregs[(t + i) & 31] = 0;
         if (pair) f->vregs[t2] = 0;
     } else if (load) {
         if (t != 31) m.regs[t] = 0;

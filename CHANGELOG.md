@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.5.3
+
+**Programs**
+
+- **Programs that share the screen**, such as a meeting in Edge or Chrome, no longer close the browser: the screen can be shared ([#682](https://github.com/everettjf/PocketNT/issues/682)).
+- **Windows speaks**: programs that read a text aloud, and those that only look for a voice, such as EQuake, which ended at once ([#784](https://github.com/everettjf/PocketNT/issues/784)). This adds about 120 MB of files. A Windows that is installed
+  already gets them by itself, if the image it came from is still on the phone.
+- **32-bit programs**:
+  - Old ones with a part that has to be at one address start ([#878](https://github.com/everettjf/PocketNT/issues/878)).
+  - Games that bring half of Visual C++ 2005's runtime with them find the other half where it is installed ([#827](https://github.com/everettjf/PocketNT/issues/827)).
+  - A program whose windows call each other often has as much room for it as an ARM64 one. It was ended before, as Java's installer was ([#875](https://github.com/everettjf/PocketNT/issues/875)).
+- **The end of a stack** is an exception that a program can handle, as in Windows. Before, it was ended without a word.
+- **Only the wallpaper, at each start**: a list that Windows keeps could stay empty when the app was ended while it was written, and every program that read it failed ([#913](https://github.com/everettjf/PocketNT/issues/913)).
+- **A picture with less memory than it says** no longer ends the program, and no program gets more of one than it has room for. That is where TongdaXin failed ([#736](https://github.com/everettjf/PocketNT/issues/736)).
+
+**Windows and menus**
+
+- **A dialog of a program in a window of its own** is always in sight. It could be outside, and the program waited for an answer to a question nobody saw. By simonpham, [#888](https://github.com/everettjf/PocketNT/pull/888).
+- **LINE** no longer has a second title bar, or a white window after it was minimized. By sinyuryuu, [#901](https://github.com/everettjf/PocketNT/pull/901), [#903](https://github.com/everettjf/PocketNT/pull/903).
+- **Task Manager's menus** have thin lines between their groups again. By sinyuryuu, [#902](https://github.com/everettjf/PocketNT/pull/902).
+- **File Explorer in dark mode**: the buttons of the title bar are in its middle, and there are no white lines at its edges. By JamieJiami, [#898](https://github.com/everettjf/PocketNT/pull/898).
+- **Consoles**: a status line that fills the last row stays there. By akhandagrwl-29, [#906](https://github.com/everettjf/PocketNT/pull/906). What is on the screen of a console can be read back by programs; they got nothing before.
+
+**Phones and touch**
+
+- **A gamepad on the screen**: *Keys on the screen* offers one with two sticks, for games that want a controller. Its parts can be moved and made larger. By katsumiryuu, [#865](https://github.com/everettjf/PocketNT/pull/865) ([#737](https://github.com/everettjf/PocketNT/issues/737), [#874](https://github.com/everettjf/PocketNT/issues/874), [#885](https://github.com/everettjf/PocketNT/issues/885)).
+- **The keyboard** no longer opens at each tap in programs made with Flutter. By simonpham, [#884](https://github.com/everettjf/PocketNT/pull/884).
+- **The setup goes on** on phones that refuse its notification ([#889](https://github.com/everettjf/PocketNT/issues/889)). We could not repeat this one; please tell us whether it works.
+
+**Linux**
+
+- The icons of Windows programs are in the tray ([#861](https://github.com/everettjf/PocketNT/pull/861)), their notifications are shown by the desktop ([#864](https://github.com/everettjf/PocketNT/pull/864)), and *Show in folder* opens the file manager ([#863](https://github.com/everettjf/PocketNT/pull/863)). By andyching168. A file that could run when it is opened is
+  only shown in its folder.
+
 ## 0.5.2
 
 **Graphics**

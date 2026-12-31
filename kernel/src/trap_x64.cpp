@@ -198,6 +198,7 @@ void raise_exception(ucontext_t* uc, const ExceptionRecord& rec) {
     const u64 state = align_down(top - more, 64), sp = align_down(state - kFixed, 16);
     if (!AddressSpace::get().writable(sp, top - sp)) {
         logf("[exception] %08x at %llx: no room on the stack, terminating", rec.ExceptionCode, (unsigned long long)rec.ExceptionAddress);
+        dump_state(uc, 0);
         exit_process(rec.ExceptionCode);
     }
     std::memset(gp<void>(sp), 0, kFixed);

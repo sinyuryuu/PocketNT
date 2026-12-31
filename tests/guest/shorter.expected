@@ -15,4 +15,8 @@ mapped
 0: error 1224, size 10000
 not mapped any more
 0: error 0, size 0
+a mapping longer than its file of 100 bytes
+2: error 8, size 100
+8: error 8, size 100
+4: error 0, size 16384
 [exit 0]

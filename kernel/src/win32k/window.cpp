@@ -569,7 +569,9 @@ NTSYS(NtUserCreateWindowEx) {
     // The versioned name, from the activation context, is the one that counts.
     WndClass* k = find_class(vname.atom || !vname.text.empty() ? vname : cname, hinst);
     if (!k) {
-        PN_INFO("[win32k] CreateWindowEx: no class '%s' '%s' (atom %x)", narrow(cname.text).c_str(),
+        // Usual with a versioned name: the DLL then registers it, and user32 asks again.
+        if (!vname.text.empty()) PN_TRACE("    no class '%s' yet", narrow(vname.text).c_str());
+        else PN_INFO("[win32k] CreateWindowEx: no class '%s' '%s' (atom %x)", narrow(cname.text).c_str(),
                 narrow(vname.text).c_str(), cname.atom);
         set_last_error(c, 1407);  // ERROR_CANNOT_FIND_WND_CLASS: user32 then loads the class's DLL
         return 0;
@@ -1166,11 +1168,26 @@ static Rect minimized_place(Window* w) {
     }
 }
 
+// All views share one screen, as large as the largest. A dialog that is put in the middle of that may be outside a smaller view, which is all
+// that shows it: it goes to the middle of its view.
+static bool fit_view(Window* w, const Window* view, Rect& r) {
+    if (intersect(r, Rect{0, 0, screen_w(), screen_h()}).empty()) return false;
+    const bool sizes = (w->style() & WS_THICKFRAME) != 0;
+    const i32 edge = sizes ? 2 * frame_width(w) : 0;
+    if (r.left >= -edge && r.top >= -edge && r.right <= view->view_w + edge && r.bottom <= view->view_h + edge) return false;
+    const i32 cx = sizes ? std::min(r.width(), view->view_w) : r.width(), cy = sizes ? std::min(r.height(), view->view_h) : r.height();
+    const i32 x = std::max(0, (view->view_w - cx) / 2), y = std::max(0, (view->view_h - cy) / 2);
+    if (x == r.left && y == r.top && cx == r.width() && cy == r.height()) return false;
+    r = Rect{x, y, x + cx, y + cy};
+    return true;
+}
+
 // Programs open their windows as large as suits a monitor. On a phone, above all upright and with everything drawn large, the
 // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
 // place, unless it is out of sight on purpose. True if they are others.
 bool fit_screen(Window* w, Rect& r) {
     if (!w->top_level() || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
+    if (const Window* view = dialog_of(w)) return fit_view(w, view, r);
     const Rect work = work_area();
     if (!(w->style() & WS_THICKFRAME)) {
         if (intersect(r, work).empty()) return false;

@@ -19,10 +19,12 @@ import java.util.function.Consumer;
  * What Windows needs for 32-bit programs, for those who installed it with a PocketNT before 0.2.5, and .NET Framework for x64 programs
  * with the lists that sign Windows' files, for those with one before 0.2.6. It comes from the image
  * Windows was made from: at once if that is still on the phone, else from Microsoft's server, once the user agreed.
+ *
+ * Also the part that speaks text, which a PocketNT before 0.5.3 left out: only if the image is still on the phone, without a word.
  */
 final class Programs32 {
     // On the phone, and of the image: it has the files in pieces with many others. The second ones are without the part for 32-bit programs.
-    private static final long SIZE = 1_800_000_000L, DOWNLOAD = 3_800_000_000L, NET_SIZE = 600_000_000L, NET_DOWNLOAD = 2_100_000_000L;
+    private static final long SIZE = 1_800_000_000L, DOWNLOAD = 3_800_000_000L, NET_SIZE = 600_000_000L, NET_DOWNLOAD = 2_100_000_000L, SPEECH_SIZE = 500_000_000L;
 
     private static volatile boolean working, cancelled;
     private static volatile Process process;
@@ -69,7 +71,11 @@ final class Programs32 {
     /** At the start, with the desktop there. True if it has something to say. */
     static boolean look(MainActivity a) {
         Kernel k = a.session.kernel;
-        if (working || !missing(k)) return false;
+        if (working) return false;
+        if (!missing(k)) {
+            speech(a);
+            return false;
+        }
         WindowsImage image = image(a);
         if (image == null) return false;
         Uri here = image.here(a);
@@ -80,6 +86,41 @@ final class Programs32 {
         if (prefs(a).getBoolean(onlyNet(k) ? "told of net" : "told of 32", false)) return false;
         show(a);
         return true;
+    }
+
+    private static File sapi(File root) {
+        return new File(root, "Windows/SysWOW64/Speech/Common/sapi.dll");
+    }
+
+    /** Lets Windows speak: programs ended that asked it to, as they expect this part everywhere. */
+    private static void speech(MainActivity a) {
+        Kernel k = a.session.kernel;
+        Context ctx = a.getApplicationContext();
+        SharedPreferences p = prefs(ctx);
+        if (!k.installed() || sapi(k.root()).isFile() || !WindowsImage.VERSION.equals(p.getString("windows version", null))) return;
+        WindowsImage image = WindowsImage.of(p.getString("windows language", "en"));
+        Uri here = image.here(a);
+        if (here == null || k.root().getUsableSpace() < SPEECH_SIZE) return;
+        working = true;
+        cancelled = false;
+        percent = 0;
+        new Thread(() -> {
+            File made = new File(ctx.getFilesDir(), "speech.new");
+            try (ParcelFileDescriptor f = ctx.getContentResolver().openFileDescriptor(here, "r")) {
+                if (f == null || (!made.isDirectory() && !made.mkdirs())) throw new IOException("mkdir " + made);
+                unpack(ctx, k, null, f, made, "speech");
+                File mark = new File(made, sapi(k.root()).getPath().substring(k.root().getPath().length() + 1)), aside = new File(made, "sapi.dll");
+                if (mark.isFile() && !mark.renameTo(aside)) throw new IOException("rename " + mark);  // the file sapi() looks at goes last
+                move(new File(made, "Windows"), new File(k.root(), "Windows"));
+                if (!aside.renameTo(sapi(k.root()))) throw new IOException("rename " + aside);
+                Kernel.deleteTree(made);
+                Log.i(Kernel.TAG, "the part that speaks is there");
+            } catch (IOException | InterruptedException | RuntimeException e) {
+                Log.i(Kernel.TAG, "the part that speaks", e);  // the next start tries again, with what is there
+            }
+            process = null;
+            working = false;
+        }, "pocketnt-speech").start();
     }
 
     /** Asks, or says how far it is. */
@@ -167,12 +208,12 @@ final class Programs32 {
         if (here != null) {
             try (ParcelFileDescriptor f = ctx.getContentResolver().openFileDescriptor(here, "r")) {
                 if (f == null) throw new IOException(ctx.getString(R.string.error_open));
-                unpack(ctx, k, image, f, made);
+                unpack(ctx, k, image, f, made, "x86");
             }
         } else {
             try (RemoteImage r = new RemoteImage(ctx, image, () -> !cancelled, () -> weak(ctx))) {
                 try {
-                    unpack(ctx, k, image, r.file, made);
+                    unpack(ctx, k, image, r.file, made, "x86");
                 } catch (IOException e) {
                     if (r.gone) throw new WindowsImage.Gone();
                     if (r.lost) throw new WindowsImage.NoConnection();
@@ -194,7 +235,8 @@ final class Programs32 {
         Kernel.deleteTree(made);
     }
 
-    private static void unpack(Context ctx, Kernel k, WindowsImage image, ParcelFileDescriptor f, File made) throws IOException, InterruptedException {
+    /** `image` is null for a file on the phone, which the user chose: there is no number to compare. */
+    private static void unpack(Context ctx, Kernel k, WindowsImage image, ParcelFileDescriptor f, File made, String part) throws IOException, InterruptedException {
         long[] total = {0};
         boolean[] right = {false}, other = {false};
         String edition = null;
@@ -205,14 +247,14 @@ final class Programs32 {
         if (edition == null) throw new WindowsImage.Damaged();
         Consumer<String> each = line -> {
             // The connection is not encrypted. This number stands for all that is unpacked.
-            if (line.startsWith("contents ")) other[0] = !(right[0] = line.substring(9).equals(image.x86));
+            if (line.startsWith("contents ")) other[0] = !(right[0] = image == null || line.substring(9).equals(image.x86));
             else if (line.startsWith("total ")) total[0] = Long.parseLong(line.substring(6));
             else if (line.startsWith("done ") && total[0] > 0) percent = (int) (Long.parseLong(line.substring(5)) * 100 / total[0]);
             Process p = process;
             if (!right[0] && p != null) p.destroy();
         };
         try {
-            Unpacker.run(ctx, f, Programs32::wanted, each, "add", "-", edition, made.getAbsolutePath(), "x86", k.root().getAbsolutePath());
+            Unpacker.run(ctx, f, Programs32::wanted, each, "add", "-", edition, made.getAbsolutePath(), part, k.root().getAbsolutePath());
         } catch (IOException e) {  // that of a process that was ended says nothing
             if (other[0]) throw new WindowsImage.Damaged();
             throw e;

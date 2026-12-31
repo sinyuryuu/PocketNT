@@ -1,0 +1,12 @@
+the first thread
+  c00000fd, deep down
+  made anew: yes
+  again: c00000fd, deep down
+another
+  c00000fd, deep down
+  made anew: yes
+  again: c00000fd, deep down
+one with pages of its own at the end
+  c00000fd, deep down
+exit code 0
+[exit 0]

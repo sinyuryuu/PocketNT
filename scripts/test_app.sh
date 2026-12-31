@@ -131,6 +131,23 @@ if command -v zig >/dev/null; then
     result "keyboard for a drawn caret" "$r"
 fi
 
+# A dialog is seen when its program's window is smaller than the screen, which is as large as the largest of all windows and the desktop.
+# Here the desktop lies on its side and the program's window is upright, as the phone is.
+if command -v zig >/dev/null; then
+    zig c++ -target aarch64-windows-gnu -O1 -s -w -o build/guest/dialogview.exe tests/guest/src/dialogview.cpp -luser32
+    adb push -q build/guest/dialogview.exe /data/local/tmp/ && adb shell "chmod 644 /data/local/tmp/dialogview.exe; run-as $ID cp /data/local/tmp/dialogview.exe files/rootfs/Windows/Temp/; rm /data/local/tmp/dialogview.exe; run-as $ID rm -f files/rootfs/Windows/Temp/dialogview.txt"
+    start
+    wait_for 'shell$' 40
+    more "--es own 'C:\Windows\Temp\dialogview.exe'"
+    if ! wait_for 'window [0-9]+ dialogview.exe' 20; then r="no window"
+    else
+        sleep 5  # the phone turns for it
+        r=$(adb shell "run-as $ID cat files/rootfs/Windows/Temp/dialogview.txt" 2>/dev/null)
+        [ "${r%%,*}" = seen ] && r= || r="not seen: $r"
+    fi
+    result "a dialog in a window of its own" "$r"
+fi
+
 # A 32-bit program runs, or where Windows' part for it is missing, the app says what is wrong.
 if command -v zig >/dev/null; then
     echo 'int main() { return 0; }' > build/guest/x86.c
