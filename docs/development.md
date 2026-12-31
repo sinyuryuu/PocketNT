@@ -212,6 +212,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `stackend` | The end of a stack is an exception that programs can handle |
 | `nesting` | Messages from the kernel inside each other, 60 deep |
 | `fixeddll` | A DLL that can be at one address only gets it |
+| `resample` | Sound at another rate than the device's: a tone comes out as loud as it went in, and no other tone with it |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
 | `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed, also as a program opens it |
 | `changes` | Directory change notifications, file attributes and times |

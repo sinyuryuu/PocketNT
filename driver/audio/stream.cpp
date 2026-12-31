@@ -98,29 +98,88 @@ void Format::encode(const Frame* from, UINT32 frames, BYTE* p) const {
     }
 }
 
+constexpr int kPhases = 128;
+
+// The weights for a filter that lets pass what is below `cutoff`, a part of the highest that the incoming rate can hold.
+void Resampler::shape(double cutoff) {
+    if (fabs(cutoff - cutoff_) < 0.01 * cutoff) return;  // a player that keeps to its clock changes the rate all the time
+    constexpr double kCrossings = 24, kBeta = 8, kPi = 3.14159265358979323846;  // Kaiser's window: 80 dB
+    auto bessel = [](double x) {
+        double sum = 1, term = 1;
+        for (int k = 1; term > sum * 1e-12; ++k) term *= x * x / (4.0 * k * k), sum += term;
+        return sum;
+    };
+    cutoff_ = cutoff;
+    const size_t before = reach_;
+    reach_ = static_cast<size_t>(ceil(kCrossings / cutoff));
+    table_.assign((kPhases + 1) * 2 * reach_, 0);
+    for (int p = 0; p <= kPhases; ++p) {
+        float* row = &table_[p * 2 * reach_];
+        double sum = 0;
+        for (size_t k = 0; k < 2 * reach_; ++k) {
+            double x = double(k) - double(reach_ - 1) - double(p) / kPhases, w = x / double(reach_);
+            double sinc = x == 0 ? cutoff : sin(kPi * cutoff * x) / (kPi * x);
+            row[k] = static_cast<float>(fabs(w) < 1 ? sinc * bessel(kBeta * sqrt(1 - w * w)) : 0);
+            sum += row[k];
+        }
+        for (size_t k = 0; k < 2 * reach_; ++k) row[k] = static_cast<float>(row[k] / sum);
+    }
+    // The place stays the same one, with more or fewer frames before it.
+    if (reach_ > before) {
+        last_.insert(last_.begin(), reach_ - before, Frame{});
+        at_ += double(reach_ - before);
+    } else {
+        const size_t gone = std::min(last_.size(), before - reach_);
+        last_.erase(last_.begin(), last_.begin() + static_cast<ptrdiff_t>(gone));
+        at_ -= double(gone);
+    }
+}
+
+void Resampler::set(double from, double to) {
+    same_ = from == to;
+    step_ = from / to;
+    shape(0.92 * std::min(1.0, to / from));
+    reset();
+}
+
+void Resampler::change(double from, double to) {
+    same_ = false;
+    step_ = from / to;
+    shape(0.92 * std::min(1.0, to / from));
+}
+
+void Resampler::reset() {
+    at_ = double(reach_);
+    last_.assign(reach_, Frame{});
+}
+
 void Resampler::run(const Frame* in, size_t n, std::vector<Frame>& out) {
-    if (same_) {
+    // The frames are those left over, then `in`; at_ counts from the first of them, and has reach_ before it.
+    last_.insert(last_.end(), in, in + n);
+    if (same_) {  // the end is kept for a change of the rate
         out.insert(out.end(), in, in + n);
+        last_.erase(last_.begin(), last_.end() - static_cast<ptrdiff_t>(reach_));
         return;
     }
-    // The frames are those left over, then `in`; at_ counts from the first of them.
-    const size_t before = last_.size();
-    auto get = [&](size_t i) -> const Frame& { return i < before ? last_[i] : in[i - before]; };
-    auto cubic = [](float a, float b, float c, float d, float t) {
-        return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
-    };
-    while (at_ + 2 < double(before + n)) {
-        size_t i = static_cast<size_t>(at_);
-        float t = static_cast<float>(at_ - double(i));
-        const Frame &a = get(i - 1), &b = get(i), &c = get(i + 1), &d = get(i + 2);
-        out.push_back({cubic(a.left, b.left, c.left, d.left, t), cubic(a.right, b.right, c.right, d.right, t)});
+    while (at_ + double(reach_) < double(last_.size())) {
+        const size_t i = static_cast<size_t>(at_);
+        const float phase = static_cast<float>((at_ - double(i)) * kPhases);
+        const int p = static_cast<int>(phase);
+        const float t = phase - static_cast<float>(p);
+        const float *a = &table_[p * 2 * reach_], *b = a + 2 * reach_;
+        const Frame* f = &last_[i + 1 - reach_];
+        Frame sum{};
+        for (size_t k = 0; k < 2 * reach_; ++k) {
+            const float w = a[k] + t * (b[k] - a[k]);
+            sum.left += f[k].left * w;
+            sum.right += f[k].right * w;
+        }
+        out.push_back(sum);
         at_ += step_;
     }
-    size_t keep = std::min(before + n, static_cast<size_t>(at_) - 1);
-    std::vector<Frame> rest;
-    for (size_t i = keep; i < before + n; ++i) rest.push_back(get(i));
-    last_.swap(rest);
-    at_ -= double(keep);
+    const size_t gone = std::min(last_.size(), static_cast<size_t>(at_) - reach_);
+    last_.erase(last_.begin(), last_.begin() + static_cast<ptrdiff_t>(gone));
+    at_ -= double(gone);
 }
 
 bool Stream::control(uint32_t code, const sound::Request* r, void* out, DWORD out_len, DWORD* done) {
