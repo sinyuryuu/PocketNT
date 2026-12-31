@@ -213,6 +213,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `ownguard` | The rules of a stack's guard pages, page by page: a program's own, the room asked for with SetThreadStackGuarantee, a fiber's, another thread's |
 | `nesting` | Messages from the kernel inside each other, 60 deep |
 | `fixeddll` | A DLL that can be at one address only gets it |
+| `resample` | Sound at another rate than the device's: a tone comes out as loud as it went in, and no other tone with it |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
 | `msi` | A package made on the device, with a part for 32-bit programs, is installed and removed, also as a program opens it |
 | `changes` | Directory change notifications, file attributes and times |
