@@ -1029,6 +1029,8 @@ static void activate_shown(Call& c, Window* w) {
     activate(&c, w);
 }
 
+constexpr i32 kMinimizedWidth = 160, kMinimizedHeight = 28;  // at 96 DPI
+
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
     if ((flags & SWP_ASYNCWINDOWPOS) && leave_to_thread(c, w, Sent::Place, flags, hafter, Rect{x, y, x + cx, y + cy})) return true;
@@ -1061,6 +1063,12 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
         if (flags & 0x1) { wp.cx = cur.width(); wp.cy = cur.height(); }
         if (flags & 0x2) { wp.x = cur.left; wp.y = cur.top; }
         x = wp.x; y = wp.y; cx = wp.cx; cy = wp.cy;
+    }
+    if (w->style() & WS_MINIMIZE) {
+        // It has the size of its title bar, and out of sight it stays there. Where it is given a place all the same, as LINE's window
+        // is, it was on the desktop with nothing in it.
+        if (!(flags & 0x1)) cx = dp(kMinimizedWidth), cy = dp(kMinimizedHeight);
+        if (!(flags & 0x2) && cur.left <= -32000 && cur.top <= -32000) x = y = -32000;
     }
     cx = std::clamp(cx, 0, 32767);
     cy = std::clamp(cy, 0, 32767);
@@ -1143,7 +1151,7 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
 
 // Where a minimized window goes: out of sight where a taskbar has a button for it, else title bars side by side at the bottom left.
 static Rect minimized_place(Window* w) {
-    const i32 kw = dp(160), kh = dp(28);
+    const i32 kw = dp(kMinimizedWidth), kh = dp(kMinimizedHeight);
     if (w->top_level())
         for (Window* k = desktop()->first_child(); k; k = k->next())
             if (k->cls && !k->destroying && str(k->cls->name) == u"Shell_TrayWnd") return Rect{-32000, -32000, -32000 + kw, -32000 + kh};
