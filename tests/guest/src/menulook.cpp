@@ -1,5 +1,5 @@
 // The background of popup menus: the brush that a program gives them (MENUINFO.hbrBack) is around the items, too, and separators
-// that the program draws itself are measured and drawn like its other items.
+// that the program draws itself are measured and drawn like its other items. An item without a text is a separator, too.
 #include <windows.h>
 
 #include <commctrl.h>
@@ -55,11 +55,20 @@ static void look(HWND h) {
     EndMenu();
 }
 
-static void show(HWND w, const char *what, HBRUSH back, UINT type) {
+enum Middle { Separator, NoText, EmptyText };
+
+static void show(HWND w, const char *what, HBRUSH back, UINT type, Middle middle = Separator) {
     g_what = what;
     g_menu = CreatePopupMenu();
     AppendMenuW(g_menu, type, 1, type ? reinterpret_cast<LPCWSTR>(1) : L"One");
-    AppendMenuW(g_menu, type | MF_SEPARATOR, 0, reinterpret_cast<LPCWSTR>(2));
+    if (middle == Separator) {
+        AppendMenuW(g_menu, type | MF_SEPARATOR, 0, reinterpret_cast<LPCWSTR>(2));
+    } else {  // as Task Manager's menus say it: with a number, but neither a type nor a text
+        MENUITEMINFOW item{};
+        item.cbSize = sizeof item, item.fMask = MIIM_FTYPE | MIIM_STATE | MIIM_ID, item.wID = 0x800;
+        if (middle == EmptyText) item.fMask |= MIIM_STRING, item.dwTypeData = const_cast<LPWSTR>(L"");
+        InsertMenuItemW(g_menu, 1, TRUE, &item);
+    }
     AppendMenuW(g_menu, type, 3, type ? reinterpret_cast<LPCWSTR>(3) : L"Two");
     if (back) {
         MENUINFO info{};
@@ -83,6 +92,8 @@ int main() {
     show(w, "plain", nullptr, 0);
     show(w, "brush", dark, 0);
     show(w, "null brush", static_cast<HBRUSH>(GetStockObject(NULL_BRUSH)), 0);
+    show(w, "no text", nullptr, 0, NoText);
+    show(w, "empty text", nullptr, 0, EmptyText);
     show(w, "own items", dark, MF_OWNERDRAW);
     printf("separator measured %d, drawn %s\n", g_measured, g_drawn ? "yes" : "no");
     DestroyWindow(w);
