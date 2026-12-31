@@ -176,6 +176,12 @@ u64 view_of(Window* w) {
     return same;
 }
 
+Window* dialog_of(Window* w) {
+    if (!display().views || !w->top_level() || w->server_proc) return nullptr;
+    Window* r = root_owner(w);
+    return r && r != w && r->view_w ? r : nullptr;
+}
+
 bool in_front_view(Window* w) { return !display().views || view_of(w) == display().front; }
 
 Rect screen_for(Window* w) {
@@ -219,7 +225,7 @@ void fit_window(Call& c, Window* w) {
     if (w->style() & WS_MAXIMIZE) {
         MinMaxInfo mm = min_max_info(c, w);
         if (!w->dead) set_window_pos(c, w, 0, mm.max_pos[0], mm.max_pos[1], mm.max_size[0], mm.max_size[1], 0x14);
-    } else if (Rect to = w->rect(); main_window(w) && fit_screen(w, to)) {
+    } else if (Rect to = w->rect(); (main_window(w) || dialog_of(w)) && fit_screen(w, to)) {
         set_window_pos(c, w, 0, to.left, to.top, to.width(), to.height(), 0x14);
     } else if (main_window(w)) {  // its caption within reach
         const Rect r = w->rect(), work = work_area();
@@ -238,6 +244,8 @@ void set_view(Window* w, i32 cx, i32 cy) {
     w->view_h = cy;
     if (!cx && display().front == w->hwnd) display().front = 0;
     fit_later(w);
+    for (Window* k = desktop()->first_child(); k; k = k->next())
+        if (k->visible() && dialog_of(k) == w) fit_later(k);
 }
 
 void view_gone(Window* w) {

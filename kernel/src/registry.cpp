@@ -2240,6 +2240,26 @@ void registry_init(const std::string& root, const std::u16string& user_sid) {
             return name == u"AUX" || name == u"MIDI" || name == u"MIXER";
         });
     }
+    // Windows' speech library makes its list of outputs of what winmm knows of them, and winmm has no id for those of a driver like
+    // ours. One can also be written down here; then no list is made.
+    for (const bool narrow : {false, true}) {
+        for (const bool in : {false, true}) {
+            RegNode* k = &ensure(machine, u"SOFTWARE", false);
+            if (narrow) k = &ensure(*k, u"WOW6432Node", false);
+            const std::u16string kind = in ? u"AudioInput" : u"AudioOutput", name = in ? u"Microphone (Android)" : u"Speakers (Android)";
+            for (const std::u16string& n : {std::u16string(u"Microsoft"), std::u16string(u"Speech"), kind}) k = &ensure(*k, n, false);
+            set_sz(*k, u"DefaultDefaultTokenId", u"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech\\" + kind + u"\\Tokens\\Android");
+            drop_key(*k, u"TokenEnums");
+            RegNode& token = ensure(ensure(*k, u"Tokens", false), u"Android", false);
+            set_sz(token, u"", name);
+            set_sz(token, u"CLSID", in ? u"{CF3D2E50-53F2-11D2-960C-00C04F8EE628}" : u"{A8C680EB-3D32-11D2-9EE7-00C04F797396}");
+            set_sz(token, u"DeviceName", name);
+            set_sz(token, u"DeviceId", u"");
+            RegNode& about = ensure(token, u"Attributes", false);
+            set_sz(about, u"Vendor", u"Microsoft");
+            set_sz(about, u"Technology", u"MMSys");
+        }
+    }
     // Windows would send who reads the drivers' names in system.ini to the registry.
     SharedRegistry& sh = shared();
     const bool first_hint = sh.session_start == ~0ull;

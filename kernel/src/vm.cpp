@@ -678,6 +678,8 @@ NTSTATUS AddressSpace::map_view(u64& base, u64 size, u32 type, u32 prot, int fd,
     u64 len = align_up(size, kPage) + behind;
     int flags = (shared ? MAP_SHARED : MAP_PRIVATE) | (fd < 0 ? MAP_ANONYMOUS : 0);
     u64 start = base;
+    const bool from_top = type & MEM_TOP_DOWN || (section && section->last);
+    type &= ~MEM_TOP_DOWN;
     if (type & MEM_REPLACE_PLACEHOLDER) {
         type &= ~MEM_REPLACE_PLACEHOLDER;
         if (!placeholder_at(start, len)) return st::CONFLICTING_ADDRESSES;
@@ -699,7 +701,7 @@ NTSTATUS AddressSpace::map_view(u64& base, u64 size, u32 type, u32 prot, int fd,
             if (type != MEM_IMAGE) lim = 1ull << 32;
         }
         for (int tries = 0;; ++tries) {
-            start = find_free(len, low, lim, 0, section && section->last);
+            start = find_free(len, low, lim, 0, from_top);
             if (!start && low) start = find_free(len, low = 0, lim = std::max(lim, zero_bits_limit(zero_bits, limit_ - kAllocationGranularity)), 0, false);
             if (!start) return st::NO_MEMORY;
             if (map_at(start, len, host_prot(prot), flags, fd, offset) != MAP_FAILED) break;

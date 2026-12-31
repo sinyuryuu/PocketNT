@@ -455,9 +455,99 @@ struct Marshal {
 
 }  // namespace
 
+// Records Shell_NotifyIconW traffic sent to Shell_TrayWnd so a desktop host (e.g. Linux) can mirror tray icons.
+static void watch_tray(Window* w, u32 msg, u64 lp) {
+    if (msg != 0x4A || !lp || !w->cls || str(w->cls->name) != u"Shell_TrayWnd") return;
+    if (!AddressSpace::get().readable(lp, 24)) return;
+    const u64 dwData = *gp<u64>(lp);
+    const u32 cbData = *gp<u32>(lp + 8);
+    const u64 lpData = *gp<u64>(lp + 16);
+    if (dwData != 1 || !lpData || cbData < 40 || !AddressSpace::get().readable(lpData, cbData)) return;
+    if (*gp<u32>(lpData) != 0x34753423) return;
+    const u32 nim = *gp<u32>(lpData + 4);
+    const u64 nid_hwnd = *gp<u32>(lpData + 12);
+    const u32 nid_id = *gp<u32>(lpData + 16);
+    const u32 nid_flags = *gp<u32>(lpData + 20);
+    Display& d = display();
+    u32 idx = d.tray_count;
+    for (u32 i = 0; i < d.tray_count; ++i)
+        if (d.tray[i].hwnd == nid_hwnd && d.tray[i].id == nid_id) { idx = i; break; }
+    if (nim == 2 /*NIM_DELETE*/) {
+        if (idx < d.tray_count) {
+            for (u32 i = idx + 1; i < d.tray_count; ++i) d.tray[i - 1] = d.tray[i];
+            --d.tray_count;
+            d.tray_seq.fetch_add(1);
+            d.ev.notify_all();
+        }
+        return;
+    }
+    if (nim == 4 /*NIM_SETVERSION*/) {
+        if (idx < d.tray_count && cbData >= 812) d.tray[idx].version = *gp<u32>(lpData + 808);
+        return;
+    }
+    if (nim != 0 /*NIM_ADD*/ && nim != 1 /*NIM_MODIFY*/) return;
+    if (idx == d.tray_count) {
+        if (d.tray_count >= 16) return;
+        d.tray[idx] = TrayIcon{};
+        d.tray[idx].hwnd = nid_hwnd;
+        d.tray[idx].id = nid_id;
+        ++d.tray_count;
+    }
+    TrayIcon& t = d.tray[idx];
+    if (nid_flags & 1 /*NIF_MESSAGE*/) t.callback = *gp<u32>(lpData + 24);
+    if (nid_flags & 2 /*NIF_ICON*/) t.icon = *gp<u32>(lpData + 28);
+    if ((nid_flags & 4 /*NIF_TIP*/) && cbData >= 288) {
+        const char16_t* p = gp<char16_t>(lpData + 32);
+        size_t len = 0;
+        while (len < 128 && p[len]) ++len;
+        std::string utf8 = cp_from_utf16(65001, std::u16string(p, len));
+        for (char& ch : utf8)
+            if (static_cast<unsigned char>(ch) < 0x20) ch = ' ';
+        std::snprintf(t.tip, sizeof t.tip, "%s", utf8.c_str());
+    }
+    if ((nid_flags & 8 /*NIF_STATE*/) && cbData >= 296) {
+        const u32 state = *gp<u32>(lpData + 288), mask = *gp<u32>(lpData + 292);
+        if (mask & 1 /*NIS_HIDDEN*/) t.hidden = (state & 1) != 0;
+    }
+    ++t.seq;
+    d.tray_seq.fetch_add(1);
+    d.ev.notify_all();
+}
+
+// Records Shell_NotifyIconW balloon notifications (NIF_INFO) sent to Shell_TrayWnd so a desktop host can show native notifications.
+static void watch_notify(Window* w, u32 msg, u64 lp) {
+    if (msg != 0x4A || !lp || !w->cls || str(w->cls->name) != u"Shell_TrayWnd") return;
+    if (!AddressSpace::get().readable(lp, 24)) return;
+    const u64 dwData = *gp<u64>(lp);
+    const u32 cbData = *gp<u32>(lp + 8);
+    const u64 lpData = *gp<u64>(lp + 16);
+    if (dwData != 1 || !lpData || cbData < 940 || !AddressSpace::get().readable(lpData, cbData)) return;
+    if (*gp<u32>(lpData) != 0x34753423) return;
+    const u32 nim = *gp<u32>(lpData + 4);
+    const u32 flags = *gp<u32>(lpData + 20);
+    if ((nim != 0 /*NIM_ADD*/ && nim != 1 /*NIM_MODIFY*/) || !(flags & 0x10 /*NIF_INFO*/)) return;
+    auto clean = [](const char16_t* p, size_t max_chars) {
+        size_t len = 0;
+        while (len < max_chars && p[len]) ++len;
+        std::string s = cp_from_utf16(65001, std::u16string(p, len));
+        for (char& ch : s)
+            if (static_cast<unsigned char>(ch) < 0x20) ch = ' ';
+        return s;
+    };
+    const std::string body = clean(gp<char16_t>(lpData + 296), 256);
+    const std::string title = clean(gp<char16_t>(lpData + 812), 64);
+    if (title.empty() && body.empty()) return;
+    Display& d = display();
+    std::snprintf(d.notify_title, sizeof d.notify_title, "%s", title.c_str());
+    std::snprintf(d.notify_body, sizeof d.notify_body, "%s", body.c_str());
+    d.notify_seq.fetch_add(1);
+    d.ev.notify_all();
+}
+
 u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms, bool* ok, bool unless_hung) {
     if (ok) *ok = false;
     if (!w || w->dead) return 0;
+    if (msg == 0x4A /*WM_COPYDATA*/ && on_desktop()) watch_tray(w, msg, lp), watch_notify(w, msg, lp);
     u32 me = self(c);
     if (w->tid == me || w->tid == 0) {
         if (ok) *ok = true;
@@ -1432,6 +1522,20 @@ NTSYS(NtUserSetActiveWindow) {
     if (!w || w->tid != q.tid) return 0;
     activate(&c, w);
     return old;
+}
+
+// NtUserZapActiveAndFocus(): the thread has neither an active window nor the focus any more
+NTSYS(NtUserZapActiveAndFocus) {
+    Queue& q = queue_of(w32(c).tid);
+    if (q.focus) set_focus(c, nullptr);
+    if (Window* w = window(q.active)) {
+        q.active = 0;
+        send_message(c, w, 0x86 /*WM_NCACTIVATE*/, 0, 0);
+        if (!w->dead) send_message(c, w, 0x06 /*WM_ACTIVATE*/, 0, 0);
+        publish_foreground();
+        sync_cti(c, q);
+    }
+    return 1;
 }
 
 NTSYS(NtUserGetForegroundWindow) { return *gp<u64>(server_info() + srv::ForegroundWindow); }

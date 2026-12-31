@@ -682,6 +682,8 @@ NTSYS(NtUserSetWindowRgn) {
         for (Rect& k : w->shape) k = Rect{w->rect().width() - k.right, k.top, w->rect().width() - k.left, k.bottom};
     ++layout_generation();
     damage(w);
+    // The window hears of it as of a new frame, and is asked anew how much of it the client area takes: LINE takes its title bar away then.
+    set_window_pos(c, w, 0, 0, 0, 0, 0, 0x37 /*NOSIZE, NOMOVE, NOZORDER, NOACTIVATE, FRAMECHANGED*/ | (c.arg32(2) ? 0 : 0x8 /*NOREDRAW*/));
     return 1;
 }
 NTSYS(NtUserGetWindowRgnEx) {

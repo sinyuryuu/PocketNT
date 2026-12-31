@@ -43,9 +43,13 @@ void changed(const Rect& before) {
 
 }  // namespace
 
+// Flutter's programs always have a caret, for input methods that look for one: a hidden dot, wherever text goes or not.
+// The one that shows they draw themselves (drawncaret.cpp).
+static bool only_a_dot(const Caret& k) { return k.hidden > 0 && k.height <= 1; }
+
 bool caret_position(Rect& r, Rect* in) {
     Caret& k = caret();
-    r = place(k);
+    r = only_a_dot(k) ? Rect{} : place(k);
     if (Window* w = window(k.hwnd); w && in) *in = w->client();
     if (!r.empty() || !k.console) return !r.empty();
     Window* w = window(k.console);

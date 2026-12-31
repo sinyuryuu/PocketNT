@@ -1,3 +1,6 @@
+64 KB asked for 1: c00000fd, they are there 1
+in a fiber: c00000fd, made anew 1, again: c00000fd
+back in the thread, its limit as before 1
 in the middle: 0, the limit is there 1, below 104 104 104 4, and on: 0, what was there 1
 5000 bytes from the end: 0
 4000 bytes from the end: 0

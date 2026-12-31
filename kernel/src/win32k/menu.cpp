@@ -269,8 +269,10 @@ NTSYS(NtUserThunkedMenuItemInfo) {
         x->text = buf ? sstring(gp<char16_t>(buf), len / 2) : sstring();
     }
     if (insert) {
-        // Menu templates say "separator" with an item that has nothing.
-        if (!fresh.type && !fresh.id && !fresh.sub && !fresh.bmp && fresh.text.empty()) fresh.type = MFT_SEPARATOR;
+        // Menu templates say "separator" with an item that has nothing. One without a text is a separator whatever its number, as
+        // Task Manager's are; with an empty text it is a blank item.
+        const bool text = (mask & 0x50) && us && *gp<u64>(us + 8);
+        if (!fresh.type && !fresh.sub && !fresh.bmp && fresh.text.empty() && (!text || !fresh.id)) fresh.type = MFT_SEPARATOR;
         size_t at = m->items.size();
         if (by_pos) at = std::min<size_t>(item, m->items.size());
         else if (find_menu_item(m, item, false, &owner, &index) && owner == m) at = index;

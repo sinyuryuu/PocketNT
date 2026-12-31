@@ -98,6 +98,7 @@
     <string name="screen_keys_place">Atur letak</string>
     <string name="screen_keys_hide">Sembunyikan</string>
     <string name="screen_keys_done">Seret setiap tombol ke tempat yang diinginkan. Ketuk untuk mengubah ukurannya. Ketuk di sini jika sudah selesai.</string>
+    <string name="virtual_gamepad">Gamepad virtual (Xbox)</string>
     <string name="bar_display">Tampilan</string>
     <string name="display_auto">Otomatis</string>
     <string name="display_presets">Preset</string>

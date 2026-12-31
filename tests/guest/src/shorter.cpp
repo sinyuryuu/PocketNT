@@ -72,4 +72,18 @@ int main() {
     puts("not mapped any more");
     allocate(0);
     DeleteFileW(kFile);
+
+    puts("a mapping longer than its file of 100 bytes");
+    for (DWORD protect : {DWORD(PAGE_READONLY), DWORD(PAGE_WRITECOPY), DWORD(PAGE_READWRITE)}) {
+        HANDLE h = open(CREATE_ALWAYS);
+        set(h, FileEndOfFileInfo, 100);
+        CloseHandle(h);
+        h = open(OPEN_EXISTING, protect == PAGE_READWRITE ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ);
+        HANDLE m = CreateFileMappingW(h, nullptr, protect, 0, 0x4000, nullptr);
+        const DWORD e = m ? 0 : GetLastError();
+        LARGE_INTEGER now{};
+        GetFileSizeEx(h, &now);
+        printf("%lx: error %lu, size %lld\n", protect, e, now.QuadPart);
+        CloseHandle(m), CloseHandle(h);
+    }
 }

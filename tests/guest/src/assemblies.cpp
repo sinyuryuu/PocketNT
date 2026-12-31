@@ -97,6 +97,18 @@ int main(int argc, char** argv) {
         printf("%s: absent %d, installed %08lx %lu, there %d\n", versions[i], absent, hr, what, SUCCEEDED(cache->QueryAssemblyInfo(0, names[i], nullptr)));
     }
     child("with both");
+    // The program may have a manifest of the assembly beside it, and not the DLL (as games do that somebody has copied files to).
+    char beside[MAX_PATH];
+    GetModuleFileNameA(nullptr, beside, MAX_PATH);
+    strcpy(strrchr(beside, '\\') + 1, "PocketNT.Test.manifest");
+    if (FILE* m = fopen(beside, "wb")) {
+        fputs("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\">\r\n"
+              "<assemblyIdentity type=\"win32\" name=\"PocketNT.Test\" version=\"1.0.0.1\" processorArchitecture=\"" CPU "\" publicKeyToken=\"0123456789abcdef\"/>\r\n"
+              "<file name=\"pnttest.dll\"/>\r\n</assembly>\r\n", m);
+        fclose(m);
+        child("with a manifest and no DLL beside");
+        DeleteFileA(beside);
+    }
     for (int i = 0; i < 2; ++i) {
         ULONG what = 0;
         const HRESULT hr = cache->UninstallAssembly(0, names[i], nullptr, &what);

@@ -20,6 +20,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <thread>
 
@@ -298,6 +299,16 @@ constexpr u32 ExceptionList = 0x0, StackBase = 0x8, StackLimit = 0x10, Self = 0x
 u64 g_ntdll32 = 0;
 static u64 g_start32 = 0;
 
+// The last page of a stack is never there, and the three before it say that the end is near: the program then gets an exception that it can
+// handle (grow_stack). Java, which protects pages there itself, knows only this one. Returns how far the stack goes at first.
+static u64 end_of_stack(u64 lowest) {
+    auto& as = AddressSpace::get();
+    u64 at = lowest, size = kPage, near = lowest + kPage, room = 3 * kPage;
+    u32 before;
+    if (!nt_success(as.free(at, size, MEM_DECOMMIT)) || !nt_success(as.protect(near, room, PAGE_READWRITE | PAGE_GUARD, before))) return lowest;
+    return lowest + 4 * kPage;
+}
+
 // The 32-bit TEB, stack and registers of a thread. The registers are where wow64.dll takes them from, at the top of the other stack.
 static bool wow_thread(Thread* th, u64 reserve) {
     auto& as = AddressSpace::get();
@@ -308,7 +319,7 @@ static bool wow_thread(Thread* th, u64 reserve) {
     const u64 t = th->teb, w = t + kWowTeb, peb32 = process().peb + kWowPeb;
     auto put = [&](u32 at, u64 v) { *gp<u32>(w + at) = static_cast<u32>(v); };
     put(0x0, 0xFFFFFFFF);  // ExceptionList
-    put(0x4, sb + ss), put(0x8, sb);
+    put(0x4, sb + ss), put(0x8, end_of_stack(sb));
     put(0x18, w);
     put(0x20, process().pid), put(0x24, th->tid);
     put(0x30, peb32);
@@ -426,7 +437,11 @@ NTSTATUS setup_thread_memory(Thread* th, u64 reserve, u64 commit) {
         reserve = rounded >= commit ? rounded : commit;
     }
     const u64 reserve32 = reserve;
-    if (g_wow) reserve = 0x40000;  // of the ARM64 code
+    // The 64-bit code of a 32-bit program has a stack of its own. Every message that the kernel sends to a window from inside another
+    // takes 7 KB of it, and as many can be inside each other as in other programs (64). Wow64's code wants it below 4 GB, where the
+    // program needs the room itself: threads after the first, which seldom have windows, get less.
+    static std::atomic<bool> first{true};
+    if (g_wow) reserve = first.exchange(false) ? 0x100000 : 0x80000;
     reserve = align_up(reserve, kAllocationGranularity);
     u64 sb = 0, ss = reserve;
     s = as.allocate(sb, ss, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
@@ -437,7 +452,7 @@ NTSTATUS setup_thread_memory(Thread* th, u64 reserve, u64 commit) {
     std::memset(gp<void>(t), 0, 0x2000);
     *gp<u64>(t + teb::ExceptionList) = 0;
     *gp<u64>(t + teb::StackBase) = sb + ss;
-    *gp<u64>(t + teb::StackLimit) = sb;
+    *gp<u64>(t + teb::StackLimit) = end_of_stack(sb);
     *gp<u64>(t + teb::Self) = t;
     *gp<u64>(t + teb::ClientId) = process().pid;
     *gp<u64>(t + teb::ClientId + 8) = th->tid;

@@ -847,6 +847,44 @@ void input_line(const std::string& line) {
             }
         break;
     }
+    case 'T': {  // host tray click: T <hwnd> <id> <0=open|1=menu>
+        unsigned long long hwnd = 0;
+        unsigned id = 0;
+        int action = 0;
+        if (std::sscanf(a, "%llu %u %d", &hwnd, &id, &action) != 3) break;
+        Display& d = display();
+        for (u32 i = 0; i < d.tray_count; ++i) {
+            const TrayIcon& t = d.tray[i];
+            if (t.hwnd != hwnd || t.id != id || !t.callback) continue;
+            Window* tw = window(t.hwnd);
+            if (!tw) break;
+            const i32 x = std::max(0, screen_w() - 40), y = std::max(0, screen_h() - 60);
+            if (action == 1) {
+                input_state().x = x;
+                input_state().y = y;
+            }
+            const u64 pt = static_cast<u32>(x & 0xFFFF) | (static_cast<u64>(y & 0xFFFF) << 16);
+            auto tell = [&](u32 m) {
+                if (t.version >= 4) post_message(tw, t.callback, pt, m | (static_cast<u64>(t.id) << 16));
+                else post_message(tw, t.callback, t.id, m);
+            };
+            if (action == 1) {
+                tell(0x205 /*WM_RBUTTONUP*/);
+                if (t.version >= 3 /*NOTIFYICON_VERSION*/) tell(0x7B /*WM_CONTEXTMENU*/);
+            } else {
+                tell(0x202 /*WM_LBUTTONUP*/);
+                tell(t.version >= 3 /*NOTIFYICON_VERSION*/ ? 0x400 /*NIN_SELECT*/ : 0x203 /*WM_LBUTTONDBLCLK*/);
+                for (Window* k = desktop()->first_child(); k; k = k->next()) {
+                    if (k->pid == tw->pid && main_window(k)) {
+                        if (k->style() & WS_MINIMIZE) post_message(k, 0x0112 /*WM_SYSCOMMAND*/, 0xF120 /*SC_RESTORE*/, 0);
+                        break;
+                    }
+                }
+            }
+            break;
+        }
+        break;
+    }
     }
 }
 

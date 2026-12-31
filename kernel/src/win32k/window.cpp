@@ -569,7 +569,9 @@ NTSYS(NtUserCreateWindowEx) {
     // The versioned name, from the activation context, is the one that counts.
     WndClass* k = find_class(vname.atom || !vname.text.empty() ? vname : cname, hinst);
     if (!k) {
-        PN_INFO("[win32k] CreateWindowEx: no class '%s' '%s' (atom %x)", narrow(cname.text).c_str(),
+        // Usual with a versioned name: the DLL then registers it, and user32 asks again.
+        if (!vname.text.empty()) PN_TRACE("    no class '%s' yet", narrow(vname.text).c_str());
+        else PN_INFO("[win32k] CreateWindowEx: no class '%s' '%s' (atom %x)", narrow(cname.text).c_str(),
                 narrow(vname.text).c_str(), cname.atom);
         set_last_error(c, 1407);  // ERROR_CANNOT_FIND_WND_CLASS: user32 then loads the class's DLL
         return 0;
@@ -1029,6 +1031,8 @@ static void activate_shown(Call& c, Window* w) {
     activate(&c, w);
 }
 
+constexpr i32 kMinimizedWidth = 160, kMinimizedHeight = 28;  // at 96 DPI
+
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
     if ((flags & SWP_ASYNCWINDOWPOS) && leave_to_thread(c, w, Sent::Place, flags, hafter, Rect{x, y, x + cx, y + cy})) return true;
@@ -1061,6 +1065,12 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
         if (flags & 0x1) { wp.cx = cur.width(); wp.cy = cur.height(); }
         if (flags & 0x2) { wp.x = cur.left; wp.y = cur.top; }
         x = wp.x; y = wp.y; cx = wp.cx; cy = wp.cy;
+    }
+    if (w->style() & WS_MINIMIZE) {
+        // It has the size of its title bar, and out of sight it stays there. Where it is given a place all the same, as LINE's window
+        // is, it was on the desktop with nothing in it.
+        if (!(flags & 0x1)) cx = dp(kMinimizedWidth), cy = dp(kMinimizedHeight);
+        if (!(flags & 0x2) && cur.left <= -32000 && cur.top <= -32000) x = y = -32000;
     }
     cx = std::clamp(cx, 0, 32767);
     cy = std::clamp(cy, 0, 32767);
@@ -1143,7 +1153,7 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
 
 // Where a minimized window goes: out of sight where a taskbar has a button for it, else title bars side by side at the bottom left.
 static Rect minimized_place(Window* w) {
-    const i32 kw = dp(160), kh = dp(28);
+    const i32 kw = dp(kMinimizedWidth), kh = dp(kMinimizedHeight);
     if (w->top_level())
         for (Window* k = desktop()->first_child(); k; k = k->next())
             if (k->cls && !k->destroying && str(k->cls->name) == u"Shell_TrayWnd") return Rect{-32000, -32000, -32000 + kw, -32000 + kh};
@@ -1158,11 +1168,26 @@ static Rect minimized_place(Window* w) {
     }
 }
 
+// All views share one screen, as large as the largest. A dialog that is put in the middle of that may be outside a smaller view, which is all
+// that shows it: it goes to the middle of its view.
+static bool fit_view(Window* w, const Window* view, Rect& r) {
+    if (intersect(r, Rect{0, 0, screen_w(), screen_h()}).empty()) return false;
+    const bool sizes = (w->style() & WS_THICKFRAME) != 0;
+    const i32 edge = sizes ? 2 * frame_width(w) : 0;
+    if (r.left >= -edge && r.top >= -edge && r.right <= view->view_w + edge && r.bottom <= view->view_h + edge) return false;
+    const i32 cx = sizes ? std::min(r.width(), view->view_w) : r.width(), cy = sizes ? std::min(r.height(), view->view_h) : r.height();
+    const i32 x = std::max(0, (view->view_w - cx) / 2), y = std::max(0, (view->view_h - cy) / 2);
+    if (x == r.left && y == r.top && cx == r.width() && cy == r.height()) return false;
+    r = Rect{x, y, x + cx, y + cy};
+    return true;
+}
+
 // Programs open their windows as large as suits a monitor. On a phone, above all upright and with everything drawn large, the
 // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
 // place, unless it is out of sight on purpose. True if they are others.
 bool fit_screen(Window* w, Rect& r) {
     if (!w->top_level() || (w->style() & WS_CAPTION) != WS_CAPTION || (w->exstyle() & WS_EX_TOOLWINDOW) || w->view_w) return false;
+    if (const Window* view = dialog_of(w)) return fit_view(w, view, r);
     const Rect work = work_area();
     if (!(w->style() & WS_THICKFRAME)) {
         if (intersect(r, work).empty()) return false;

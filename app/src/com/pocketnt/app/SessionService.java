@@ -62,8 +62,7 @@ public final class SessionService extends Service {
 
     void refresh() {
         if (!setup) {
-            NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) nm.notify(1, buildSessionNotification());
+            show(this, 1, buildSessionNotification());
         }
     }
 
@@ -130,6 +129,16 @@ public final class SessionService extends Service {
                 .setOnlyAlertOnce(true);
     }
 
+    /** Some phones refuse a notification of a service with an exception (#889). What it tells about goes on without it. */
+    private static void show(Context ctx, int id, Notification n) {
+        try {
+            NotificationManager m = ctx.getSystemService(NotificationManager.class);
+            if (m != null) m.notify(id, n);
+        } catch (RuntimeException e) {
+            android.util.Log.i(Kernel.TAG, "notification " + id + ": " + e);
+        }
+    }
+
     private static int lastPercent = -1, lastWhat;
 
     /** How far the setup is. */
@@ -138,8 +147,7 @@ public final class SessionService extends Service {
         lastPercent = percent;
         lastWhat = what;
         if (!active) return;
-        ctx.getSystemService(NotificationManager.class).notify(1,
-                atWork(ctx).setContentText(ctx.getString(what)).setProgress(100, percent, false).build());
+        show(ctx, 1, atWork(ctx).setContentText(ctx.getString(what)).setProgress(100, percent, false).build());
     }
 
     /** The end of the setup, for a user who is elsewhere. */
@@ -147,7 +155,7 @@ public final class SessionService extends Service {
         NotificationManager m = ctx.getSystemService(NotificationManager.class);
         m.createNotificationChannel(new NotificationChannel("setup", ctx.getString(R.string.channel_setup),
                 NotificationManager.IMPORTANCE_DEFAULT));
-        m.notify(2, new Notification.Builder(ctx, "setup").setSmallIcon(R.drawable.ic_notification)
+        show(ctx, 2, new Notification.Builder(ctx, "setup").setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(what).setContentIntent(opener(ctx)).setAutoCancel(true).build());
     }
 

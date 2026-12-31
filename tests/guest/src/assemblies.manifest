@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <dependency><dependentAssembly><assemblyIdentity type="win32" name="PocketNT.Test" version="1.0.0.1" processorArchitecture="*" publicKeyToken="0123456789abcdef"/></dependentAssembly></dependency>
+</assembly>

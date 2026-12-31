@@ -716,7 +716,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             placeShortcuts(sideCamera);
         });
         dock.setVisibility(View.GONE);
-        screenKeys = new ScreenKeys(frame, panel);
+        screenKeys = new ScreenKeys(frame, panel, () -> session.gamepads());
 
         panel.onKeyboard(height -> {
             if (height > 0 && !soft.hasFocus()) soft.close();

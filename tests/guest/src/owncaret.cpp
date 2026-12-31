@@ -44,6 +44,9 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM wp, LPARAM lp) {
         EndPaint(w, &ps);
         return 0;
     }
+    // Programs made with Flutter keep a caret all the time, for input methods that look for one: a dot, never shown.
+    case WM_SETFOCUS: CreateCaret(w, nullptr, 1, 1); return 0;
+    case WM_KILLFOCUS: DestroyCaret(); return 0;
     case WM_DESTROY: PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(w, m, wp, lp);

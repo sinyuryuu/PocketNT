@@ -2,6 +2,7 @@ before: not found
 1.0.0.10: absent 1, installed 00000000 1, there 1
 1.0.0.9: absent 1, installed 00000000 1, there 1
 with both: _1.0.0.10_none\pnttest.dll
+with a manifest and no DLL beside: _1.0.0.10_none\pnttest.dll
 1.0.0.10: removed 00000000 1, there 0
 with the older: _1.0.0.9_none\pnttest.dll
 1.0.0.9: removed 00000000 1, there 0

@@ -44,7 +44,8 @@ Rect button_rect(Window* w, u32 hit) {
     i32 f = frame_size(w), x = w->rect().right - f, y = w->rect().top + f;
     i32 n = hit == 20 ? 0 : hit == 9 ? 1 : 2;
     if (n && !(s & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX))) return Rect{};
-    return in_frame(w, Rect{x - bw * (n + 1), y, x - bw * n, y + dp(23)});
+    const bool floating = !w->child() && !(s & (WS_MINIMIZE | WS_MAXIMIZE)) && !w->view_w && !w->layered && !w->has_shape;
+    return in_frame(w, Rect{x - bw * (n + 1), floating ? w->rect().top + 1 : y, x - bw * n, y + dp(23)});
 }
 
 // WM_NCHITTEST for a point in screen coordinates.

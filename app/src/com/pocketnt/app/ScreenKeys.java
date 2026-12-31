@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 /**
  * Keys that lie on the desktop, for games and programs that need a few of them and not a whole keyboard. The user chooses
@@ -24,6 +25,7 @@ final class ScreenKeys {
     private static final int[] SIZES = {48, 60, 76};
     private static final float SEE_THROUGH = .65f;
     private static final int REPEAT_AFTER_MS = 500, REPEAT_MS = 40;
+    private static final String PREF_GAMEPAD = "virtual gamepad shown";
 
     private static final List<String> NAMES = new ArrayList<>();
     private static final List<Integer> CODES = new ArrayList<>();
@@ -58,16 +60,19 @@ final class ScreenKeys {
     private final SharedPreferences prefs;
     private final float density;
     private final List<Key> keys = new ArrayList<>();
+    private final VirtualGamepad gamepad;
     private final TextView done;
+    private boolean virtualPadOn;
     private boolean moving;    // the user puts them in place
     private boolean room;      // nothing else is over the desktop
 
-    ScreenKeys(FrameLayout frame, PanelView panel) {
+    ScreenKeys(FrameLayout frame, PanelView panel, Supplier<Gamepads> gamepads) {
         this.frame = frame;
         this.panel = panel;
         Context ctx = frame.getContext();
         prefs = ctx.getSharedPreferences("app", Context.MODE_PRIVATE);
         density = ctx.getResources().getDisplayMetrics().density;
+        gamepad = new VirtualGamepad(frame, prefs, density, gamepads);
         done = new TextView(ctx);
         done.setGravity(Gravity.CENTER);
         done.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -85,6 +90,7 @@ final class ScreenKeys {
         release();
         for (Key k : keys) frame.removeView(k);
         keys.clear();
+        virtualPadOn = prefs.getBoolean(PREF_GAMEPAD, false);
         for (String one : prefs.getString("screen keys", "").split(";")) {
             String[] part = one.split(":");
             if (part.length != 4) continue;
@@ -95,6 +101,7 @@ final class ScreenKeys {
                 // not one of ours
             }
         }
+        gamepad.read();
         color();
         match(room);
     }
@@ -102,11 +109,11 @@ final class ScreenKeys {
     private void keep() {
         StringBuilder all = new StringBuilder();
         for (Key k : keys) all.append(k.vk).append(':').append(k.placeX).append(':').append(k.placeY).append(':').append(k.size).append(';');
-        prefs.edit().putString("screen keys", all.toString()).apply();
+        prefs.edit().putString("screen keys", all.toString()).putBoolean(PREF_GAMEPAD, virtualPadOn).apply();
     }
 
     boolean wanted() {
-        return prefs.getBoolean("screen keys shown", false) && !keys.isEmpty();
+        return prefs.getBoolean("screen keys shown", false) && (!keys.isEmpty() || virtualPadOn);
     }
 
     private Key add(int which, float x, float y, int size) {
@@ -127,13 +134,16 @@ final class ScreenKeys {
         if (!on) release();
         if (!room) moving = false;
         for (Key k : keys) k.setVisibility(on ? View.VISIBLE : View.GONE);
+        gamepad.match(on && virtualPadOn, on && moving, wanted() && virtualPadOn);
         done.setVisibility(on && moving ? View.VISIBLE : View.GONE);
+        if (on && moving) done.bringToFront();
         for (Key k : keys) k.color();
     }
 
     /** The screen has another size, or was turned. */
     void place() {
         for (Key k : keys) k.place();
+        gamepad.place();
     }
 
     /** In the colours and the language of now. */
@@ -145,11 +155,13 @@ final class ScreenKeys {
         done.setTextColor(0xFFFFFFFF);
         done.setText(R.string.screen_keys_done);
         for (Key k : keys) k.color();
+        gamepad.color();
     }
 
     /** No key stays down when its finger is not seen going up. */
     void release() {
         for (Key k : keys) k.down(false);
+        gamepad.release();
     }
 
     private void move(boolean on) {
@@ -159,17 +171,25 @@ final class ScreenKeys {
         match(room);
     }
 
-    /** Which keys there are, and then where. */
+    /** Which keys (or virtual gamepad) there are, and then where. */
     void choose(Context ctx, Runnable changed) {
-        boolean[] on = new boolean[CODES.size()];
-        for (Key k : keys) on[CODES.indexOf(k.vk)] = true;
+        String[] items = new String[CODES.size() + 1];
+        boolean[] picked = new boolean[items.length];
+        items[0] = ctx.getString(R.string.virtual_gamepad);
+        picked[0] = virtualPadOn;
+        for (int i = 0; i < CODES.size(); i++) items[i + 1] = NAMES.get(i);
+        for (Key k : keys) picked[CODES.indexOf(k.vk) + 1] = true;
         AlertDialog.Builder d = new AlertDialog.Builder(ctx).setTitle(R.string.screen_keys)
-                .setMultiChoiceItems(NAMES.toArray(new String[0]), on, (dlg, which, checked) -> on[which] = checked)
+                .setMultiChoiceItems(items, picked, (dlg, which, checked) -> picked[which] = checked)
                 .setNegativeButton(R.string.cancel, null)
                 .setPositiveButton(R.string.screen_keys_place, (dlg, which) -> {
+                    boolean[] on = new boolean[CODES.size()];
+                    System.arraycopy(picked, 1, on, 0, on.length);
                     take(on);
-                    prefs.edit().putBoolean("screen keys shown", !keys.isEmpty()).apply();
-                    move(!keys.isEmpty());
+                    virtualPadOn = picked[0];
+                    boolean any = !keys.isEmpty() || virtualPadOn;
+                    prefs.edit().putBoolean("screen keys shown", any).putBoolean(PREF_GAMEPAD, virtualPadOn).apply();
+                    move(any);
                     keep();
                     changed.run();
                 });

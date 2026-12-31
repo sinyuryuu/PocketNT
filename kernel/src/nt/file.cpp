@@ -1771,8 +1771,10 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
             if (fstat(f->fd, &sb) != 0) return errno_status(errno);
             if (!size) size = sb.st_size;
             if (!size) return 0xC0000156;  // STATUS_MAPPED_FILE_SIZE_ZERO
-            if (size > static_cast<u64>(sb.st_size) && wants_write(f->access) && ftruncate(f->fd, size) != 0)
-                return errno_status(errno);
+            if (size > static_cast<u64>(sb.st_size)) {  // only a section that may be written to makes the file longer
+                if (!wants_write(f->access) || !(prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE))) return st::SECTION_TOO_BIG;
+                if (ftruncate(f->fd, size) != 0) return errno_status(errno);
+            }
             sec->use_file(reopen_file(f->fd));
             sec->host_path = f->host_path;
             sec->nt_path = f->nt_path;

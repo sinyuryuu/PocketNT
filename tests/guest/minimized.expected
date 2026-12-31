@@ -1,0 +1,14 @@
+without a taskbar
+  minimized: minimized, where it was, goes back to its old place
+  another size: minimized, where it was, goes back to its old place
+  restored: not minimized, in its old place, goes back to its old place
+  placed anew: not minimized, somewhere else, goes back to another
+with a taskbar
+  minimized: minimized, where it was, goes back to its old place
+  another size: minimized, where it was, goes back to its old place
+  another place: minimized, where it was, goes back to its old place
+  both: minimized, where it was, goes back to its old place
+  MoveWindow: minimized, where it was, goes back to its old place
+  restored: not minimized, in its old place, goes back to its old place
+  placed anew: not minimized, somewhere else, goes back to another
+[exit 0]

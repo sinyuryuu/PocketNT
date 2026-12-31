@@ -249,8 +249,9 @@ void dispatch_syscall(u32 ssn, Call& c) {
                     ssn, (unsigned long long)c.arg(0), (unsigned long long)c.arg(1), (unsigned long long)c.arg(2),
                     (unsigned long long)c.arg(3));
         }
-        // win32k services return BOOLs, handles and counts: 0 is their failure.
-        r = (ssn & 0x1000) ? 0 : st::NOT_IMPLEMENTED;
+        // win32k services return BOOLs, handles and counts: 0 is their failure. Those of the graphics kernel return a status, where 0 is
+        // success: dxgi.dll went on with a copy of the screen it had not got, and browsers ended when they were to share it (#682).
+        r = !(ssn & 0x1000) ? st::NOT_IMPLEMENTED : user ? 0 : st::NOT_SUPPORTED;
     }
     if (user) win32k::user_unlock();
     if (trace && (mode == NtTrace::All || (!c.replaced && (!s.fn || (u32(r) >> 30) == 3)))) {

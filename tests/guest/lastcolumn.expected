@@ -1,0 +1,6 @@
+cursor: column last, row last
+last column: "C"
+start of the row: "-"
+row above: "above"
+the cursor can be set there: True
+[exit 0]

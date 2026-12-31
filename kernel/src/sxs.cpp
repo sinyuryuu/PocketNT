@@ -287,6 +287,11 @@ Assemblies private_assemblies(const std::u16string& program, u64 base) {
             break;
         }
     }
+    // A manifest may name DLLs that are not there: then one of a shared assembly serves, where Windows looks first anyway.
+    std::erase_if(out.dlls, [](const Private& p) {
+        ResolvedPath rp;
+        return !nt_success(resolve_nt_path(u"\\??\\" + p.directory + p.dll, rp)) || !rp.exists;
+    });
     if (!out.dlls.empty() || !out.interfaces.empty())
         PN_INFO("[sxs] %zu assemblies: %zu files, %zu classes, %zu interfaces, %zu type libraries", seen.size(), out.dlls.size(),
                 out.classes.size(), out.interfaces.size(), out.libraries.size());

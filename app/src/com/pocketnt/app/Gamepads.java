@@ -17,6 +17,7 @@ import java.util.function.Consumer;
 final class Gamepads implements InputManager.InputDeviceListener {
     private static final int MOST = 4;           // XInput knows no more
     private static final int LONGEST_MS = 10000;  // a program that ends does not always stop the motors first
+    private static final int VIRTUAL_DEVICE = -100;
 
     private static final class Pad {
         final int device;
@@ -33,6 +34,7 @@ final class Gamepads implements InputManager.InputDeviceListener {
     private final Pad[] pads = new Pad[MOST];
     private final InputManager input;
     private final Consumer<String> send;
+    private boolean virtualOn;
 
     /** On the main thread, as everything here. */
     Gamepads(InputManager input, Handler main, Consumer<String> send) {
@@ -40,6 +42,40 @@ final class Gamepads implements InputManager.InputDeviceListener {
         this.send = send;
         input.registerInputDeviceListener(this, main);
         for (int id : input.getInputDeviceIds()) onInputDeviceAdded(id);
+    }
+
+    /** Connects or disconnects the on-screen virtual XInput controller. */
+    void setVirtual(boolean on) {
+        if (virtualOn == on) return;
+        virtualOn = on;
+        if (on) {
+            if (find(VIRTUAL_DEVICE) >= 0) return;
+            for (int i = 0; i < MOST; i++) {
+                if (pads[i] != null) continue;
+                pads[i] = new Pad(VIRTUAL_DEVICE);
+                tell(i);
+                return;
+            }
+        } else {
+            onInputDeviceRemoved(VIRTUAL_DEVICE);
+        }
+    }
+
+    /** Updates the virtual controller with XInput button bits, 0..255 triggers, and -32768..32767 stick axes. */
+    void setVirtualState(int keys, int lt, int rt, int lx, int ly, int rx, int ry) {
+        if (!virtualOn) setVirtual(true);
+        int i = find(VIRTUAL_DEVICE);
+        if (i < 0) return;
+        Pad p = pads[i];
+        p.keys = keys;
+        p.hat = 0;
+        p.leftTrigger = Math.max(0, Math.min(255, lt));
+        p.rightTrigger = Math.max(0, Math.min(255, rt));
+        p.stick[0] = Math.max(-32768, Math.min(32767, lx));
+        p.stick[1] = Math.max(-32768, Math.min(32767, ly));
+        p.stick[2] = Math.max(-32768, Math.min(32767, rx));
+        p.stick[3] = Math.max(-32768, Math.min(32767, ry));
+        tell(i);
     }
 
     static boolean is(InputDevice d) {
@@ -109,7 +145,8 @@ final class Gamepads implements InputManager.InputDeviceListener {
 
     /** From Windows: how strong the heavy motor of a controller turns and how strong the light one, 0 to 255. */
     void rumble(int i, int strong, int weak) {
-        InputDevice d = i < 0 || i >= MOST || pads[i] == null ? null : input.getInputDevice(pads[i].device);
+        if (i < 0 || i >= MOST || pads[i] == null || pads[i].device == VIRTUAL_DEVICE) return;
+        InputDevice d = input.getInputDevice(pads[i].device);
         if (d == null) return;
         if (Older.shake(d, strong, weak, LONGEST_MS)) return;
         Vibrator v = d.getVibrator();

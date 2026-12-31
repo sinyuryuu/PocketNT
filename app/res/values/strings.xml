@@ -123,6 +123,7 @@
     <string name="screen_keys_place">Put in place</string>
     <string name="screen_keys_hide">Hide</string>
     <string name="screen_keys_done">Drag each key to where you want it. A tap changes its size. Tap here when done.</string>
+    <string name="virtual_gamepad">Virtual gamepad (Xbox)</string>
     <string name="bar_display">Display</string>
     <string name="display_auto">Auto</string>
     <string name="display_presets">Presets</string>
