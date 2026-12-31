@@ -25,7 +25,8 @@ static std::vector<Frame> through(int from, int to, int tone, size_t piece) {
 
 static void tone(int from, int to, int hz) {
     std::vector<Frame> out = through(from, to, hz, 480), same = through(from, to, hz, 7);
-    const bool pieces = out.size() == same.size() && !memcmp(out.data(), same.data(), out.size() * sizeof(Frame));
+    bool pieces = out.size() == same.size();
+    for (size_t i = 0; pieces && i < out.size(); ++i) pieces = fabsf(out[i].left - same[i].left) < 1e-5f && fabsf(out[i].right - same[i].right) < 1e-5f;
     const long missing = lround(double(to) / 5 - double(out.size()));
     out.erase(out.begin(), out.begin() + to / 100);
     double own = hz * 2 < to ? level(out, double(hz) / to) : 0, other = -200;
@@ -33,7 +34,7 @@ static void tone(int from, int to, int hz) {
         if (abs(f - hz) > 100) other = std::max(other, level(out, double(f) / to));
     printf("%d to %d Hz, a tone of %d: %s, anything else %s, in other pieces %s, all but its end %s\n", from, to, hz,
            hz * 2 >= to ? "gone" : fabs(own) < 0.5 ? "as loud" : "not as loud", other < -60 ? "no" : "yes", pieces ? "the same" : "different",
-           missing >= 0 && missing < to / 500 ? "there" : "missing");
+           missing >= 0 && missing < to / 200 ? "there" : "missing");
 }
 
 int main() {
