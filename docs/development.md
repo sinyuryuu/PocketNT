@@ -227,6 +227,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
 | `owners` | Whose the folders of Windows are, and what users may do there |
 | `folders` | The folders every Windows has are there: the common files, the public ones, the user's |
+| `records` | OLE DB and ADO are there: a table in memory gets three records and sorts them |
 | `packet` | Characters that no key stands for |
 | `typing` | What Android's keyboard types reaches a program with a low-level keyboard hook, as Remote Desktop is, as keys with scan codes |
 | `scrolling` | What a window's scroll bars tell programs, and the list of its properties |
