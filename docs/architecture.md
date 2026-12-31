@@ -298,7 +298,9 @@ beside the shell and not as the shell, because its taskbar is an app package.
 
 The audio library that Windows programs load, `pntaudio.dll`, is our own (`driver/audio`). It has WASAPI and
 the wave functions; DirectSound, XAudio2, Media Foundation, DirectShow and MCI are Microsoft's and work
-on top of them. A stream is a ring in the session's memory. `pntsound` (`driver/sound`), an Android
+on top of them. Programs get it for `MMDevAPI.dll` and for `winmmbase.dll`, whose other functions it passes on to
+Windows' own: winmm does not tell which endpoint a wave device is when the driver is not Windows'. A stream is a
+ring in the session's memory. `pntsound` (`driver/sound`), an Android
 program that the session's host starts when there is something to hear, mixes the rings into an AAudio
 stream and fills the rings of those that record. A program's event for a stream is set as its buffers run
 down, so nothing goes through system calls while it plays.

@@ -334,11 +334,13 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
     }
 
     // Windows' sxs.dll installs assemblies with a service that is not here: who loads it gets ours (driver/sxs), which
-    // passes the rest on to it, by the name pntsxs1.dll.
+    // passes the rest on to it, by the name pntsxs1.dll. So with winmmbase.dll (driver/audio), by the name pntwinmm1.dll.
     const bool system = drive == u'C' && comps.size() == 3 && (ieq(comps[1], u"System32") || ieq(comps[1], u"SysWOW64"));
-    const bool windows_own = system && ieq(comps[2], u"pntsxs1.dll");
-    if (windows_own) comps[2] = u"sxs.dll";
-    const bool sxs = system && ieq(comps[2], u"sxs.dll");
+    const bool own_sxs = system && ieq(comps[2], u"pntsxs1.dll"), own_winmm = system && ieq(comps[2], u"pntwinmm1.dll");
+    if (own_sxs) comps[2] = u"sxs.dll";
+    if (own_winmm) comps[2] = u"winmmbase.dll";
+    const bool sxs = system && !own_sxs && ieq(comps[2], u"sxs.dll");
+    const bool audio = system && !own_winmm && (ieq(comps[2], u"MMDevAPI.dll") || ieq(comps[2], u"winmmbase.dll"));
 
     // Let the host walk the whole path once when the spelling matches. On a miss
     // we still need to resolve case and distinguish a missing leaf from a missing parent.
@@ -398,16 +400,13 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
     // Windows' own library for audio devices needs its audio service, and that a sound card's driver:
     // who loads it gets ours (driver/audio).
     // An x64 program gets the x64 ones of our libraries.
-    if (drive == u'C' && comps.size() == 3 && ieq(comps[1], u"SysWOW64") && ieq(comps[2], u"MMDevAPI.dll")) {
-        const std::string ours = cur.substr(0, cur.rfind('/') + 1) + "pntaudio.dll";
-        redirect(ours);
-    }
+    if (audio && ieq(comps[1], u"SysWOW64")) redirect(cur.substr(0, cur.rfind('/') + 1) + "pntaudio.dll");
     if (drive == u'C' && comps.size() == 3 && ieq(comps[1], u"System32")) {
-        if (ieq(comps[2], u"MMDevAPI.dll")) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() ? "pntaudio64.dll" : "pntaudio.dll"));
+        if (audio) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() ? "pntaudio64.dll" : "pntaudio.dll"));
         else if (ec_view() && starts_with_i(comps[2], u"pnt") && comps[2].size() > 4 && ieq(comps[2].substr(comps[2].size() - 4), u".dll"))
             redirect(cur.substr(0, cur.rfind('.')) + "64.dll");  // if there is one
     }
-    if (sxs && !windows_own) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() && ieq(comps[1], u"System32") ? "pntsxs64.dll" : "pntsxs.dll"));
+    if (sxs) redirect(cur.substr(0, cur.rfind('/') + 1) + (ec_view() && ieq(comps[1], u"System32") ? "pntsxs64.dll" : "pntsxs.dll"));
     // The Windows Update Agent ends the program that asks it if its other files are missing, as in a root made before 0.2.6:
     // there, there is no such agent, which programs take for an answer.
     struct stat agent;
