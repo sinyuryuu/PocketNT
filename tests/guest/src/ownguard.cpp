@@ -80,15 +80,36 @@ __attribute__((noinline)) static int down(int n) {
     room[n % 500] = (char)n;
     return down(n + 1) + room[(n + 7) % 500];
 }
-static DWORD left(EXCEPTION_POINTERS* e, char* lowest, DWORD* bytes) {
-#ifdef __x86_64__
+static LONG left(EXCEPTION_POINTERS* e, char* lowest, DWORD* bytes) {
+#if defined(__i386__)
+    *bytes = (DWORD)((char*)e->ContextRecord->Esp - lowest);
+#elif defined(__x86_64__)
     *bytes = (DWORD)((char*)e->ContextRecord->Rsp - lowest);
 #else
     *bytes = (DWORD)((char*)e->ContextRecord->Sp - lowest);
 #endif
     return EXCEPTION_EXECUTE_HANDLER;
 }
-static DWORD overflow(DWORD* bytes) {
+#ifdef __i386__  // the compiler has no __try for it
+static void* g_to[5];
+static char* g_lowest;
+static DWORD g_bytes;
+static LONG CALLBACK caught(EXCEPTION_POINTERS* e) {
+    if (e->ExceptionRecord->ExceptionCode < 0x80000000) return EXCEPTION_CONTINUE_SEARCH;
+    g_code = e->ExceptionRecord->ExceptionCode;
+    left(e, g_lowest, &g_bytes);
+    __builtin_longjmp(g_to, 1);
+}
+#endif
+__attribute__((noinline)) static DWORD overflow(DWORD* bytes) {
+#ifdef __i386__
+    g_code = 0, g_lowest = low();
+    void* h = AddVectoredExceptionHandler(1, caught);
+    if (!__builtin_setjmp(g_to)) down(0);
+    RemoveVectoredExceptionHandler(h);
+    *bytes = g_bytes;
+    return g_code;
+#else
     char* lowest = low();
     __try {
         down(0);
@@ -96,6 +117,7 @@ static DWORD overflow(DWORD* bytes) {
         return GetExceptionCode();
     }
     return 0;
+#endif
 }
 static DWORD WINAPI guaranteed(void*) {
     ULONG room = 0x10000;
