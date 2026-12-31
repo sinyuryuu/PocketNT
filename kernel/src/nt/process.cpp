@@ -233,7 +233,7 @@ static NTSTATUS query_runs_file(Call& c) {
     const u64 file = *gp<u64>(c.arg(2));
     auto f = ref_as<File>(file, ObjType::File, s);
     if (!f || !handles().entry(file, e)) return f ? st::INVALID_HANDLE : s;
-    if (!(file_rights(e.access) & 0x20)) return st::ACCESS_DENIED;  // FILE_EXECUTE
+    if ((file_rights(e.access) & 0x100020) != 0x100020) return st::ACCESS_DENIED;  // FILE_EXECUTE and SYNCHRONIZE
     {
         std::lock_guard lk(wait_mutex());
         if (p->status() != st::PENDING) return st::UNSUCCESSFUL;
