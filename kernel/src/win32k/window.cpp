@@ -1485,8 +1485,10 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         send_struct(c, w, 0x7C, u64(-20), ss);
         const bool layer = w->layer();
         w->exstyle() = (ss.new_style & ~WS_EX_TOPMOST) | (static_cast<u32>(old) & WS_EX_TOPMOST);
+        const bool looked = w->layered != 0;
         if (!(ss.new_style & 0x80000)) w->layered = 0, w->own_picture = false;
         relayout();
+        if (looked && !w->layered) damage(w);  // it is opaque at once, whether the program paints again or not
         if (w->layer() != layer && really_visible(w)) expose(w);
         send_struct(c, w, 0x7D, u64(-20), ss);
         break;
