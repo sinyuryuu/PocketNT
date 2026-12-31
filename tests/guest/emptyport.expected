@@ -1,0 +1,8 @@
+a port whose messages are announced: 00000000
+a connection: announced 1, 00000000
+nothing was sent: c0000001
+a request: sent 00000000, announced 1, received 00000000, type 1
+it has been taken: c0000001
+three that were taken back: announced 3
+and then: c0000001
+[exit 0]
