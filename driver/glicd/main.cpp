@@ -285,7 +285,7 @@ void store_l1(ShaderCacheState& st, const Key256& key, uint8_t status, const voi
 
 }  // namespace
 
-Com<ID3DBlob> compile(const std::string& text, const char* entry, const char* kind, std::string* errors) {
+static Com<ID3DBlob> compiled(const std::string& text, const char* entry, const char* kind, std::string* errors) {
     if (errors) errors->clear();
     const UINT flags = *kind == 'g' ? D3DCOMPILE_AVOID_FLOW_CONTROL : 0;
     ShaderCacheState& st = cache_state();
@@ -349,6 +349,7 @@ Com<ID3DBlob> compile(const std::string& text, const char* entry, const char* ki
     }
     return code;
 }
+void compile(Com<ID3DBlob>& made, const std::string& text, const char* entry, const char* kind, std::string* errors) { made = compiled(text, entry, kind, errors); }
 
 static bool start(Device& d) {
     const D3D_FEATURE_LEVEL want[] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};

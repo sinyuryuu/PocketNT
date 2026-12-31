@@ -587,6 +587,19 @@ static u64 raw_bits(Call& c, bool set) {
 NTSYS(NtGdiGetBitmapBits) { return raw_bits(c, false); }
 NTSYS(NtGdiSetBitmapBits) { return raw_bits(c, true); }
 
+// The screen has a palette for a program that has asked for a mode of 8 bits: the one it realized last. That one can change
+// afterwards, with AnimatePalette. All others have a screen of 32 bits, where a palette does nothing.
+static std::shared_ptr<Palette> g_realized;
+bool has_palette() { return display().mode_bits == 8 && display().mode_pid == current_pid(); }
+std::array<u32, 256> screen_palette() {
+    std::array<u32, 256> out;
+    for (u32 i = 0; i < 256; ++i) {
+        const u32 v = g_realized && i < g_realized->entries.size() ? g_realized->entries[i] : g_realized ? 0 : i * 0x10101;
+        out[i] = 0xFF000000 | (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF);
+    }
+    return out;
+}
+
 // NtGdiDoPalette(h, start, count, PALETTEENTRY*, what, inbound)
 NTSYS(NtGdiDoPalette) {
     u32 start = c.arg32(1), n = c.arg32(2), what = c.arg32(4);
@@ -605,6 +618,7 @@ NTSYS(NtGdiDoPalette) {
     }
     (void)swap;
     auto pal = gdi_get_as<Palette>(what == 3 ? stock_object(15) : c.arg(0), GDI_PALETTE);
+    if (what == 3 && has_palette() && g_realized) pal = g_realized;
     if (!pal) return 0;
     if (!p) return pal->entries.size();
     u32 k = 0;
@@ -624,6 +638,15 @@ NTSYS(NtGdiCreatePaletteInternal) {
     return gdi_insert(pal);
 }
 
+// NtGdiResizePalette(hpal, count): new entries are black
+NTSYS(NtGdiResizePalette) {
+    auto pal = gdi_get_as<Palette>(c.arg(0), GDI_PALETTE);
+    const u32 n = c.arg32(1);
+    if (!pal || !n || n > 1024) return 0;
+    pal->entries.resize(n);
+    return 1;
+}
+
 // NtGdiCreateHalftonePalette(hdc): the colours of the web, in place of the ones of the device
 NTSYS(NtGdiCreateHalftonePalette) {
     auto pal = std::make_shared<Palette>();
@@ -632,8 +655,21 @@ NTSYS(NtGdiCreateHalftonePalette) {
 }
 
 // NtUserSelectPalette(hdc, hpal, background) -> the palette before; NtUserRealizePalette(hdc)
-NTSYS(NtUserSelectPalette) { return stock_object(15); }
-NTSYS(NtUserRealizePalette) { return 0; }
+NTSYS(NtGdiSetSystemPaletteUse) { return 1; }  // SYSPAL_STATIC, until now: no program shares the colours with another here
+NTSYS(NtUserSelectPalette) {
+    auto d = gdi_get_as<Dc>(c.arg(0), GDI_DC);
+    if (!d || !gdi_get_as<Palette>(c.arg(1), GDI_PALETTE)) return 0;
+    if (!has_palette()) return stock_object(15);
+    const u64 before = std::exchange(d->palette, c.arg(1));
+    return before ? before : stock_object(15);
+}
+NTSYS(NtUserRealizePalette) {
+    if (!has_palette()) return 0;
+    auto d = gdi_get_as<Dc>(c.arg(0), GDI_DC);
+    auto pal = d ? gdi_get_as<Palette>(d->palette ? d->palette : stock_object(15), GDI_PALETTE) : nullptr;
+    if (!pal) return static_cast<u64>(-1);
+    return pal == std::exchange(g_realized, pal) ? 0 : pal->entries.size();
+}
 
 // ---- brushes and pens ---------------------------------------------------------------------
 

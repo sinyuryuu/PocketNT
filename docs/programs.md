@@ -123,6 +123,7 @@ version where there is one: it starts faster and needs less memory.
 | Program | What to get | Tried |
 | --- | --- | --- |
 | [LibreOffice](https://www.libreoffice.org/) 26.8.4 | the x64 MSI. Takes about 17 minutes to install | the same test as for ARM64: texts, sheets, slides, drawings |
+| [Blender](https://www.blender.org/) 3.6.23 LTS | the x64 zip, from 0.5.7 on | opens on the GPU of a Pixel 10 Pro; its scene can be turned and changed. Rendering a picture was **not tried**. Newer versions want OpenGL 4.3 or Vulkan, which are not there yet ([#713](https://github.com/everettjf/PocketNT/issues/713)) |
 | [Audacity](https://www.audacityteam.org/) 4.0.2 | the x64 zip | opens and plays a sound file |
 | [Obsidian](https://obsidian.md/) 1.16.2 | the installer, with 7-Zip: `app-64.7z` inside it | opens a vault, notes and the graph |
 | [qBittorrent](https://www.qbittorrent.org/) 5.3.2 | the x64 installer, with 7-Zip | its window opens |

@@ -2468,7 +2468,7 @@ bool merge(const Part& vertex, const Part* geometry, const Merge& k, std::vector
     return true;
 }
 
-void write_older() { g_spirv = 0x00010400; }
+void write_older(bool has_1_4) { g_spirv = has_1_4 ? 0x00010400 : 0x00010300; }
 void check_buffers() { g_check_buffers = true; }
 void texels_in_view(u32 log2) { g_view_bits = log2; }
 void kill_pixels() { g_kill = true; }

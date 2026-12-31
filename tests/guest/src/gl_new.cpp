@@ -277,6 +277,37 @@ static void matrices() {
     look("matrices of matrices", 10, 10);
 }
 
+// What Blender's shaders do and Direct3D does not take as it is.
+static void unusual() {
+    const auto active = (PFNGLACTIVETEXTUREPROC)wglGetProcAddress("glActiveTexture");
+    const BYTE four[] = {10, 0, 0, 0, 20, 0, 0, 0, 30, 0, 0, 0, 40, 0, 0, 0};
+    GLuint whole, rows;
+    glGenTextures(1, &rows);
+    active(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_1D_ARRAY, rows);
+    glTexImage2D(GL_TEXTURE_1D_ARRAY, 0, GL_RGBA8, 5, 3, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_1D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    active(GL_TEXTURE0);
+    glGenTextures(1, &whole);
+    glBindTexture(GL_TEXTURE_2D, whole);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8UI, 2, 2, 0, GL_RGBA_INTEGER, GL_UNSIGNED_BYTE, four);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const GLuint p = program(kAll,
+        "funiform usampler2D whole; uniform sampler1DArray rows; uniform int one; out vec4 result;\n"
+        "struct Huge { vec4 much[524287]; };\n"  // said, and not used
+        "bool has(uint a, uint b) { return (a & b) != 0u; } bool has(int a, int b) { return (a & b) != 0; }\n"
+        "void main() { vec3 v = vec3(0.0); v[one] = 0.5; v[one] += 0.5; mat2 m = mat2(0.0); m[one] = vec2(1.0, 0.0);\n"
+        "ivec2 size = textureSize(rows, 0); uint there = texture(whole, vec2(0.75, 0.75)).r;\n"
+        "result = vec4(there == 40u && size == ivec2(5, 3) ? 1.0 : 0.0, v.y, has(there, 8u) && has(one, 1) ? 1.0 : 0.0, m[1].x); }");
+    glUniform1i(glGetUniformLocation(p, "whole"), 0);
+    glUniform1i(glGetUniformLocation(p, "rows"), 1);
+    glUniform1i(glGetUniformLocation(p, "one"), 1);
+    clear();
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    look("unusual shaders", 4, 4);
+}
+
 int main() {
     WNDCLASSW c{};
     c.style = CS_OWNDC, c.lpfnWndProc = DefWindowProcW, c.lpszClassName = L"gl";
@@ -310,5 +341,6 @@ int main() {
     fresh(), captured(), parts(), colors();
     fresh(), wide(), depths();
     fresh(), matrices();
+    fresh(), unusual();
     printf("done: %x\n", glGetError());
 }

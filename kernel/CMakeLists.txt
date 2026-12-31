@@ -40,11 +40,18 @@ target_compile_options(pntvk_bridge PRIVATE -Wall -Wextra -Wno-unused-parameter 
 # Those are of the app; a computer for x64 gets the kernel alone.
 if(ANDROID AND CMAKE_ANDROID_ARCH_ABI STREQUAL "arm64-v8a")
   file(GLOB PNTGPU_SOURCES CONFIGURE_DEPENDS ../driver/gpu/*.cpp)
+  list(FILTER PNTGPU_SOURCES EXCLUDE REGEX "ahb_jni\\.cpp$")
   add_executable(pntgpu ${PNTGPU_SOURCES} ../driver/common/vk_loader.cpp)
   target_compile_options(pntgpu PRIVATE --target=aarch64-linux-android33
     -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers)
   target_link_options(pntgpu PRIVATE --target=aarch64-linux-android33 -static-libstdc++)
   target_link_libraries(pntgpu PRIVATE dl nativewindow)
+  # Minimal JNI helper for receiving zero-copy AHardwareBuffer direct-present frames in Java.
+  add_library(pntbuf SHARED ../driver/gpu/ahb_jni.cpp)
+  target_compile_options(pntbuf PRIVATE --target=aarch64-linux-android28
+    -Wall -Wextra -Wno-unused-parameter -fno-rtti -fno-exceptions)
+  target_link_options(pntbuf PRIVATE --target=aarch64-linux-android28)
+  target_link_libraries(pntbuf PRIVATE android nativewindow)
   # The standalone Vulkan ICD daemon for Windows Vulkan programs (driver/vulkan).
   add_executable(pntvk ../driver/vulkan/main.cpp ../driver/vulkan/triangle.cpp ../driver/common/vk_loader.cpp)
   target_compile_options(pntvk PRIVATE --target=aarch64-linux-android33

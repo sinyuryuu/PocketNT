@@ -405,7 +405,14 @@ struct Entry { const char* name; PROC f; };
 extern const Entry state_functions[], object_functions[], program_functions[], draw_functions[], texture_functions[], framebuffer_functions[], query_functions[], old_functions[];
 PROC find(const char* name);  // a function that is there: "glClear"
 
-Com<ID3DBlob> compile(const std::string& text, const char* entry, const char* kind, std::string* errors);
+void compile(Com<ID3DBlob>& made, const std::string& text, const char* entry, const char* kind, std::string* errors);
+// Inside each file only: as ARM64EC, clang names the bridge from x64 of a function that returns an object like that of one that returns a pointer,
+// the linker keeps one of them, and x64 programs then lost the first argument of glMapBufferRange.
+static inline Com<ID3DBlob> compile(const std::string& text, const char* entry, const char* kind, std::string* errors) {
+    Com<ID3DBlob> made;
+    compile(made, text, entry, kind, errors);
+    return made;
+}
 void forget(Device& d);       // other things have been set in Direct3D's context
 // A function whose call goes into a display list while one is made.
 template <auto F> struct Listed;

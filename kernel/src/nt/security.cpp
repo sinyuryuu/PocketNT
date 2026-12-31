@@ -215,6 +215,17 @@ std::string path_of(u64 handle) {
     return o && o->type == ObjType::File ? static_cast<File*>(o.get())->host_path : std::string();
 }
 
+std::shared_ptr<File> pipe_of(u64 handle) {
+    auto o = handles().get(handle);
+    auto f = o && o->type == ObjType::File ? std::static_pointer_cast<File>(o) : nullptr;
+    return f && f->dev == Device::Pipe ? f : nullptr;
+}
+
+Descriptor descriptor_of(const File& pipe) {
+    const std::string sd = pipe_security(pipe);
+    return sd.empty() ? default_descriptor(process_token()->account) : read_descriptor(reinterpret_cast<u64>(sd.data()));
+}
+
 // Desktops and window stations are no handles of the kernel's: there is one of each (win32k/misc.cpp).
 bool has_descriptor(u64 handle) {
     return handles().get(handle) || handle == kCurrentProcess || handle == kCurrentThread || win32k::desktop_or_station(handle);
@@ -246,6 +257,26 @@ std::string label_of(u64 handle) {
 
 }  // namespace
 
+std::string new_security(u64 sd) {
+    Descriptor d = default_descriptor(process_token()->account);
+    change_descriptor(d, sd, kOwner | kGroup | kDacl);
+    // The generic rights become those of a file: CreateNamedPipe without a descriptor gives a DACL with them.
+    for (size_t at = 8; at + 8 <= d.dacl.size();) {
+        u16 size;
+        u32 mask;
+        std::memcpy(&size, &d.dacl[at + 2], 2), std::memcpy(&mask, &d.dacl[at + 4], 4);
+        if (mask & 0x80000000) mask |= 0x120089;
+        if (mask & 0x40000000) mask |= 0x120116;
+        if (mask & 0x20000000) mask |= 0x1200A0;
+        if (mask & 0x10000000) mask |= kAll;
+        mask &= 0x0FFFFFFF;
+        std::memcpy(&d.dacl[at + 4], &mask, 4);
+        if (size < 8) break;
+        at += size;
+    }
+    return write_descriptor(d, kOwner | kGroup | kDacl);
+}
+
 void set_file_security(const std::string& path, u64 sd, u32 what) {
     Descriptor d = descriptor_of(path);
     change_descriptor(d, sd, what);
@@ -260,7 +291,8 @@ NTSYS(NtQuerySecurityObject) {
     const std::string path = path_of(c.arg(0));
     const auto key = key_of(c.arg(0));
     // What is no file belongs to who asks: a service that makes a pipe looks whether it is its own.
-    Descriptor d = key ? descriptor_of(*key) : path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
+    const auto pipe = pipe_of(c.arg(0));
+    Descriptor d = key ? descriptor_of(*key) : pipe ? descriptor_of(*pipe) : path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
     if (!key && c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
     std::string sd = write_descriptor(d, c.arg32(1));
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(sd.size());
@@ -274,6 +306,11 @@ NTSYS(NtSetSecurityObject) {
     if (!has_descriptor(c.arg(0))) return st::INVALID_HANDLE;
     if (!c.arg(2)) return st::ACCESS_VIOLATION;
     if (std::string path = path_of(c.arg(0)); !path.empty()) set_file_security(path, c.arg(2), c.arg32(1));
+    if (const auto pipe = pipe_of(c.arg(0))) {
+        Descriptor d = descriptor_of(*pipe);
+        change_descriptor(d, c.arg(2), c.arg32(1));
+        set_pipe_security(*pipe, write_descriptor(d, kOwner | kGroup | kDacl));
+    }
     if (const auto key = key_of(c.arg(0))) {
         RegistryLock lk;
         Descriptor d = descriptor_of(*key);
