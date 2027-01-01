@@ -100,4 +100,21 @@ NTSTATUS poll_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs,
 // Creates the CSR shared section and API port in the object namespace.
 void csr_init();
 
+// What the calls that ask about an object look at, in Windows' order: the place for the answer, the class, the length, and only then
+// the handle, which has to be one that may ask (EVENT_QUERY_STATE and the others are all 1). sizes: the length of each class.
+template <typename T>
+std::shared_ptr<T> asked_about(Call& c, ObjType type, std::initializer_list<u32> sizes, NTSTATUS& s) {
+    const u32 cls = c.arg32(1), len = c.arg32(3);
+    s = len && !c.arg(2)                  ? st::ACCESS_VIOLATION
+        : len && c.arg(2) & 3             ? st::DATATYPE_MISALIGNMENT
+        : cls >= sizes.size()             ? st::INVALID_INFO_CLASS
+        : len != sizes.begin()[cls]       ? st::INFO_LENGTH_MISMATCH
+                                          : st::SUCCESS;
+    if (!nt_success(s)) return nullptr;
+    auto o = ref_as<T>(c.arg(0), type, s);
+    constexpr u32 kMayAsk = 1 | 0x80000000 /*GENERIC_READ*/ | 0x10000000 /*GENERIC_ALL*/ | 0x02000000 /*MAXIMUM_ALLOWED*/;
+    if (HandleEntry e; o && handles().entry(c.arg(0), e) && !(e.access & kMayAsk)) s = st::ACCESS_DENIED, o = nullptr;
+    return o;
+}
+
 }  // namespace pn

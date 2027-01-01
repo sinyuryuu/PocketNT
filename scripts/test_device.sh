@@ -84,6 +84,7 @@ if command -v zig >/dev/null; then
     guest handover
     guest handedover
     guest abandoned
+    guest objectqueries
     guest starting
     guest errormode -lntdll
     guest suspend -luser32
