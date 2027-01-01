@@ -1,0 +1,9 @@
+both boxes, says title: 154 title -, 138 minimize minimizes, 110 minimize minimizes, 96 maximize maximizes, 62 maximize maximizes, 48 close closes, 14 close closes,
+both boxes, says minimize: 154 title -, 138 minimize minimizes, 110 minimize minimizes, 96 maximize maximizes, 62 maximize maximizes, 48 close closes, 14 close closes,
+both boxes, says maximize: 154 title -, 138 minimize minimizes, 110 minimize minimizes, 96 maximize maximizes, 62 maximize maximizes, 48 close closes, 14 close closes,
+both boxes, says close: 154 title -, 138 minimize minimizes, 110 minimize minimizes, 96 maximize maximizes, 62 maximize maximizes, 48 close closes, 14 close closes,
+only minimize, says minimize: 154 title -, 138 minimize minimizes, 110 minimize minimizes, 96 maximize -, 62 maximize -, 48 close closes, 14 close closes,
+dialog, says minimize: 154 title -, 96 title -, 62 title -, 24 close closes, 14 close closes,
+tool window, says minimize: 154 title -, 96 title -, 62 title -, 24 close closes, 14 close closes,
+no window menu, says minimize: 154 title -, 138 title -, 110 title -, 96 title -, 62 title -, 48 title -, 14 title -,
+[exit 0]

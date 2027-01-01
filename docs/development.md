@@ -273,6 +273,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `snapped` | A window that is dragged to an edge of the screen gets half of it, or all, and its own size again when it is dragged away |
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
+| `captionbuttons` | The mouse on the title bar: its buttons are where they are drawn, also where the window says something else |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `copyformats` | The formats in the clipboard while it is open, those that Windows makes of them once it is closed, and text of a rich edit control |
 | `copylate` | A program copies by naming the formats, and gives the data when it is asked, or when its window goes |
@@ -448,6 +449,7 @@ A release has four files. The app looks for the APK under exactly this name when
 
 The version is in `app/AndroidManifest.xml`, for all of them. Build everything again after it has changed, `macos/build_host.sh` too, which writes it into the
 Mac's app. Before the release each of them is installed once as a user would, and the phone is compared with the version before: start, memory, `scripts/bench.sh` and `gpu.exe -b`.
+From 0.6.5 on, a set of about 20 programs is compared with the version before, too, and volunteers try the version for a day; the rules are in [AGENTS.md](../AGENTS.md).
 
 ## How fast it is
 

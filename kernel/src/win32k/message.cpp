@@ -891,11 +891,14 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
             w = behind;
         }
         if (m.still) check_leave(m.x, m.y, w);
-        // The frame is drawn here, not by the program: its buttons work even where the theme's own layout
-        // of them says caption. Where the client area covers the frame, the program decides.
+        // The frame is drawn here, not by the program: its buttons are where they are seen, whichever part of the caption the window
+        // says it is. Windows' theme says narrower ones than are drawn. Where the client area covers the frame, the program decides.
         const Rect& cr = w->client();
         bool in_client = m.x >= cr.left && m.x < cr.right && m.y >= cr.top && m.y < cr.bottom;
         bool ours = false;
+        const Rect& wr = w->rect();
+        const i32 side = frame_width(w);
+        if (!in_client && (hit == 8 || hit == 9 || hit == 20) && m.x >= wr.left + side && m.x < wr.right - side) hit = 2;
         if (hit == 2 && (w->glass || !in_client))
             for (u32 b : {20u, 9u, 8u}) {
                 Rect r = button_rect(w, b);
