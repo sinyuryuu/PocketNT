@@ -142,6 +142,7 @@ if command -v zig >/dev/null; then
     guest shorter
     guest assemblies tests/guest/src/assemblies.rc
     guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
+    guest winrtclasses
     guest hotkeys -luser32
     guest idle -luser32
     guest clip -luser32
@@ -274,14 +275,25 @@ if command -v zig >/dev/null; then
     guest poweroff -lntdll  # ends the tests that start the desktop
     guest owners -ladvapi32
     guest useracl -ladvapi32
+    guest surfacecolours -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest family -luser32
     guest todesktop -luser32
     guest reframe -luser32 -lgdi32
+    guest visualtransforms -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest groupopacity -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest smoothpictures -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest visualfilters -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest effectbrushes -ld3d11 -ldxguid -lole32 -luser32 -lgdi32
+    guest hostbackdrop -lole32 -luser32 -lgdi32 -ldwmapi
     guest layers -luser32 -lgdi32
     guest movingwall -luser32 -lgdi32
+    guest deletedresources -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest menuvisuals -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
     guest blurbehind -ld3d11 -ldxgi -ldcomp -ldwmapi -lgdi32 -luser32
+    guest sharedtree -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
+    guest compositorclock
     guest folders -lshell32 -lole32 -luuid
+    guest displayfields -luser32
     guest records -lole32 -loleaut32 -luuid
     guest contexts -luser32
     guest ctxwhere

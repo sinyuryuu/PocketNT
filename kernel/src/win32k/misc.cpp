@@ -865,11 +865,13 @@ NTSYS(NtUserEnumDisplaySettings) {
     const ScreenMode m = mode >= 0 ? all[mode] : mode == -1 ? ScreenMode{screen_w(), screen_h(), display().mode_bits} : all.back();
     if (*gp<u16>(dm + 0x44) < 0xBC) return 0xC0000023u;
     std::memset(gp<void>(dm + 0x48), 0, 0xBC - 0x48);
-    put_text(dm, u"cdd", 32);
+    // What is in use has a place among the displays and a way to fill them; a mode of the list has none of both. All have an orientation.
+    const bool in_use = mode < 0;
+    put_text(dm, in_use ? u"CDD" : u"cdd", 32);
     *gp<u16>(dm + 0x40) = 0x401;      // dmSpecVersion
     *gp<u16>(dm + 0x42) = 0x401;      // dmDriverVersion
     *gp<u16>(dm + 0x46) = 0;          // dmDriverExtra
-    *gp<u32>(dm + 0x48) = 0x7C0020;   // position, bits, width, height, flags, frequency
+    *gp<u32>(dm + 0x48) = in_use ? 0x207C00A0 : 0x7C0080;  // (position, fixed output,) orientation, bits, width, height, flags, frequency
     *gp<u16>(dm + 0xA6) = static_cast<u16>(system_dpi());  // dmLogPixels
     *gp<u32>(dm + 0xA8) = m.bits;
     *gp<u32>(dm + 0xAC) = static_cast<u32>(m.w);
@@ -1050,6 +1052,8 @@ NTSYS(NtUserSetWindowCompositionAttribute) {
         redraw_title(w);
         damage(w);
     }
+    // 19 is DWMWA_USE_HOSTBACKDROPBRUSH. Windows goes on with it when a program takes it back.
+    if (what == 19 && data && size >= 4 && *gp<u32>(data) && !w->looks_behind) w->looks_behind = true, damage(w);
     return 1;
 }
 // NtUserGetWindowCompositionAttribute(hwnd, {u32 attribute; void* data@8; u32 size@0x10, with anything behind it}): 1 is whether

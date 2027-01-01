@@ -26,6 +26,7 @@ struct Frame {
     const u8* live = nullptr;
     u32 pitch = 0;
     bool opaque = false;  // alpha is to be ignored
+    bool rgba = false;    // red comes first, in a texture of that format
     u64 surface = 0, serial = 0;  // see Stamp; a texture that the program draws on has none, as it is another one each time
     Rect recent[4];               // where it is not like the one before, like that and the one before it...
     Stamp stamp() const { return {surface, serial, width, height}; }
@@ -42,6 +43,7 @@ struct Frame {
 bool show_frame(u64 surface, std::shared_ptr<Frame> f, const Rect& changed);
 std::shared_ptr<Semaphore> frame_slot_of(u64 surface);  // what the swap chain of this surface waits for before the next one
 std::shared_ptr<Frame> shown_frame(u64 surface);  // the last one, or null
+void windows_changed();  // something on the screen is not as it was, which an effect brush may show
 // The display's pictures go by the clock, at refresh_rate(): there is no other sign of the real one here (dxgk.cpp).
 inline u64 display_clock() { return u64(std::chrono::steady_clock::now().time_since_epoch().count()); }  // in nanoseconds
 

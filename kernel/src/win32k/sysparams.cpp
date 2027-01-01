@@ -166,6 +166,16 @@ static u32 desktop_number(const char16_t* name, u32 without) {
     return end == text.c_str() ? without : static_cast<u32>(n);
 }
 
+// "Transparency effects" in Settings.
+bool transparency_effects() {
+    std::shared_ptr<RegNode> key;
+    constexpr char16_t kPath[] = u"\\REGISTRY\\USER\\S-1-5-21-1385281523-3014575127-2380912836-1000\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\"
+                                 u"Themes\\Personalize";
+    RegistryLock lock;
+    const RegValue* v = nt_success(reg_open(kPath, false, key)) && key ? reg_value(*key, u"EnableTransparency") : nullptr;
+    return !v || v->data.size() < 4 || v->data[0] || v->data[1] || v->data[2] || v->data[3];
+}
+
 static u64 parameters(Call& c, u32 dpi) {
     u32 action = c.arg32(0), ui = c.arg32(1);
     u64 pv = c.arg(2);
