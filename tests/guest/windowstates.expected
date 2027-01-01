@@ -1,0 +1,53 @@
+shown
+  maximize: changing(size move state) changed(size move state) size(2)
+    maximized
+  again: 
+    maximized
+  minimize: changing(size move show state) changed(size move state) size(1)
+    minimized
+  again: 
+    minimized
+  restore, refused: open?
+    minimized
+  maximize, refused: open?
+    minimized
+  normal, refused: open?
+    minimized
+  show: 
+    minimized
+  restore: open? changing(size move state) changed(size move state) size(2)
+    maximized
+  restore: changing(size move state) changed(size move state) size(0)
+    normal
+  again: 
+    normal
+  hide: show(0) changing(hide - 0,0 0x0) changed(hide -)
+    normal
+  minimize: changing(size move show state) changed(size move show state) size(1)
+    minimized
+  restore: open? changing(size move state) changed(size move state) size(0)
+    normal
+  shown already: changing(show - 0,0 0x0)
+  hidden: changing(hide - 0,0 0x0) changed(hide -)
+  hidden already: changing(hide - 0,0 0x0)
+destroyed
+  hidden: destroy ncdestroy
+  shown: changing(hide - 0,0 0x0) changed(hide -) destroy ncdestroy
+  a child: parent show(0) changing(hide - 0,0 0x0) changed(hide -) destroy ncdestroy
+  a hidden child: parent destroy ncdestroy
+  with a child: changing(hide - 0,0 0x0) changed(hide -) destroy destroy ncdestroy ncdestroy
+  with one that it owns: changing(hide - 0,0 0x0) changed(hide -) changing(hide - 0,0 0x0) changed(hide -) destroy ncdestroy destroy ncdestroy
+  a child of a hidden one: parent show(0) destroy ncdestroy
+captured
+  a: 
+  a again: capture(a to a)
+  b: capture(a to b)
+  released: capture(b to none)
+  again: 
+  hidden: show(0) changing(hide - 0,0 0x0) changed(hide -)
+    b has it
+  disabled: cancel capture(b to none) enable(0)
+    none has it
+  destroyed: parent show(0) changing(hide - 0,0 0x0) changed(hide -) destroy ncdestroy
+    none has it
+[exit 0]

@@ -1306,6 +1306,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         }
         if (cmd == 4 || cmd == 8 || cmd == 7 || (!top && !(w->exstyle() & 0x40 /*WS_EX_MDICHILD*/))) flags |= 0x10;
     }
+    if (flags & 1) r = Rect{};  // it stays: WM_WINDOWPOSCHANGING says no place then
     set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), flags);
     if (w->dead) return was;
     if (cmd != 0 && w->tell_size) {
