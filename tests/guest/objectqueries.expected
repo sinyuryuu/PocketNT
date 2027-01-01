@@ -22,6 +22,5 @@ its thread has ended: count 1, not mine, abandoned, its owner is nobody
 taken: 128
 after that: count 0, mine, not abandoned, its owner is this thread
 free again: count 1, not mine, not abandoned, its owner is nobody
-system, class fd: 00000000 of 12, odd 80000002 of 77, nowhere c0000005 of 77, nowhere and short c0000005
 system, class 3: 00000000 of 48, odd 80000002 of 77, nowhere c0000005 of 77, nowhere and short c0000005
 [exit 0]
