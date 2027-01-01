@@ -1,8 +1,8 @@
 hidden
   made: asked no, told no, a title bar
-  a shape: asked yes, told yes, a new frame, no title bar
+  a shape: asked yes, told yes, a new frame, not to draw, no title bar
   another, without drawing: asked yes, told yes, a new frame, not to draw, no title bar
-  none: asked yes, told yes, a new frame, no title bar
+  none: asked yes, told yes, a new frame, not to draw, no title bar
 shown
   made: asked no, told no, a title bar
   a shape: asked yes, told yes, a new frame, no title bar

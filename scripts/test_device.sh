@@ -163,6 +163,7 @@ if command -v zig >/dev/null; then
     guest unmoved -luser32
     guest menubox -luser32 -lgdi32
     guest windowshape -luser32 -lgdi32 -municode
+    guest windowstates -luser32
     guest framecaption -luser32 -lgdi32
     guest look -lgdi32 -luser32
     guest dpi -lgdi32 -luser32
