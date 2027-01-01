@@ -89,6 +89,20 @@ END
     sleep 1; tell paste && until_line '^clipboard ansi ' 3 && grep -qxF "clipboard $(cat "$work/ansi.txt")" "$work/out" || { grep '^clipboard' "$work/out"; cat "$work/ansi.txt"; return 1; }
     tell quit; ends 20
 }
+pasted() {  # files that are copied in Explorer, on C: and on Z:, as the Finder gets them
+    local f
+    printf '@md C:\\out\\in\r\n@echo one> "C:\\out\\a b.txt"\r\n@echo two> C:\\out\\in\\c.txt\r\n@echo ok> "Z:%s\\made"\r\n' "${work//\//\\}" >"$work/out.cmd"
+    mkdir -p "$work/there" && echo three >"$work/there/ü 你好.txt"
+    start && tell front && tell "run cmd.exe|/c|Z:${work//\//\\}\\out.cmd" || return
+    for ((i = 0; i < 100; i++)); do [ -e "$work/made" ] && break; sleep 0.1; done
+    for f in 'C:\out' "Z:${work//\//\\}\\there"; do
+        tell "run explorer.exe|$f" && until_line "explorer.exe.*${f##*\\}\$" 20 && sleep 3
+        tell key 0 1048576 a; sleep 0.5; tell key 8 1048576 c
+        until_line "^< P .*${f##*\\}" 10 && tell pasted && until_line '^files ' 10 || return
+    done
+    f=$(sed -n 's/^file //p' "$work/out")
+    [ "$(grep -c . <<<"$f")" = 3 ] && [ "$(while read -r f; do [ -d "$f" ] && cat "$f/c.txt" || cat "$f"; done <<<"$f" | tr -d '\r' | sort | xargs)" = "one three two" ] && tell quit && ends 20
+}
 size() {  # the desktop has the size of the window, also after nobody has seen it for a while
     start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
         sleep 1 && tell save "$work/size.png" && until_line 'save ok' && [ "$(sips -g pixelWidth -g pixelHeight "$work/size.png" | awk '/pixel/ { print $2 }' | xargs)" = "1800 1300" ] && tell quit && ends 20
@@ -128,7 +142,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi pasted size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else

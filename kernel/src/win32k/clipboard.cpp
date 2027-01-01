@@ -347,17 +347,48 @@ void clipboard_set_image(const std::string& line) {
 }
 
 // The outside cannot ask later, when somebody pastes there, so it does at once. The answer comes as a change. False: not now.
-bool clipboard_ask() {
+bool clipboard_ask(bool files) {
     Clip& k = clip();
     if (k.open_thread) return false;
-    for (u32 f : {13u, 8u}) {
-        ClipItem* i = source(f);
+    for (u32 f : {15u, 13u, 8u}) {
+        ClipItem* i = f == 15 && !files ? nullptr : source(f);
         if (!i || !i->delayed) continue;
         i->asked = true;
         send_notify(window(k.owner), 0x305 /*WM_RENDERFORMAT*/, i->format, 0);
-        break;
+        if (f != 15) break;  // who does not give the files may have a text
     }
     return true;
+}
+
+bool clipboard_late_files() {
+    const ClipItem* i = source(15);
+    return i && i->delayed && !i->asked;
+}
+
+bool clipboard_files(std::u16string& paths) {
+    ClipItem* i = source(15 /*CF_HDROP*/);
+    const u64 obj = i && i->global && !i->from_phone ? handle_object(i->handle, TYPE_CLIPDATA) : 0;
+    if (!obj) return false;
+    const std::string data(gp<char>(obj + 16), *gp<u64>(obj + 8));  // as clipboard_set_files writes it
+    u32 head[5];
+    if (data.size() < sizeof head) return false;
+    std::memcpy(head, data.data(), sizeof head);
+    if (head[0] < sizeof head || head[0] >= data.size()) return false;
+    std::u16string list;
+    if (head[4]) {
+        list.resize((data.size() - head[0]) / 2);
+        std::memcpy(list.data(), data.data() + head[0], list.size() * 2);
+    } else {
+        list = cp_to_utf16(g_config.acp, data.substr(head[0]));
+    }
+    paths.clear();
+    for (size_t at = 0; at < list.size() && list[at];) {
+        const size_t end = std::min(list.find(u'\0', at), list.size());
+        if (!paths.empty()) paths += u'\n';
+        paths.append(list, at, end - at);
+        at = end + 1;
+    }
+    return !paths.empty();
 }
 
 // The window goes: it gives now what it has only promised.

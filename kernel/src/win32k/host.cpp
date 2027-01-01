@@ -12,6 +12,8 @@
 //                     L <klid> <only>                        keyboard after a switch, or the only one for Ctrl+Shift
 //                     n <count>                              visible top-level windows
 //                     p <text>                               the clipboard's text (\n, \\ escaped)
+//                     P <paths>                              files that were copied, so escaped, one on each line; after E only
+//                     E <number> <errno>                     the files are copied out, or why they are not
 //                     a 1                                    a program records: the microphone is needed
 //                     a 2                                    a program uses the camera: camera permission is needed
 //                     y <0|1>                                whether a program needs the screen to stay on
@@ -20,6 +22,8 @@
 //   from it:          input lines (input.cpp), and
 //                     z <width> <height> [dpi]             desktop pixels and optional live scale
 //                     r<TAB>program<TAB>argument...          starts a program
+//                     E                                      it takes files that were copied, too
+//                     E<TAB>number<TAB>folder<TAB>path...    copy these files, the first to folder\0\its name, the next to folder\1
 //
 // Without one, input comes from the file or FIFO POCKETNT_INPUT, and the frame is also
 // written to the BMP file POCKETNT_SCREEN when it has changed.
@@ -159,6 +163,7 @@ struct Client {
     std::vector<u32> compose_buf;  // BGRA scratch when view && rgba so DrawnCaret stays in BGRA
     Rect caret, caret_in;
     bool away = false;  // a view that was not drawn, since nobody saw it
+    std::atomic<bool> files = false;  // it takes files that were copied
     DrawnCaret drawn;
     bool closed = false, minimized = false;
     i32 touch_x = -1, touch_y = -1;
@@ -187,6 +192,7 @@ struct Client {
 };
 std::mutex g_clients_mu;
 std::vector<std::shared_ptr<Client>> g_clients;
+std::vector<std::string> g_answers;  // for the display, from other threads
 
 struct DirectPacket {
     std::vector<u8> data;
@@ -1076,16 +1082,17 @@ struct Outside {
     bool records = false, camera_perm = false, shell = false;
     std::map<u64, Known> windows;
     std::map<std::pair<u64, u32>, u32> trays;
-    void look(std::vector<std::string>& out) {
+    void look(std::vector<std::string>& out, bool files) {
         if (!ready()) return;
         if (session_has(SLOT_CLIPBOARD) && clipboard_sequence() != clip) {
             clip = clipboard_sequence();
             std::u16string s;
             if (auto image = clipboard_image(); !image.empty()) out.push_back(std::move(image));
-            else if (clipboard_text(s)) {
-                if (s.size() < 100000) out.push_back("p " + escape(s));
-            } else if (!clipboard_ask()) {
-                clip = 0;  // once it is closed
+            else if (files && clipboard_files(s)) out.push_back("P " + escape(s));
+            else {
+                const bool text = clipboard_text(s);
+                if (text && s.size() < 100000) out.push_back("p " + escape(s));
+                if ((!text || (files && clipboard_late_files())) && !clipboard_ask(files)) clip = 0;  // once it is closed
             }
         }
         i32 n = 0;
@@ -1641,7 +1648,7 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
                     desk = c.get();
                     drawn = &c->drawn;
                     seen_by_nobody = c->hidden;
-                    outside.look(lines);
+                    outside.look(lines, c->files);
                     // The user brought a window up that has a view.
                     if (ready()) {
                         Queue* q = find_queue(foreground_thread());
@@ -1711,6 +1718,11 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
             if (shaking[i] == (strong | weak << 8)) continue;
             shaking[i] = strong | weak << 8;
             lines.push_back(numbers('j', {i, strong, weak}));
+        }
+        {
+            std::lock_guard lk(g_clients_mu);
+            for (auto& l : g_answers) lines.push_back(std::move(l));
+            g_answers.clear();
         }
         for (auto& l : lines) say(l);
         if (display().said) {
@@ -1872,8 +1884,80 @@ pid_t run_program(const std::string& line, bool service) {
     _exit(127);
 }
 
+// A file or a folder of Windows to another place of the host's, with its date. 0, or an errno.
+int copy_out(const std::string& from, const std::string& to, bool inside = false) {
+    struct stat sb;
+    if (::lstat(from.c_str(), &sb) != 0) return errno;
+    if (S_ISLNK(sb.st_mode)) {
+        const std::string real = follow_links(from);
+        if (::stat(real.c_str(), &sb) != 0) return inside ? 0 : errno;
+        // Junctions lead in circles: that in AppData\Local leads to itself.
+        return inside && S_ISDIR(sb.st_mode) ? 0 : real == from ? ELOOP : copy_out(real, to);
+    }
+    int error = 0;
+    if (S_ISDIR(sb.st_mode)) {
+        if (::mkdir(to.c_str(), 0755) != 0) return errno;
+        DIR* d = ::opendir(from.c_str());
+        if (!d) return errno;
+        while (const dirent* e = error ? nullptr : ::readdir(d)) {
+            const std::string name = e->d_name;
+            if (name != "." && name != "..") error = copy_out(from + "/" + name, to + "/" + name, true);
+        }
+        ::closedir(d);
+    } else if (S_ISREG(sb.st_mode)) {
+        const int in = ::open(from.c_str(), O_RDONLY | O_CLOEXEC);
+        if (in < 0) return errno;
+        const int out = ::open(to.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        if (out < 0) error = errno;
+        std::vector<char> part(1 << 20);
+        for (ssize_t n; !error && (n = ::read(in, part.data(), part.size())) != 0;) {
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0) error = errno;
+            for (ssize_t done = 0, k; !error && done < n; done += k)
+                if ((k = ::write(out, part.data() + done, static_cast<size_t>(n - done))) < 0) error = errno == EINTR ? 0 : errno, k = 0;
+        }
+        ::close(in);
+        if (out >= 0 && ::close(out) != 0 && !error) error = errno;
+    } else {
+        return 0;
+    }
+    const timespec times[] = {sb.st_atim, sb.st_mtim};
+    if (!error) ::utimensat(AT_FDCWD, to.c_str(), times, 0);
+    return error;
+}
+
+// E<TAB>number<TAB>folder<TAB>path...: on a thread of its own, as it may take long
+void copy_files_out(const std::string& line) {
+    std::vector<std::string> part;
+    for (size_t at = 2; at <= line.size();) {
+        const size_t end = std::min(line.find('\t', at), line.size());
+        part.push_back(line.substr(at, end - at));
+        at = end + 1;
+    }
+    auto host = [](const std::string& path, std::string& out) {
+        ResolvedPath at;
+        if (!nt_success(resolve_nt_path(dos_to_nt(widen(path)), at)) || !at.exists) return false;
+        out = at.host;
+        return true;
+    };
+    std::string folder, from;
+    int error = part.size() < 3 || !host(part[1], folder) ? ENOENT : 0;
+    for (size_t i = 2; i < part.size() && !error; ++i) {
+        const std::string to = folder + "/" + std::to_string(i - 2), name = part[i].substr(part[i].rfind('\\') + 1);
+        error = name.empty() || name == ".." || name.find('/') != std::string::npos || !host(part[i], from) ? ENOENT : ::mkdir(to.c_str(), 0755) != 0 ? errno : copy_out(from, to + "/" + name);
+    }
+    std::lock_guard lk(g_clients_mu);
+    g_answers.push_back("E " + (part.empty() ? "0" : part[0]) + " " + std::to_string(error));
+    display().ev.notify_all();
+}
+
 void take_line(const std::string& line, Client* from = nullptr) {
     if (line.empty()) return;
+    if (from && line[0] == 'E') {
+        if (line.size() == 1) from->files = true;
+        else std::thread(copy_files_out, line).detach();
+        return;
+    }
     if (line[0] == 'r') {
         int edge = 0;
         if (std::sscanf(line.c_str(), "r\tpntshell.exe\tedge\t%d", &edge) == 1) g_edge = edge;

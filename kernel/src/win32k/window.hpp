@@ -705,13 +705,15 @@ private:
 };
 u32 clipboard_sequence();
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
-bool clipboard_ask();
+bool clipboard_ask(bool files);
 void clipboard_owner_goes(Call& c, Window* w);
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_set_files(const std::u16string& paths);  // one on each line
+bool clipboard_files(std::u16string& paths);            // those that a program has copied, also one on each line
+bool clipboard_late_files();                            // there are some, and the program has not been asked for them
 void clipboard_gone(u32 pid);
 void clipboard_owner_gone();
 void cursors_gone(u32 pid);
