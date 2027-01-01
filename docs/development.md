@@ -310,6 +310,8 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `pieces` | Memory that is committed, written to and given back in many small pieces, as browsers do it, never runs out |
 | `resting` | The mouse rests, and the window under it changes: it hears of the mouse, as when that moves |
 | `setcursor` | A program moves the mouse: the window there hears of it, once, and a game that keeps it in the middle is not told without end; a timer and a letter say where the mouse is, and a tooltip comes |
+| `windowscursors` | Each of Windows' own pointers has the picture of the file that is set for it, or the one user32 has, and numbers that Windows does not have are none |
+| `setcursors` | Other pictures for Windows' own pointers, by a program and as *Control Panel* > *Mouse* does it; the settings are put back |
 | `times` | The processor time of processes, threads and jobs, also of those that have ended |
 | `maximize` | `SC_MAXIMIZE` sent to a hidden window, with and without the maximized style |
 | `todesktop` | A hidden child moved to the desktop with `SetParent`: it and the windows raised after it stay behind the topmost ones |

@@ -103,6 +103,8 @@ if command -v zig >/dev/null; then
     guest setcursor -luser32
     guest framepointers -luser32
     guest scrollcursors -lgdi32 -luser32
+    guest windowscursors -lgdi32 -luser32 -ladvapi32
+    guest setcursors -lgdi32 -luser32 -ladvapi32
     guest guards
     guest layered -lgdi32 -luser32
     guest memorydc -lgdiplus -lgdi32 -luser32

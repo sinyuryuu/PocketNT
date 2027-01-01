@@ -233,6 +233,12 @@ static u64 parameters(Call& c, u32 dpi) {
             if (!w->server_proc) send_notify(w, 0x1A /*WM_SETTINGCHANGE*/, action, 0);
         return 1;
     }
+    case 0x57:  // SPI_SETCURSORS: read again what the person has set
+        reload_system_cursors();
+        if (c.arg32(3) & 2)  // SPIF_SENDCHANGE
+            for (Window* w = desktop()->first_child(); w; w = w->next())
+                if (!w->server_proc) send_notify(w, 0x1A /*WM_SETTINGCHANGE*/, action, 0);
+        return 1;
     case 0x73: {  // SPI_GETDESKWALLPAPER: into a buffer of ui characters
         std::shared_ptr<RegNode> key;
         if (!pv || !ui) return 0;
