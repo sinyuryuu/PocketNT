@@ -990,6 +990,9 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
                 if (vk == 0x10) vk = ((m.lParam >> 16) & 0xFF) == 0x36 ? 0xA1 : 0xA0;
                 if ((vk == 0x11 || vk == 0x12) && (m.lParam & (1 << 24))) vk = vk == 0x11 ? 0xA3 : 0xA5;
                 set_key(q.keys, vk, !(m.message & 1));
+                // The help key alone: WM_KEYF1, which comes before the key is let go.
+                if (to_client && m.message == 0x100 && vk == 0x70 && !(key_modifiers(q.keys) & 7))
+                    if (Window* w = window(m.hwnd)) post_message(w, 0x4D, 0, 0);
             }
             // A tap is let go before anyone looks: with the press the button is down all the same, or DirectUI drops the click.
             if (mouse) {
