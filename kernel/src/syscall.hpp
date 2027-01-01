@@ -115,7 +115,7 @@ struct MessageWait {
 };
 NTSTATUS poll_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable);
 // Waits for one of them, or for a queued call (APC). The timeout is as NT has it: negative, in 100 ns.
-NTSTATUS wait_any(Call& c, const std::vector<std::shared_ptr<Object>>& objs, i64 timeout);
+NTSTATUS wait_any(Call& c, const std::vector<std::shared_ptr<Object>>& objs, i64 timeout, bool exact = false);
 // Creates the CSR shared section and API port in the object namespace.
 void csr_init();
 
