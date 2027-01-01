@@ -7,6 +7,7 @@ loopback tone: ok
 click-free ramp: ok
 quiet piece: played
 piece louder than full scale: played
+piece in the range of 16-bit samples: played
 piece of leftover memory: silent
 quiet piece after it: played
 exit code 0

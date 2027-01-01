@@ -244,12 +244,14 @@ static void check_unwritten() {
     CK(client->Start());
     const float quiet = peak_of(client, render, meter, 0.02f);
     const float loud = peak_of(client, render, meter, 5.0f);
+    const float large = peak_of(client, render, meter, 30000.0f);
     const float huge = peak_of(client, render, meter, 1.0e8f);
     const float not_a_number = peak_of(client, render, meter, NAN);
     const float after = peak_of(client, render, meter, 0.02f);
     client->Stop();
     printf("quiet piece: %s\n", quiet > 0.01f && quiet < 0.03f ? "played" : "wrong");
     printf("piece louder than full scale: %s\n", loud > 4.9f && loud < 5.1f ? "played" : "wrong");
+    printf("piece in the range of 16-bit samples: %s\n", large > 29000 && large < 31000 ? "played" : "wrong");
     printf("piece of leftover memory: %s\n", huge == 0 && not_a_number == 0 ? "silent" : "played");
     printf("quiet piece after it: %s\n", after > 0.01f && after < 0.03f ? "played" : "wrong");
     render->Release();
