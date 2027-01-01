@@ -375,6 +375,10 @@ there are four habits, in every version:
 
 - **Before anything else**, the first two habits above are set up: the tests on a real Windows, and the comparison with 0.6.3.
 - **Then MetaTrader**, which also shows whether the comparison finds such a fault: it started with 0.6.1, and since 0.6.2 it ends after 3 seconds as if a debugger watched it ([#1387](https://github.com/everettjf/PocketNT/issues/1387), [#1382](https://github.com/everettjf/PocketNT/issues/1382)).
+- **Virus warnings** ([#1423](https://github.com/everettjf/PocketNT/issues/1423)): 9 of 67 scanners report the APK of 0.6.3, and none reported 0.5.1. Our Windows files say who made them now; the makers of the scanners have to be told, and the
+  result is looked at again with the APK of 0.6.5.
+- **Older games that are no longer seen**: Red Alert 2, Counter-Strike and Worms Armageddon worked with 0.3.3, and now they run without a picture ([#1431](https://github.com/everettjf/PocketNT/issues/1431)). The change that did it is looked for
+  between the versions, and games of this kind join the set of programs that is compared.
 - **Nothing ends because a table is full**: more than 64 processes at once ([#1399](https://github.com/everettjf/PocketNT/issues/1399)), and the table of windows, menus and cursors ([#1400](https://github.com/everettjf/PocketNT/issues/1400)). Others of a fixed size are looked through with them.
 - **Waiting between processes**: what is signaled goes to who waits for it ([#1405](https://github.com/everettjf/PocketNT/issues/1405)), together with [#1321](https://github.com/everettjf/PocketNT/issues/1321). Early in the version, as every program depends on it.
 - **Microsoft 365** installs, opens and signs in ([#935](https://github.com/everettjf/PocketNT/issues/935), [#1033](https://github.com/everettjf/PocketNT/issues/1033)), with Microsoft's own sign-in and the user's own account.

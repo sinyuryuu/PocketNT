@@ -1,0 +1,22 @@
+# The guest tests on a real Windows, to see where PocketNT answers otherwise (scripts/test_windows.sh). Started by hand.
+name: Real Windows
+on:
+  workflow_dispatch:
+    inputs:
+      tests: {description: "Tests, or nothing for all", required: false, default: ""}
+permissions: {contents: read}
+jobs:
+  windows:
+    runs-on: windows-11-arm
+    timeout-minutes: 90
+    defaults: {run: {shell: bash}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: What this Windows is
+        run: cmd.exe //c ver; tzutil //s "India Standard Time"; pip install ziglang==0.17.0 || pip install ziglang
+      - name: Guest tests
+        env: {TESTS: "${{ inputs.tests }}"}
+        run: OUT=$PWD/out scripts/test_windows.sh $TESTS; cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: {name: real-windows, path: out}

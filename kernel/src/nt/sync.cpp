@@ -785,7 +785,15 @@ NTSYS(NtQueryObject) {
         }
         case 2: {  // ObjectTypeInformation: a UNICODE_STRING name then fixed fields
             std::u16string tn = widen(type_name(obj->type));
-            return put_name(tn, 0x58);
+            const NTSTATUS s = put_name(tn, 0x58);
+            if (!nt_success(s)) return s;
+            // TotalNumberOfObjects and TotalNumberOfHandles. Programs make an object and look whether it is counted (#1387). An object
+            // that another process has a handle to, too, counts once for each.
+            const auto [mine, objects] = handles().count_of(obj->type);
+            const u32 others = ke::handles_elsewhere(obj->type);
+            *gp<u32>(buf + 0x10) = std::max(1u, objects + others);
+            *gp<u32>(buf + 0x14) = mine + others;
+            return s;
         }
         case 4: {  // ObjectHandleFlagInformation
             if (ret) *ret = 2;

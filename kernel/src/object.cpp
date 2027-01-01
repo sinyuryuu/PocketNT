@@ -363,6 +363,7 @@ u64 HandleTable::insert(std::shared_ptr<Object> obj, u32 access, u32 attributes)
         idx = static_cast<u32>(entries_.size());
         entries_.emplace_back();
     }
+    if (counts_) ++counts_[static_cast<size_t>(obj->type)];
     entries_[idx] = HandleEntry{std::move(obj), access, attributes};
     return (static_cast<u64>(idx) + 1) * 4;
 }
@@ -378,6 +379,7 @@ bool HandleTable::insert_at(u64 handle, std::shared_ptr<Object> obj, u32 access,
     }
     if (entries_[idx].obj) return false;
     free_.erase(std::remove(free_.begin(), free_.end(), static_cast<u32>(idx)), free_.end());
+    if (counts_) ++counts_[static_cast<size_t>(obj->type)];
     entries_[idx] = HandleEntry{std::move(obj), access, attributes};
     return true;
 }
@@ -425,6 +427,25 @@ bool HandleTable::holds(const Object* obj) {
     return std::any_of(entries_.begin(), entries_.end(), [&](auto& e) { return e.obj.get() == obj; });
 }
 
+std::pair<u32, u32> HandleTable::count_of(ObjType type) {
+    std::lock_guard lk(mu_);
+    std::vector<const Object*> all;
+    for (auto& e : entries_)
+        if (e.obj && e.obj->type == type) all.push_back(e.obj.get());
+    const u32 n = static_cast<u32>(all.size());
+    std::sort(all.begin(), all.end());
+    return {n, static_cast<u32>(std::unique(all.begin(), all.end()) - all.begin())};
+}
+
+void HandleTable::count_in(std::atomic<u32>* counts) {
+    std::lock_guard lk(mu_);
+    counts_ = counts;
+    if (!counts) return;
+    for (size_t i = 0; i < kObjTypes; ++i) counts[i] = 0;
+    for (auto& e : entries_)
+        if (e.obj) ++counts[static_cast<size_t>(e.obj->type)];
+}
+
 NTSTATUS HandleTable::close(u64 handle) {
     std::shared_ptr<Object> dropped;  // released outside the lock
     {
@@ -434,6 +455,7 @@ NTSTATUS HandleTable::close(u64 handle) {
         u64 idx = handle / 4 - 1;
         if (idx >= entries_.size() || !entries_[idx].obj) return st::INVALID_HANDLE;
         dropped = std::move(entries_[idx].obj);
+        if (counts_) --counts_[static_cast<size_t>(dropped->type)];
         entries_[idx] = {};
         free_.push_back(static_cast<u32>(idx));
     }

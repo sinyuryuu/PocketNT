@@ -93,6 +93,14 @@ int main(int argc, char** argv) {
     LONG made = ((CreateDebug)GetProcAddress(nt, "NtCreateDebugObject"))(&object, 0x1F000F, nullptr, 0);
     LONG self = ((DebugActive)GetProcAddress(nt, "NtDebugActiveProcess"))(GetCurrentProcess(), object);
     printf("debug object: %lx, for itself %lx, debugged %d\n", made, self, IsDebuggerPresent());
+    // Programs make one and look whether Windows counts it: 0 or more than they made means a debugger to them.
+    HANDLE second = nullptr;
+    DuplicateHandle(GetCurrentProcess(), object, GetCurrentProcess(), &second, 0, FALSE, DUPLICATE_SAME_ACCESS);
+    alignas(8) BYTE type[256] = {};
+    LONG asked = ((Query)GetProcAddress(nt, "NtQueryObject"))(object, 2, type, sizeof type, nullptr);
+    printf("its type %lx: %ls, %lu object, %lu handles\n", asked, *(const wchar_t**)(type + sizeof(void*)), *(ULONG*)(type + 2 * sizeof(void*)),
+           *(ULONG*)(type + 2 * sizeof(void*) + 4));
+    CloseHandle(second);
     CloseHandle(object);
 
     PROCESS_INFORMATION p{};

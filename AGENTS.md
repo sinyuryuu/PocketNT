@@ -24,6 +24,8 @@ The reasons are in `docs/roadmap.md` under *Compatibility: repairs that stay rep
   Pixel 6. A program that worked with the last release and does not with the new one stops the release. So does a clear loss of speed or a clear growth of memory.
 - **Volunteers from the groups try a version for a day before it is published.** Only an urgent repair of a few commits may leave out this day, never the
   comparison or the basics above.
+- **Before every release, virus scanners are asked about its files** (VirusTotal), and the result is compared with the last release. New reports are looked into before
+  it is published, and false alarms are reported to their makers. Nothing is packed, encrypted or hidden to get past a scanner.
 - **A full table refuses the one request**, as Windows does. It does not end the program or the session.
 
 ## When the maintainer says "check"

@@ -205,6 +205,7 @@ inline constexpr StandIn stand_ins[] = {{4, 0, 0, u"System"},      {0x20, 4, 0, 
 // Makes a child's object the proxy of its process.
 void adopt_process(u64 pid, const std::shared_ptr<Process>& p);
 std::vector<Cell*> processes();  // Guard held
+u32 handles_elsewhere(ObjType type);  // that the other processes have to objects of a type
 u64 process_of_thread(u64 tid);
 
 // ---- objects on the way between processes ----

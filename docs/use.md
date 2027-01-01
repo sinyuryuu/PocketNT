@@ -210,6 +210,17 @@ programs that were not made for Android. Its source is public, and every release
 What the app asks Android for: the network, notifications while Windows runs, the microphone when a program records, and all files only if you choose *Phone storage*.
 Since 0.2.7 it cannot install other apps, not even its own updates.
 
+## When a browser or a virus scanner warns
+
+Some virus scanners report the APK, and a browser may then delete it after the download. PocketNT carries drivers for Windows of its own, and some scanners take
+unknown Windows files inside an app for suspicious. The reports that we have seen have general names, such as *Gen:Variant* or *ml* for machine learning, and most of
+them come from one scanner that several products use.
+
+- Take the file only from the [releases on GitHub](https://github.com/everettjf/PocketNT/releases), and compare its SHA-256 with the one that GitHub shows there. If it
+  is another one, do not install it.
+- Please [tell us](https://github.com/everettjf/PocketNT/issues) which program warned, on which device, and its exact words. We report false alarms to the makers.
+- Do not turn your virus scanner off for PocketNT. You can also build the app yourself from the source.
+
 ## New versions
 
 Once a day the app asks GitHub whether there is a new PocketNT. GitHub sees that request like a visit to its website; nothing about you or

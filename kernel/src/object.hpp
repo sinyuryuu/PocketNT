@@ -17,6 +17,7 @@ enum class ObjType : u8 {
     File, Directory, SymbolicLink, Event, Mutant, Semaphore, Timer, Section, Key, Process, Thread,
     Token, IoCompletion, KeyedEvent, WorkerFactory, Job, Port, WaitCompletionPacket, Graphics, Driver, DebugObject, Other
 };
+constexpr size_t kObjTypes = static_cast<size_t>(ObjType::Other) + 1;
 const char* type_name(ObjType t);
 
 struct Thread;
@@ -169,11 +170,16 @@ public:
     bool entry(u64 handle, HandleEntry& out);
     NTSTATUS close(u64 handle);
     bool holds(const Object* obj);
+    // How many handles there are to objects of a type, and how many objects these are.
+    std::pair<u32, u32> count_of(ObjType type);
+    // Keeps the number of handles of each type here, too, from now on.
+    void count_in(std::atomic<u32>* counts);
 
 private:
     std::mutex mu_;
     std::vector<HandleEntry> entries_;  // index = handle / 4 - 1
     std::vector<u32> free_;
+    std::atomic<u32>* counts_ = nullptr;
 };
 
 HandleTable& handles();

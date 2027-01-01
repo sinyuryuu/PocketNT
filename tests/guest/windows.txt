@@ -1,0 +1,4 @@
+poweroff      ends the computer
+shutdownlevel ends the computer
+firstsetup    is about PocketNT's first start
+crashlog      is about PocketNT's own list of crashes

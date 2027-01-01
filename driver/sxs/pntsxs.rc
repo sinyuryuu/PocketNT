@@ -3,4 +3,22 @@
 FILEVERSION 10,0,26100,1
 PRODUCTVERSION 10,0,26100,1
 BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "PocketNT"
+            VALUE "FileDescription", "PocketNT side-by-side assemblies"
+            VALUE "FileVersion", "10.0.26100.1"
+            VALUE "InternalName", "pntsxs"
+            VALUE "LegalCopyright", "PocketNT contributors, GPL-3.0, https://github.com/everettjf/PocketNT"
+            VALUE "OriginalFilename", "pntsxs.dll"
+            VALUE "ProductName", "PocketNT"
+            VALUE "ProductVersion", "10.0.26100.1"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
 END

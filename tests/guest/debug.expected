@@ -1,4 +1,5 @@
 debug object: 0, for itself c0000022, debugged 0
+its type 0: DebugObject, 1 object, 2 handles
 a child: debugged 1, flags 0
 process 1, first 1, DLLs 1, breakpoint 1, exception 1, thread 1, its end 1, end 1 with 7
 ended from outside: breakpoint 1, end 1 with 77

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.5 (not released yet)
+
+- **Virus warnings**: some scanners report the APK since 0.5.2, and a browser may then delete it. PocketNT's drivers and its desktop now say who made them, what they are for
+  and which version they are, as Windows' own files do; most of them said nothing before ([#1423](https://github.com/everettjf/PocketNT/issues/1423)). Whether that is enough is for the scanners to say.
+
 ## 0.6.3
 
 A repair of what 0.6.2 broke.

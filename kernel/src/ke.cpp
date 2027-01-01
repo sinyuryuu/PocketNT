@@ -48,6 +48,7 @@ struct Slot {
     std::atomic<u32> readers;
     i32 host_pid;
     Cell* process;
+    std::atomic<u32> handles[kObjTypes];  // it has to objects of each type
 };
 
 struct State {
@@ -585,6 +586,7 @@ void attach(u64 parent_pid) {
     c->parent = parent_pid;
     c->token = token_state(process_token().get());
     me.process = c;
+    handles().count_in(me.handles);
     adopt(c, process_ref());
 }
 
@@ -594,6 +596,7 @@ void detach(u32 status) {
     State& s = state();
     Slot& me = s.slots[g_slot];
     u64 bit = my_slot_bit(), pid = static_cast<u64>(getpid()) * 8, wake = 0;
+    handles().count_in(nullptr);
     me.process->exit_status = status;
     keep_usage(me.process);
     leave_jobs(me.process);
@@ -681,6 +684,15 @@ void reap_dead() {
         s.host_pid = 0;
         wake_holders(wake & ~bit);
     }
+}
+
+u32 handles_elsewhere(ObjType type) {
+    if (!session_has(SLOT_KE)) return 0;
+    Guard g;
+    u32 n = 0;
+    for (auto& s : state().slots)
+        if (s.host_pid && s.host_pid != getpid()) n += s.handles[static_cast<size_t>(type)];
+    return n;
 }
 
 std::vector<Cell*> processes() {
