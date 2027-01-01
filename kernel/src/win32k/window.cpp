@@ -922,21 +922,27 @@ void destroy_window(Call& c, Window* w) {
         return;
     }
     if (call_hooks(c, WH_CBT, HCBT_DESTROYWND, h, 0) || w->dead) return;
-    bool top = w->top_level();
-    if (w->visible()) {
+    const bool top = w->top_level(), was_visible = w->visible();
+    w->destroying = true;
+    const bool alone = top || !w->parent() || !w->parent()->destroying;  // not with its parent: then it hears only of its end
+    if (!top && alone && !(w->exstyle() & WS_EX_NOPARENTNOTIFY) && w->child() && w->parent())
+        send_message(c, w->parent(), 0x210 /*WM_PARENTNOTIFY*/, 2 | (u64(w->f<u64>(wnd::id) & 0xFFFF) << 16), h);
+    if (w->dead) return;
+    if (w->visible() && alone) {  // it is hidden first, and hears of that
+        if (!top) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, 0, 0);
+        if (!w->dead && really_visible(w)) set_window_pos(c, w, 0, 0, 0, 0, 0, 0x97 /*HIDEWINDOW, NOSIZE, NOMOVE, NOZORDER, NOACTIVATE*/);
+        if (w->dead) return;
+    }
+    if (w->visible()) {  // its parent is not seen, or the program did not let it be hidden
         shell_event(kShellDestroyed, w);
         bool was = really_visible(w);
         w->style() &= ~WS_VISIBLE;
         relayout();
         if (was) uncover(w, w->rect());
-        Queue& q = queue_of(w->tid);
-        if (top && (q.active == h || !q.active)) activate_next(&c, w);
-        if (w->dead) return;
     }
-    w->destroying = true;
+    if (Queue& q = queue_of(w->tid); was_visible && top && (q.active == h || !q.active)) activate_next(&c, w);
+    if (w->dead) return;
     view_gone(w);
-    if (!top && !(w->exstyle() & WS_EX_NOPARENTNOTIFY) && w->child() && w->parent())
-        send_message(c, w->parent(), 0x210 /*WM_PARENTNOTIFY*/, 2 | (u64(w->f<u64>(wnd::id) & 0xFFFF) << 16), h);
     // What it owns goes with it.
     if (top) {
         std::vector<Window*> owned;
@@ -1058,8 +1064,6 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
     Rect before_client = w->client();
     bool was_visible = really_visible(w);
     Rect cur = to_parent(w, w->rect());
-    if (flags & 0x1 /*SWP_NOSIZE*/) { cx = cur.width(); cy = cur.height(); }
-    if (flags & 0x2 /*SWP_NOMOVE*/) { x = cur.left; y = cur.top; }
     struct WindowPos {
         u64 hwnd, after;
         i32 x, y, cx, cy;
@@ -1071,10 +1075,13 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
         flags = wp.flags;
         hafter = wp.after;
         cur = to_parent(w, w->rect());
-        if (flags & 0x1) { wp.cx = cur.width(); wp.cy = cur.height(); }
-        if (flags & 0x2) { wp.x = cur.left; wp.y = cur.top; }
         x = wp.x; y = wp.y; cx = wp.cx; cy = wp.cy;
     }
+    // Only now: WM_WINDOWPOSCHANGING says what the caller gave.
+    if (flags & 0x1 /*SWP_NOSIZE*/) { cx = cur.width(); cy = cur.height(); }
+    if (flags & 0x2 /*SWP_NOMOVE*/) { x = cur.left; y = cur.top; }
+    if (w->visible()) flags &= ~0x40u;  // SWP_SHOWWINDOW: it is shown already
+    else flags &= ~0x80u;               // SWP_HIDEWINDOW
     if (w->style() & WS_MINIMIZE) {
         // It has the size of its title bar, and out of sight it stays there. Where it is given a place all the same, as LINE's window
         // is, it was on the desktop with nothing in it.
@@ -1146,6 +1153,7 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
     bool client_sized = ac.width() != before_client.width() || ac.height() != before_client.height();
     bool client_moved = ac.left != before_client.left || ac.top != before_client.top;
     u32 done = flags | (moved ? 0 : 2u) | (sized ? 0 : 1u) | (client_sized ? 0 : 0x800u) | (client_moved ? 0 : 0x1000u);
+    if (!w->visible() && !(flags & 0x80)) done |= 0x8;  // SWP_NOREDRAW: there is nothing to draw
     wp = WindowPos{h, hafter, x, y, cx, cy, done, 0};
     if (top && !(flags & 0x10 /*SWP_NOACTIVATE*/) && now_visible && !(flags & 0x4) && can_activate(w)) {
         activate_shown(c, w);
@@ -1218,10 +1226,15 @@ bool fit_screen(Window* w, Rect& r) {
     return true;
 }
 
+// A minimized window is asked whether it may be opened, and it can say no.
+static bool may_open(Call& c, Window* w) {
+    return !(w->style() & WS_MINIMIZE) || (send_message(c, w, 0x13 /*WM_QUERYOPEN*/, 0, 0) && !w->dead);
+}
+
 // Makes w a maximized window, and says where that is. The program is asked, and can end it.
 static Rect maximized_place(Call& c, Window* w) {
     MinMaxInfo mm = min_max_info(c, w);
-    if (w->dead) return {};
+    if (w->dead || !may_open(c, w)) return {};
     const bool top = w->top_level();
     w->style() = (w->style() | WS_MAXIMIZE) & ~WS_MINIMIZE;
     w->maximized_bare = top && (w->style() & WS_CAPTION) != WS_CAPTION && !w->view_w;
@@ -1239,6 +1252,8 @@ static void maximize_hidden(Call& c, Window* w) {
     Rect r = maximized_place(c, w);
     if (!w->dead) set_window_pos(c, w, 0, r.left, r.top, r.width(), r.height(), 0x4 | 0x10 | 0x20 /*NOZORDER, NOACTIVATE, FRAMECHANGED*/);
 }
+
+constexpr u32 kStateChanged = 0x8000;  // in the flags that the window gets: minimized, maximized or neither now
 
 bool show_window(Call& c, Window* w, u32 cmd) {
     if (!w || w->dead) return false;
@@ -1259,14 +1274,14 @@ bool show_window(Call& c, Window* w, u32 cmd) {
         if (top && cmd != 4 && cmd != 5 && cmd != 7 && cmd != 8) activate(&c, w);
         return was;
     }
-    if ((cmd != 0) != was) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);
+    if ((cmd != 0) != was && !minimize) send_message(c, w, 0x18 /*WM_SHOWWINDOW*/, cmd != 0, 0);
     if (w->dead) return was;
     u32 flags = 0x4 /*NOZORDER*/ | 0x1 | 0x2;
     Rect r = to_parent(w, w->rect());
     if (cmd == 0) {
         flags |= 0x80 | 0x10;
     } else {
-        flags |= 0x40;
+        if (!was || minimize) flags |= 0x40;
         if ((!(st & (WS_MINIMIZE | WS_MAXIMIZE)) || !w->have_normal) && (minimize || maximize)) {
             w->normal = r;
             w->have_normal = true;
@@ -1275,16 +1290,17 @@ bool show_window(Call& c, Window* w, u32 cmd) {
             w->was_maximized = (st & WS_MAXIMIZE) != 0;
             w->style() = (st | WS_MINIMIZE) & ~WS_MAXIMIZE;
             r = minimized_place(w);
-            flags = (flags & ~3u) | 0x20 | 0x10;
+            flags = (flags & ~3u) | 0x20 | 0x10 | kStateChanged | 0x100 /*NOCOPYBITS*/;
         } else if (maximize) {
             r = maximized_place(c, w);
-            if (w->dead) return was;
-            flags = (flags & ~3u) | 0x20;
+            if (w->dead || !(w->style() & WS_MAXIMIZE)) return was;
+            flags = (flags & ~3u) | 0x20 | kStateChanged | (st & WS_MINIMIZE ? 0x100 : 0);
         } else if (normal && (st & (WS_MINIMIZE | WS_MAXIMIZE))) {
+            if (!may_open(c, w)) return was;
             w->style() &= ~(WS_MINIMIZE | WS_MAXIMIZE);
             if (w->have_normal) r = w->normal;
             fit_screen(w, r);
-            flags = (flags & ~3u) | 0x20;
+            flags = (flags & ~3u) | 0x20 | kStateChanged | (st & WS_MINIMIZE ? 0x100 : 0);
         } else if (w->tell_size && !minimize && !(st & (WS_MINIMIZE | WS_MAXIMIZE)) && fit_screen(w, r)) {
             flags &= ~3u;
         }
