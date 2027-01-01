@@ -211,12 +211,11 @@ bool load_system_cursor(u32 id, CursorPicture& out) {
     std::u16string set, usual;
     RegistryLock lock;
     const bool has = k->name && setting(kUser, k->name, set);
-    // Somebody has chosen another one than a new user has.
-    out.chosen = has && setting(u".DEFAULT", k->name, usual) && upcase(set) != upcase(usual);
-    if (set.empty() || !read_file(set, size, out)) {
-        if (!set.empty()) out.chosen = false;
-        if (!read_user32(k->group, size, out)) return false;
-    }
+    const bool read = !set.empty() && read_file(set, size, out);
+    if (!read && !read_user32(k->group, size, out)) return false;
+    // Somebody has chosen another one than a new user has, and it could be read.
+    if (k->name) setting(u".DEFAULT", k->name, usual);
+    out.chosen = has && (read || set.empty()) && upcase(set) != upcase(usual);
     scale(out, size);
     return true;
 }
