@@ -54,6 +54,24 @@ static void three(const char* what, HANDLE o, void (*signal)(HANDLE)) {
     printf(", in the order %ld %ld %ld\n", order[0], order[1], order[2]);
 }
 
+static void CALLBACK called(void*, BOOLEAN) { SetEvent(taken); }
+
+// The same when it is the pool that waits.
+static void pool(const char* what, HANDLE o, void (*signal)(HANDLE)) {
+    taken = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    HANDLE wait;
+    RegisterWaitForSingleObject(&wait, o, called, nullptr, INFINITE, WT_EXECUTEDEFAULT);
+    int back = 0, calls = 0;
+    for (int i = 0; i < 100; ++i) {
+        Sleep(10);  // now it waits again
+        signal(o);
+        if (WaitForSingleObject(o, 0) == WAIT_OBJECT_0) ++back, signal(o);
+        calls += WaitForSingleObject(taken, 5000) == WAIT_OBJECT_0;
+    }
+    UnregisterWaitEx(wait, INVALID_HANDLE_VALUE);
+    printf("the pool, %s: %d times back to who signaled it, %d calls\n", what, back, calls);
+}
+
 int main() {
     HANDLE s = CreateSemaphoreW(nullptr, 0, 100, nullptr), e = CreateEventW(nullptr, FALSE, FALSE, nullptr), m = CreateMutexW(nullptr, FALSE, nullptr),
            shared = CreateSemaphoreW(nullptr, 0, 100, L"PocketNT hand over");
@@ -71,4 +89,6 @@ int main() {
     Sleep(300);
     PulseEvent(pulse);
     printf("a pulse reaches all three: %d\n", WaitForMultipleObjects(3, t, TRUE, 1000) == WAIT_OBJECT_0);
+    pool("semaphore", CreateSemaphoreW(nullptr, 0, 100, nullptr), [](HANDLE h) { ReleaseSemaphore(h, 1, nullptr); });
+    pool("event", CreateEventW(nullptr, FALSE, FALSE, nullptr), [](HANDLE h) { SetEvent(h); });
 }

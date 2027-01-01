@@ -385,19 +385,20 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
     for (;;) {
         if (me && ends_in_call(*me)) return st::THREAD_IS_TERMINATING;
         if (alertable && me && !me->apcs.empty()) {
+            if (waiter.give_up()) return waiter.result;
             waiter.leave();
             lk.unlock();
             if (deliver_apc(c.uc, st::USER_APC)) c.replaced = true;
             return st::USER_APC;
         }
         if (alertable && me && me->alerted) {
+            if (waiter.give_up()) return waiter.result;
             me->alerted = false;
             return st::ALERTED;
         }
-        NTSTATUS result;
-        if (take_signaled(objs, all, me, result)) return result;
+        if (waiter.take()) return waiter.result;
         if (timed) {
-            if (Clock::now() >= deadline) return st::TIMEOUT;
+            if (Clock::now() >= deadline) return waiter.give_up() ? waiter.result : st::TIMEOUT;
             waiter.wait(lk, &deadline);
         } else {
             waiter.wait(lk);

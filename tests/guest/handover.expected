@@ -4,4 +4,6 @@ event: 0 times back to who signaled it
 mutex: 0 times back to who signaled it
 a semaphore, one after the other: all three, in the order 1 2 3
 a pulse reaches all three: 1
+the pool, semaphore: 0 times back to who signaled it, 100 calls
+the pool, event: 0 times back to who signaled it, 100 calls
 [exit 0]

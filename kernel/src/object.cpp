@@ -56,6 +56,7 @@ std::condition_variable& async_cv() {
 static Waiter *g_waiters = nullptr, *g_oldest = nullptr;  // guarded by wait_mutex(); the newest first
 
 void Waiter::leave() {
+    if (u32 index; shared) ke::leave(shared, index);
     if (!listed) return;
     listed = false;
     (prev ? prev->next : g_waiters) = next;
@@ -63,14 +64,46 @@ void Waiter::leave() {
     count_waits(objects, ~0u);
 }
 
+bool Waiter::take() {
+    if (taken) return true;
+    if (packet && packet_of.expired()) return false;
+    ke::Guard g(shared != nullptr);
+    if (shared && ke::ended(shared)) return give_up();
+    if (!take_signaled(*objects, all, thread, result)) return false;
+    if (u32 index; shared) ke::leave(shared, index);
+    return taken = true;
+}
+
+bool Waiter::give_up() {
+    if (taken || !shared) return taken;
+    u32 index;
+    if (!ke::leave(shared, index)) return false;
+    result = static_cast<NTSTATUS>(index);
+    return taken = true;
+}
+
+void enlist_waiters(Object& o) {
+    for (Waiter* w = o.waits ? g_oldest : nullptr; w; w = w->prev)
+        if (w->takes && !w->taken && std::any_of(w->objects->begin(), w->objects->end(), [&](auto& x) { return x.get() == &o; }))
+            ke::enlist(w->shared, *w->objects, w->all, w->thread ? w->thread->tid : 0);
+}
+
+void Waiter::join() {
+    listed = true;
+    prev = nullptr;
+    next = g_waiters;
+    (next ? next->prev : g_oldest) = this;
+    g_waiters = this;
+    count_waits(objects, 1);
+    if (!takes || std::none_of(objects->begin(), objects->end(), [](auto& o) { return o->cell != nullptr; })) return;
+    ke::Guard g;  // nobody signals one of them between this look and its place among those who wait
+    if (!take()) ke::enlist(shared, *objects, all, thread ? thread->tid : 0);
+}
+
 void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_clock::time_point* deadline) {
     if (!listed) {
-        listed = true;
-        prev = nullptr;
-        next = g_waiters;
-        (next ? next->prev : g_oldest) = this;
-        g_waiters = this;
-        count_waits(objects, 1);
+        join();
+        if (taken) return;
     }
     woken = false;
     if (deadline) cv.wait_until(lk, *deadline);
@@ -79,6 +112,7 @@ void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_cl
 }
 
 static void wake(Waiter& w) {
+    if (w.packet) return async_cv().notify_all();
     if (w.woken) return;
     w.woken = true;
     w.cv.notify_one();
@@ -159,7 +193,7 @@ void wake_object(Object& o) {
     for (Waiter* w = one ? g_waiters : g_oldest; w && left; w = one ? w->next : w->prev) {
         if (!w->objects || w->taken || !among(*w->objects)) continue;
         --left;
-        if (!w->takes || (w->taken = take_signaled(*w->objects, w->all, w->thread, w->result))) wake(*w);
+        if (!w->takes || w->take()) wake(*w);
     }
     if (o.watched || o.cell) async_cv().notify_all();
 }
@@ -195,6 +229,7 @@ Object::~Object() {
 void signal_changed(Object& o) {
     if (o.cell) {
         ke::Guard g;
+        ke::hand_over(o.cell);
         ke::changed(o.cell);
     }
     wake_object(o);
@@ -212,7 +247,7 @@ void Event::set(bool on) {
     if (cell) {
         ke::Guard g;
         cell->state = on;
-        if (on) ke::changed(cell);
+        if (on) ke::hand_over(cell), ke::changed(cell);
     } else {
         local = on;
     }

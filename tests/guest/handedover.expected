@@ -1,0 +1,6 @@
+semaphore: 0 times back to who signaled it, 0 waits in vain
+event: 0 times back to who signaled it, 0 waits in vain
+mutex: 0 times back to who signaled it, 0 waits in vain
+three processes, one after the other: 1 2 3
+nothing goes to who was ended while it waited: 1
+[exit 0]
