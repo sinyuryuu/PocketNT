@@ -261,6 +261,7 @@ if command -v zig >/dev/null; then
     guest smoothpictures -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest visualfilters -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest effectbrushes -ld3d11 -ldxguid -lole32 -luser32 -lgdi32
+    guest hostbackdrop -lole32 -luser32 -lgdi32 -ldwmapi
     guest layers -luser32 -lgdi32
     guest movingwall -luser32 -lgdi32
     guest deletedresources -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32

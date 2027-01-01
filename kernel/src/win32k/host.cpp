@@ -679,12 +679,12 @@ bool awaits_picture(Window* w) {
     return blank;
 }
 
-void compose(const Rect& dirty) {
+void compose(const Rect& dirty, Window* below = nullptr) {
     Rects left{dirty};
     struct Later { Window* w; Rects r; Rect frame; };
     std::vector<Later> later;
     if (ready()) {
-        for (Window* w = desktop()->first_child(); w && !left.empty(); w = w->next()) {
+        for (Window* w = below ? below->next() : desktop()->first_child(); w && !left.empty(); w = w->next()) {
             if (!w->visible() || !w->surf || w->destroying || view_of(w) != g_to.view) continue;
             if (w->layered && !(w->layered & 8)) continue;  // not told how to look yet
             if (awaits_picture(w)) continue;
@@ -716,7 +716,7 @@ void compose(const Rect& dirty) {
             }
         }
     }
-    const u32* bg = g_to.view ? nullptr : reinterpret_cast<const u32*>(display().background);
+    const u32* bg = g_to.view && !below ? nullptr : reinterpret_cast<const u32*>(display().background);
     for (const Rect& r : left)
         for (i32 y = r.top; y < r.bottom; ++y) {
             u32* to = frame_pixels() + size_t(y) * g_to.w;
@@ -736,7 +736,7 @@ void compose(const Rect& dirty) {
             if (!visuals_alone(later[i].w)) blend_window(later[i].w, r);
             if (later[i].w->overlays) lay_over(later[i].w, r);
         }
-    if (ready()) draw_caret(frame_pixels(), g_to.w, g_to.h, dirty);
+    if (ready() && !below) draw_caret(frame_pixels(), g_to.w, g_to.h, dirty);
 }
 
 void write_bmp(const std::string& path) {
@@ -1720,6 +1720,11 @@ void accept_all(int listener) {
 }
 
 }  // namespace
+
+void compose_below(Window* w, const Rect& r, u32* pixels) {
+    g_to = {pixels, screen_w(), screen_h(), view_of(w)};
+    compose(intersect(r, {0, 0, g_to.w, g_to.h}), w);
+}
 
 // POCKETNT_SHARED: a folder whose files the computer around this Linux has in its memory as well (macos/).
 int frame_memory() {

@@ -87,4 +87,7 @@ struct Effect {
     Image run(const std::vector<Image>& from, const Rect& at, float across, float down) const;
 };
 
+// The blur of DWM for what is behind a window: at the edges, the picture once more, turned round.
+Image blurred(const Image& in, float deviation, const Rect& at);
+
 }  // namespace pn::win32k

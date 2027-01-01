@@ -48,7 +48,7 @@ enum : u32 {
     kSection = 156, kTranslate = 176, kVisual = 182,
     // Of Windows.UI.Composition, 26H2 only: the number there and 2000.
     kColourBrush = 2022, kTransform = 2030, kFormula = 2058, kTracker = 2088, kBinding = 2089, kNineGrid = 2111, kProperties = 2122,
-    kSprite = 2164, kSurfaceBrush = 2167, kBackdropBrush = 2009, kEffectList = 2028, kEffectBrush = 2055,
+    kSprite = 2164, kSurfaceBrush = 2167, kBackdropBrush = 2009, kWallpaperBrush = 2015, kHostBrush = 2187, kEffectList = 2028, kEffectBrush = 2055,
     // Transforms and groups of them. Those of three dimensions are effects.
     kMatrix = 2107, kSkew = 2159, kGroup = 2173, kMatrix3 = 2108, kTurn3 = 2135, kScale3 = 2139, kGroup3 = 2172, kMove3 = 2175,
 };
@@ -427,16 +427,30 @@ struct Filtered {
 // A picture of an effect brush, in pixels of its own: as large as those of the window, and the first one where the visual begins.
 struct Brushed {
     struct Source {
-        bool behind = false;  // what is behind the visual
+        // Pictures; or what is behind the visual in the window, or below the window; or the wallpaper.
+        enum Of : u8 { kPictures, kWindow, kBelow, kWallpaper } of = kPictures;
         std::vector<Picture> pictures;
         Rect at;
     };
-    Effect effect;
+    Effect effect;  // without nodes: the source as it is
     std::vector<Source> from;
     Rect at;
     float across = 1, down = 1;
+    Rect visual;  // in the window: there a picture of what is below it ends
+    Image below = {};  // that picture, and the wallpaper, until this is drawn
+    std::shared_ptr<const Image> wall = {};
+    // What came out stays, as it takes long, and is good until something else can be seen outside of the window: `saw` has another value then.
+    u64 saw = 0;
+    u32 seen = 0;  // after so many changes of the screen
+    std::shared_ptr<const Frame> made = {};
+    Rect made_at = {};
+    bool sees(Source::Of what) const {
+        return std::any_of(from.begin(), from.end(), [&](const Source& s) { return s.of == what; });
+    }
+    bool sees_outside() const { return sees(Source::kBelow) || sees(Source::kWallpaper); }
     void drawn() {
         for (Source& s : from) let_go(s.pictures);
+        below = {}, wall = nullptr;
     }
 };
 void let_go(std::vector<Picture>& all) {
@@ -463,11 +477,12 @@ bool Picture::same(const Filtered* a, const Filtered* b) {
 }
 bool Picture::same(const Brushed* a, const Brushed* b) {
     if (!a || !b) return a == b;
-    if (!(a->effect == b->effect && same_place(a->at, b->at) && a->across == b->across && a->down == b->down && a->from.size() == b->from.size()))
+    if (!(a->effect == b->effect && same_place(a->at, b->at) && (!a->sees_outside() || same_place(a->visual, b->visual)) &&
+          a->across == b->across && a->down == b->down && a->from.size() == b->from.size()))
         return false;
     for (size_t i = 0; i < a->from.size(); ++i) {
         const auto &p = a->from[i], &q = b->from[i];
-        if (!(p.behind == q.behind && same_place(p.at, q.at) && same_pictures(p.pictures, q.pictures))) return false;
+        if (!(p.of == q.of && same_place(p.at, q.at) && same_pictures(p.pictures, q.pictures))) return false;
     }
     return true;
 }
@@ -509,6 +524,11 @@ struct Channel : pn::Object {
         std::vector<Picture> all;  // from the bottom up
         i32 around = 0;            // the window begins so much further right and below
         Image own = {};            // what it shows by itself, if an effect brush sees that
+        bool looks = false;        // a brush shows something of what is outside of the window, as it was
+        u32 seen = 0;              // after so many changes of the screen
+        i32 x = 0, y = 0;          // and with the window there
+        // What such brushes are to make anew. That takes a while, which nobody is to wait for: until then, what they made before stays.
+        std::vector<Picture> to_make = {}, made = {};
     };
     std::map<u64, Shown> shown;  // what each window has
     bool filters = false;        // there was one
@@ -519,6 +539,7 @@ struct Channel : pn::Object {
     u32 run(u64 at, u64 end, NTSTATUS& s);  // how many were done, with the one that failed
     void lead(Resource& r);
     bool draw();  // true: something in it moves
+    bool make_anew();  // what Shown::to_make has; true: there was something
 };
 
 std::mutex g_mu;  // guards the list, never held with another lock taken inside
@@ -527,6 +548,10 @@ std::condition_variable g_wake;
 bool g_ticking = false, g_moving = false;
 std::atomic<bool> g_sees_windows{false};  // an effect brush shows something of what a window shows by itself
 thread_local bool t_drawing = false;
+std::atomic<u64> g_looked{0};  // the changes of the screen that all windows have that look outside, and kLooks; 0: none does
+constexpr u64 kLooks = 1ull << 32;
+thread_local u64 t_looked = 0;
+std::atomic<bool> g_transparency{true};  // the user wants to see what is behind a window
 std::vector<std::shared_ptr<Event>> g_done;  // hear of the next frame
 
 template <typename T>
@@ -953,6 +978,7 @@ struct Canvas {
     Rect part;  // that is drawn
     Rect window = {0, 0, w, h};  // the canvas can go on around it
     const Image* own = nullptr;  // what the window shows below its visuals
+    i32 x = 0, y = 0;  // where it is on the screen
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
     std::vector<u32> swapped = {};  // pixels of a frame that has red first
@@ -1381,13 +1407,90 @@ Image seen_behind(Canvas& cv, const Rect& at, const Matrix& m) {
     return out;
 }
 
+// The wallpaper, blurred: one pixel for a square of so many, as it is the same nearly everywhere around it.
+constexpr i32 kCoarse = 16;
+struct Wallpaper {
+    Image raw;
+    std::shared_ptr<const Image> soft;
+    // A few pixels tell enough of it. True: it is not the one that it was.
+    bool look() {
+        const Display& d = display();
+        const i32 w = d.w, h = d.h;
+        Image now = Image::of({0, 0, (w + kCoarse - 1) / kCoarse, (h + kCoarse - 1) / kCoarse});
+        const u32* const from = gp<u32>(d.background);
+        if (!d.background || u64(w) * u64(h) * 4 > d.background_size) return false;
+        for (i32 y = 0; y < now.at.bottom; ++y)
+            for (i32 x = 0; x < now.at.right; ++x) {
+                u32 n = 0, sum[3]{};
+                for (i32 j = y * kCoarse + 2; j < std::min((y + 1) * kCoarse, h); j += 4)
+                    for (i32 i = x * kCoarse + 2; i < std::min((x + 1) * kCoarse, w); i += 4, ++n)
+                        for (i32 c = 0; c < 3; ++c) sum[c] += from[size_t(j) * size_t(w) + size_t(i)] >> c * 8 & 0xFF;
+                u32& p = now.row(y)[x] = 0xFF000000;
+                for (i32 c = 0; n && c < 3; ++c) p |= (sum[c] + n / 2) / n << c * 8;
+            }
+        if (same_place(now.at, raw.at) && now.px == raw.px) return false;
+        raw = std::move(now), soft = std::make_shared<const Image>(blurred(raw, 120.f / kCoarse, raw.at));
+        return true;
+    }
+    static u32 at(const Image& soft, i32 x, i32 y) {
+        const i32 u = std::max(x * 2 + 1 - kCoarse, 0), v = std::max(y * 2 + 1 - kCoarse, 0);  // in halves of its pixels
+        const i32 x0 = std::min(u / (2 * kCoarse), soft.at.right - 1), y0 = std::min(v / (2 * kCoarse), soft.at.bottom - 1);
+        const i32 x1 = std::min(x0 + 1, soft.at.right - 1), y1 = std::min(y0 + 1, soft.at.bottom - 1);
+        const u32 a = u32(u % (2 * kCoarse)), b = u32(v % (2 * kCoarse)), n = 2 * kCoarse;
+        const u32 *one = soft.row(y0), *two = soft.row(y1);
+        u32 p = 0xFF000000;
+        for (u32 c = 0; c < 24; c += 8) {
+            auto of = [&](u32 q) { return q >> c & 0xFF; };
+            p |= ((of(one[x0]) * (n - a) + of(one[x1]) * a) * (n - b) + (of(two[x0]) * (n - a) + of(two[x1]) * a) * b + n * n / 2) / (n * n) << c;
+        }
+        return p;
+    }
+};
+Wallpaper& wallpaper() {  // under the lock of the channels
+    static auto& w = *new Wallpaper;
+    return w;
+}
+
+// What is below the window, or the wallpaper, in the pixels of a brush. However the visual is turned, it is as it is on the screen. It
+// is never transparent: where nothing may be seen, it is black.
+Image seen_outside(const Canvas& cv, const Brushed& b, const Brushed::Source& s, const Matrix& m) {
+    constexpr float kBelow = 30;
+    Image out = Image::of(s.at), soft;
+    const Box q = moved({float(s.at.left), float(s.at.top), float(s.at.right), float(s.at.bottom)}, m);
+    if (s.of == Brushed::Source::kBelow && !b.below.px.empty())
+        soft = blurred(b.below, kBelow, {i32(std::floor(q.l)) - 1, i32(std::floor(q.t)) - 1, i32(std::ceil(q.r)) + 1, i32(std::ceil(q.b)) + 1});
+    if (!soft.px.empty() && m.a == 1 && !m.b && !m.c && m.d == 1) {  // as nearly always
+        const Rect r = intersect(soft.at, offset(s.at, i32(std::floor(m.x + .5f)), i32(std::floor(m.y + .5f))));
+        if (r.width() == s.at.width() && r.height() == s.at.height()) {
+            for (i32 j = 0; j < r.height(); ++j) {
+                const u32* const from = soft.row(r.top + j) + (r.left - soft.at.left);
+                u32* const to = out.row(s.at.top + j);
+                for (i32 i = 0; i < r.width(); ++i) to[i] = from[i] | 0xFF000000;
+            }
+            return out;
+        }
+    }
+    for (i32 j = s.at.top; j < s.at.bottom; ++j)
+        for (i32 i = s.at.left; i < s.at.right; ++i) {
+            const float u = float(i) + .5f, v = float(j) + .5f;
+            const i32 x = i32(std::floor(u * m.a + v * m.c + m.x)), y = i32(std::floor(u * m.b + v * m.d + m.y));
+            u32& p = out.row(j)[i - s.at.left] = 0xFF000000;
+            if (s.of == Brushed::Source::kWallpaper) {
+                if (b.wall) p = Wallpaper::at(*b.wall, x + cv.x, y + cv.y);
+            } else if (x >= soft.at.left && x < soft.at.right && y >= soft.at.top && y < soft.at.bottom) {
+                p |= soft.row(y)[x - soft.at.left];
+            }
+        }
+    return out;
+}
+
 // What an effect brush makes of its sources, where the visual is.
-void brushed(Canvas& cv, const Picture& p) {
+void make(Canvas& cv, const Picture& p) {
     Brushed& b = *p.brushed;
     std::vector<Image> from;
     for (const auto& s : b.from) {
-        if (s.behind) {
-            from.push_back(seen_behind(cv, s.at, p.m));
+        if (s.of != Brushed::Source::kPictures) {
+            from.push_back(s.of == Brushed::Source::kWindow ? seen_behind(cv, s.at, p.m) : seen_outside(cv, b, s, p.m));
             continue;
         }
         Image now = Image::of(s.at);
@@ -1396,15 +1499,22 @@ void brushed(Canvas& cv, const Picture& p) {
         if (!s.at.empty()) put_all(own, s.pictures);
         from.push_back(std::move(now));
     }
-    Image made = b.effect.run(from, b.at, b.across, b.down);
-    if (made.at.empty()) return;
+    Image made = b.effect.nodes.empty() ? std::move(from[0]) : b.effect.run(from, b.at, b.across, b.down);
+    b.made_at = made.at;
+    b.made = std::make_shared<const Frame>(Frame{.width = made.at.width(), .height = made.at.height(), .pixels = std::move(made.px)});
+}
+void brushed(Canvas& cv, const Picture& p) {
+    Brushed& b = *p.brushed;
+    if (!b.made) make(cv, p);
+    if (b.made_at.empty()) return;
     auto over = [](u32 c) { return std::max({c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF}) > c >> 24; };
-    const bool bright = std::any_of(made.px.begin(), made.px.end(), over);  // colours that there are not with that alpha
+    const bool bright = std::any_of(b.made->pixels.begin(), b.made->pixels.end(), over);  // colours that there are not with that alpha
     Picture now = p;
     now.brushed = nullptr;
-    const auto [l, t, r, d] = made.at;
+    const auto [l, t, r, d] = b.made_at;
     now.from = {p.to.l - float(l), p.to.t - float(t), p.to.r - float(l), p.to.b - float(t)};
-    now.frame = std::make_shared<const Frame>(Frame{.width = r - l, .height = d - t, .pixels = std::move(made.px)});
+    now.frame = b.made;
+    if (!b.sees_outside() || b.sees(Brushed::Source::kWindow)) b.made = nullptr;
     auto put_it = [&] {
         if (!bright) return put(cv, now);
         const Rect at = intersect(p.at, cv.part);
@@ -1629,14 +1739,15 @@ void surface(Canvas& cv, const Resource& r, const Box& part, const Box& to, cons
 
 void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity, bool inverts);
 
-// The same with an effect brush.
+// The same with an effect brush, or one that shows what is outside of the window.
 void paint_effect(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity) {
-    auto l = b.ref(effects::List), values = b.ref(effects::Values);
+    const bool plain = b.type != kEffectBrush;
+    auto l = plain ? nullptr : b.ref(effects::List), values = plain ? nullptr : b.ref(effects::Values);
     u32 n = 0;
     const u8* p = l ? l->bytes(list::Section, list::Offset, list::Size, n) : nullptr;
     auto out = std::make_shared<Brushed>();
     Effect& e = out->effect;
-    if (!p || !m.flat() || !e.read({p, n})) return;
+    if (!m.flat() || (!plain && (!p || !e.read({p, n})))) return;
     for (u32 i = 0; values && i < e.names.size(); ++i)
         if (auto v = values->buffers.find(i); v != values->buffers.end()) {
             std::vector<float> now(v->second.size() / 4);
@@ -1653,20 +1764,26 @@ void paint_effect(Canvas& cv, const Resource& b, float w, float h, const Matrix&
     const Matrix back{turned.d / det, -turned.b / det, -turned.c / det, turned.a / det, (m.y * turned.c - m.x * turned.d) / det,
                       (m.x * turned.b - m.y * turned.a) / det};
     auto around = [](const Box& q) { return Rect{i32(std::floor(q.l)), i32(std::floor(q.t)), i32(std::ceil(q.r)), i32(std::ceil(q.b))}; };
-    const float reach = e.reach() * std::max(across, down) + 2;
+    const float reach = plain ? 0 : e.reach() * std::max(across, down) + 2;
     auto with = [&](Box q) { return Box{q.l - reach, q.t - reach, q.r + reach, q.b + reach}; };
     const Box all{0, 0, w * across, h * down};
     const Box seen = within(all, with(moved(clip, back)));  // no more of it than can be seen
     if (seen.empty() || seen.r - seen.l > 16384 || seen.b - seen.t > 16384) return;
     out->at = around(seen);
+    out->visual = intersect(around(moved(all, turned)), cv.window);
     Rect behind;
-    for (u32 i = 0; i < e.sources; ++i) {
+    for (u32 i = 0; i < (plain ? 1 : e.sources); ++i) {
         Brushed::Source& s = out->from.emplace_back();
         s.at = out->at;
-        auto of = b.ref(effects::Source | i);
+        const auto ref = plain ? nullptr : b.ref(effects::Source | i);
+        const Resource* const of = plain ? &b : ref.get();
         if (!of) continue;
+        if (of->type == kHostBrush || of->type == kWallpaperBrush) {
+            s.of = of->type == kHostBrush ? Brushed::Source::kBelow : Brushed::Source::kWallpaper;
+            continue;
+        }
         if (of->type == kBackdropBrush) {
-            s.behind = true;
+            s.of = Brushed::Source::kWindow;
             const Box q = moved({float(s.at.left), float(s.at.top), float(s.at.right), float(s.at.bottom)}, turned);
             behind = intersect(around(q), cv.window);
             continue;
@@ -1696,7 +1813,7 @@ void paint_effect(Canvas& cv, const Resource& b, float w, float h, const Matrix&
 
 // Paints a rectangle of that size with a brush. The clip is inside of it.
 void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity, bool inverts) {
-    if (b.type == kEffectBrush) return paint_effect(cv, b, w, h, m, clip, opacity);
+    if (b.type == kEffectBrush || b.type == kHostBrush || b.type == kWallpaperBrush) return paint_effect(cv, b, w, h, m, clip, opacity);
     const auto cut = b.type == kNineGrid ? b.ref(nine::Source) : nullptr;  // another brush, whose picture this one cuts up
     const Resource& of = cut ? *cut : b;
     const auto s = of.type == kSurfaceBrush ? of.ref(brush::Surface) : nullptr;
@@ -1900,6 +2017,112 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     leave();
 }
 
+// Brushes that show something of what is outside of the window: what they made before is still good where that looks the same.
+void look_outside(Canvas& cv, Window* w, Channel::Shown& was) {
+    was.looks = std::any_of(cv.all.begin(), cv.all.end(), [](const Picture& p) { return p.brushed && p.brushed->sees_outside(); });
+    const std::vector<Picture> made = std::exchange(was.made, {}), to_make = std::exchange(was.to_make, {});
+    if (!was.looks) return;
+    Display& d = display();
+    d.looked_behind = true;
+    const u32 now = d.changed.seq, n = now - was.seen;
+    const Rect screen{0, 0, d.w, d.h};
+    cv.x = w->client().left - cv.window.left, cv.y = w->client().top - cv.window.top;
+    const bool known = was.x == cv.x && was.y == cv.y && n <= std::size(d.changes);
+    Rect changed = known ? Rect{} : screen;
+    for (u32 i = was.seen; known && i != now; ++i) changed = unite(changed, d.changes[i % std::size(d.changes)]);
+    was.seen = now, was.x = cv.x, was.y = cv.y;
+    const bool hidden = !really_visible(w);
+    bool may = false;
+    for (const Window* k = w; g_transparency && k && !may; k = k->top_level() ? nullptr : k->parent()) may = k->looks_behind;
+
+    // So far something further away is in the blur.
+    constexpr i32 kFar = 96;
+    auto needs = [&](const Picture& p) {
+        const Rect r = intersect(p.brushed->visual, {p.at.left - kFar, p.at.top - kFar, p.at.right + kFar, p.at.bottom + kFar});
+        return p.brushed->sees(Brushed::Source::kBelow) && may ? offset(r, cv.x, cv.y) : Rect{};
+    };
+    Rect all;
+    for (const Picture& p : cv.all) {
+        if (!p.brushed || !p.brushed->sees_outside()) continue;
+        Brushed& b = *p.brushed;
+        for (const std::vector<Picture>* list : {&std::as_const(was.all), &made})
+            for (const Picture& o : *list) {
+                if (!o.brushed || !o.brushed->made || !o.same_but_for_pixels(p)) continue;
+                if (b.made && i32(o.brushed->seen - b.seen) < 0) continue;  // another thread was faster with a newer one
+                b.saw = o.brushed->saw, b.seen = o.brushed->seen, b.made = o.brushed->made, b.made_at = o.brushed->made_at;
+                if (list == &made) cv.part = unite(cv.part, p.at);
+            }
+        if (const Rect r = needs(p); !b.made || (!hidden && !intersect(changed, r).empty())) all = unite(all, r);
+    }
+    static auto& pixels = *new Pixels;  // as many as the screen has, but most are never used
+    static size_t count = 0;
+    all = intersect(all, screen);
+    if (!all.empty()) {
+        if (const size_t n = size_t(d.w) * size_t(d.h); count < n) pixels = Pixels(count = n);
+        compose_below(w->top(), all, pixels.data());
+    }
+    if (!changed.empty() || wallpaper().raw.px.empty()) wallpaper().look();
+    for (const Picture& p : cv.all) {
+        if (!p.brushed || !p.brushed->sees_outside()) continue;
+        Brushed& b = *p.brushed;
+        const Rect r = needs(p), there = intersect(r, screen);
+        u64 saw = 0xCBF29CE484222325;
+        auto add = [&](u64 v) { saw = (saw ^ v) * 0x100000001B3, saw ^= saw >> 29; };
+        add(may);
+        if (b.sees(Brushed::Source::kWallpaper)) {
+            add(u64(u32(cv.x)) << 32 | u32(cv.y));
+            for (const u32 c : wallpaper().raw.px) add(c);
+        }
+        if (b.made && (hidden || (intersect(changed, r).empty() && !b.sees(Brushed::Source::kWallpaper)))) {
+            for (const Picture& o : to_make)  // nobody has begun with it yet
+                if (o.same_but_for_pixels(p) && i32(o.brushed->seen - b.seen) > 0) was.to_make.push_back(o);
+            continue;
+        }
+        b.wall = wallpaper().soft;
+        if (!there.empty() && !r.empty()) {
+            b.below = Image::of(offset(there, -cv.x, -cv.y));
+            for (i32 y = there.top; y < there.bottom; ++y) {
+                const u32* const s = pixels.data() + size_t(y) * size_t(d.w) + size_t(there.left);
+                u32* const o = b.below.row(y - cv.y);
+                for (i32 x = 0; x < there.width(); ++x) add(o[x] = s[x] | 0xFF000000);
+            }
+        }
+        if (b.made && b.saw != saw) {
+            Picture& later = was.to_make.emplace_back(p);
+            later.brushed = std::make_shared<Brushed>(b), later.brushed->saw = saw, later.brushed->seen = now, later.brushed->made = nullptr;
+            continue;
+        }
+        b.seen = now;
+        if (b.made) continue;
+        b.saw = saw;
+        cv.part = unite(cv.part, p.at);
+    }
+}
+
+bool Channel::make_anew() {
+    struct One {
+        u64 hwnd;
+        i32 x, y;
+        std::vector<Picture> all;
+    };
+    std::vector<One> jobs;
+    {
+        std::lock_guard lk(mu);
+        for (auto& [hwnd, s] : shown)
+            if (!s.to_make.empty()) jobs.push_back({hwnd, s.x, s.y, std::exchange(s.to_make, {})});
+    }
+    for (One& j : jobs)
+        for (Picture& p : j.all) {
+            Canvas cv{nullptr, 0, 0, display_clock()};
+            cv.x = j.x, cv.y = j.y;
+            make(cv, p);
+        }
+    std::lock_guard lk(mu);
+    for (One& j : jobs)
+        if (auto s = shown.find(j.hwnd); s != shown.end()) s->second.made = std::move(j.all);
+    return !jobs.empty();
+}
+
 bool Channel::draw() {
     UserGuard user;  // first, as in every service that comes here
     std::lock_guard lk(mu);
@@ -1975,6 +2198,7 @@ bool Channel::draw() {
             if (own.px != before->second.own.px)
                 for (const Picture& p : cv.all) cv.part = p.behind.empty() ? cv.part : unite(cv.part, p.at);
         }
+        look_outside(cv, w, before->second);
         // Where something is different that an effect brush is in front of, all of what it shows can be, and it needs all of what it sees.
         for (bool more = true; more;) {
             more = false;
@@ -2016,7 +2240,7 @@ bool Channel::draw() {
             for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cv.w + cv.part.left, cv.part.width(), 0);
         put_all(cv, cv.all, first_put);
         let_go(cv.all);
-        before->second = {std::move(cv.all), around, std::move(own)};
+        before->second.all = std::move(cv.all), before->second.around = around, before->second.own = std::move(own);
         cv.part = {cv.part.left - around, cv.part.top - around, cv.part.right - around, cv.part.bottom - around};
         Rect r{cx, cy, 0, 0};
         for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
@@ -2031,12 +2255,19 @@ bool Channel::draw() {
             std::memcpy(was + a, now + a, size_t(b - a) * 4);
             r = {std::min(r.left, a), std::min(r.top, y), std::max(r.right, b), y + 1};
         }
+        Shown& has = before->second;
+        const bool current = has.seen == display().changed.seq;
         if (r.bottom > r.top) damage({w->client().left + r.left, w->client().top + r.top, w->client().left + r.right, w->client().top + r.bottom});
+        if (!has.looks) continue;
+        if (current) has.seen = display().changed.seq;  // its own picture is not below it
+        t_looked = kLooks | std::min(has.seen, t_looked ? u32(t_looked) : ~0u);
     }
     return moves;
 }
 
 // Draws everything again; while something moves, sixty times a second. `done` hears of it with the next of these frames.
+void look_on();
+
 void redraw(std::shared_ptr<Event> done = nullptr) {
     std::vector<std::shared_ptr<Channel>> all;
     {
@@ -2046,9 +2277,19 @@ void redraw(std::shared_ptr<Event> done = nullptr) {
             if (auto s = c.lock()) all.push_back(s);
     }
     bool moves = false;
-    t_drawing = true;
+    // Asked for now and then, and before any lock is held.
+    static std::atomic<u64> asked{0};
+    if (const u64 now = now_ms(); !asked || (g_looked && now - asked > 1000)) asked = now, g_transparency = transparency_effects();
+    t_drawing = true, t_looked = 0;
     for (auto& c : all) moves |= c->draw();
-    t_drawing = false;
+    bool more = false;
+    if (t_looked)
+        for (auto& c : all)
+            if (c->make_anew()) more = true, moves |= c->draw();
+    // What was behind them may be different by now, again.
+    if (t_drawing = false; more) t_looked = kLooks | (u32(t_looked) - 1);
+    g_looked = t_looked;
+    if (t_looked) look_on();
     std::lock_guard lk(g_mu);
     g_moving = moves;
     if (done) g_done.push_back(std::move(done));
@@ -2071,6 +2312,31 @@ void redraw(std::shared_ptr<Event> done = nullptr) {
                 for (auto& e : told) e->set(true);
             }
             if (moving) redraw();
+        }
+    }).detach();
+}
+
+// Draws again whenever something changes on the screen, by any program, while a window shows something of what is behind it. That
+// holds the others up: two thirds of the time are theirs.
+void look_on() {
+    static std::atomic<bool> there{false};
+    if (there.exchange(true)) return;
+    std::thread([] {
+        ShmEvent& changed = display().changed;
+        for (;;) {
+            const u64 looked = g_looked;
+            if (!looked) {
+                there = false;
+                if (!g_looked || there.exchange(true)) return;
+                continue;
+            }
+            if (u32(looked) == changed.seq) {
+                changed.wait(u32(looked), 60'000);
+                continue;
+            }
+            const u64 began = display_clock();
+            redraw();
+            std::this_thread::sleep_for(std::chrono::nanoseconds(std::max(picture_time(), (display_clock() - began) * 2)));
         }
     }).detach();
 }
@@ -2321,16 +2587,21 @@ NTSYS(NtDCompositionWaitForCompositorClock) {
 }
 NTSYS(NtDCompositionSynchronize) { return st::SUCCESS; }
 
-// NtDCompositionGetFrameStatistics({last frame, rate {Hz, 1}, now, frequency, next frame}* out, ...)
+// NtDCompositionGetFrameStatistics({last frame, rate {Hz, 1}, now, frequency, next frame}* out, {levels of Direct3D (two), whether
+// effects are slow, whether there are any, 0}* out or null)
 NTSYS(NtDCompositionGetFrameStatistics) {
-    if (u64 p = c.arg(0)) {
-        u64 now = performance_counter(), second = performance_frequency(), frame = second / refresh_rate();
-        *gp<u64>(p) = now / frame * frame;
-        *gp<u32>(p + 8) = refresh_rate();
-        *gp<u32>(p + 0xC) = 1;
-        *gp<u64>(p + 0x10) = now;
-        *gp<u64>(p + 0x18) = second;
-        *gp<u64>(p + 0x20) = (now / frame + 1) * frame;
+    const u64 p = c.arg(0);
+    if (!p) return st::INVALID_PARAMETER;
+    u64 now = performance_counter(), second = performance_frequency(), frame = second / refresh_rate();
+    *gp<u64>(p) = now / frame * frame;
+    *gp<u32>(p + 8) = refresh_rate();
+    *gp<u32>(p + 0xC) = 1;
+    *gp<u64>(p + 0x10) = now;
+    *gp<u64>(p + 0x18) = second;
+    *gp<u64>(p + 0x20) = (now / frame + 1) * frame;
+    if (c.arg(1)) {
+        const u32 can[5]{0xC100, 0xC100, !gpu_enabled(), 1, 0};
+        std::memcpy(gp<void>(c.arg(1)), can, sizeof can);
     }
     return st::SUCCESS;
 }
