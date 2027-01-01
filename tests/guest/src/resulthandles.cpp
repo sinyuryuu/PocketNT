@@ -24,13 +24,15 @@ struct Channel {
         BOOLEAN gone;
         return service<LONG(NTAPI*)(HANDLE, DWORD, DWORD*, BOOLEAN*)>("NtDCompositionProcessChannelBatchBuffer")(h, size, &done, &gone);
     }
+    // A handle has 64 bits in a command, in those of 32-bit programs, too.
+    void handle(DWORD at, HANDLE h) { batch[at] = HandleToULong(h), batch[at + 1] = 0; }
     LONG words(DWORD a, DWORD b, DWORD c = 0, DWORD d = 0, DWORD e = 0, DWORD size = 16) { return batch[0] = a, batch[1] = b, batch[2] = c, batch[3] = d, batch[4] = e, say(size); }
     LONG visual(DWORD id) { return words(2, id, kVisual); }
     LONG drop(DWORD id) { return words(4, id, 0, 0, 0, 8); }
     LONG refer(DWORD id, DWORD what, DWORD other) { return words(16, id, what, other); }
     LONG child(DWORD id, DWORD other) { return words(20, id, other, 1, 0, 20); }
     LONG number(DWORD id, DWORD what, float v) { return words(12, id, what, *reinterpret_cast<DWORD*>(&v)); }
-    LONG open(DWORD id, HANDLE of, DWORD type, DWORD place) { return batch[0] = 3, batch[1] = id, *reinterpret_cast<HANDLE*>(batch + 2) = of, batch[4] = type, batch[5] = place, say(24); }
+    LONG open(DWORD id, HANDLE of, DWORD type, DWORD place) { return batch[0] = 3, batch[1] = id, handle(2, of), batch[4] = type, batch[5] = place, say(24); }
     LONG clip(DWORD id, float l, float t, float r, float b) {
         batch[0] = 15, batch[1] = id, batch[2] = kClip, batch[3] = 16;
         const float v[4] = {l, t, r, b};
@@ -39,12 +41,12 @@ struct Channel {
     }
     void surface(DWORD id, HANDLE of) {
         words(2, id, kSurface);
-        batch[0] = 13, batch[1] = id, batch[2] = batch[3] = 0, *reinterpret_cast<HANDLE*>(batch + 4) = of;
+        batch[0] = 13, batch[1] = id, batch[2] = batch[3] = 0, handle(4, of);
         say(24);
     }
     LONG commit() {
         DWORD id, more;
-        const LONG s = service<LONG(NTAPI*)(HANDLE, DWORD*, DWORD*, DWORD64, DWORD64, DWORD64, DWORD64, DWORD64)>("NtDCompositionCommitChannel")(h, &id, &more, 0, 0, 0, 0, 0);
+        const LONG s = service<LONG(NTAPI*)(HANDLE, DWORD*, DWORD*, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR)>("NtDCompositionCommitChannel")(h, &id, &more, 0, 0, 0, 0, 0);
         if (s) printf("(commit %08lx) ", s);
         return s;
     }
@@ -68,13 +70,14 @@ static HANDLE handle_of(Channel& c, const char* what, DWORD id, DWORD a = 0x8000
     c.batch[0] = 9, c.batch[1] = id, c.batch[2] = a, c.batch[3] = b;
     const LONG s = c.say(16);
     const bool written = c.batch[2] != a || c.batch[3] != b;
-    const HANDLE h = written ? *reinterpret_cast<HANDLE*>(c.batch + 2) : nullptr;
+    const HANDLE h = written ? ULongToHandle(c.batch[2]) : nullptr;
     printf("%s: %08lx, %s\n", what, s, written ? "a handle is there" : "nothing is there");
     if (h) about(h);
     return h;
 }
 
 int main() {
+    setvbuf(stdout, nullptr, _IONBF, 0);
     constexpr DWORD kResult = 186;  // where a visual is drawn to, for others
     Channel c;
     printf("one for others: %08lx\n", c.words(2, 1, kResult, 1));
