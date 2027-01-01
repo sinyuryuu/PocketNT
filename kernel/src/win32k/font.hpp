@@ -4,6 +4,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -24,6 +25,8 @@ struct FontSignature {
     u32 usb[4];
     u32 csb[2];
 };
+
+class FontCode;
 
 // The path of a font that a program has in memory: this and a descriptor.
 constexpr std::string_view kFontInMemory = "/proc/self/fd/";
@@ -60,6 +63,19 @@ public:
     // The glyph's contours in font units (y up).
     bool outline(u16 g, std::vector<std::vector<Point>>& contours, int depth = 0) const;
     i32 advance_units(u16 g) const;
+    i32 left_units(u16 g) const;
+    // Where the data of a glyph is, and how much.
+    u32 glyph_offset(u16 g, u32& len) const;
+    // The points of a glyph that is not made of others, and after which each contour ends; returns where its instructions are (their
+    // length comes before them).
+    u32 points(u32 glyph, std::vector<Point>& pts, std::vector<u16>& ends) const;
+    // Another glyph that one is made of: how it is turned and sized, and its offset, or without bit 1 two points that meet.
+    struct Part {
+        u16 flags, glyph;
+        i32 dx, dy;
+        float xx = 1, xy = 0, yx = 0, yy = 1;
+    };
+    Part part(u32& at) const;
     // A table by its tag ('cmap' = 0x636d6170), or the whole file for 0, and for 'ttcf' in a collection.
     bool table(u32 tag, u32& offset, u32& length) const;
     // Runs of characters the font has: {first, count}.
@@ -79,7 +95,8 @@ private:
     u16 num_hmetrics_ = 0;
     bool long_loca_ = false;
 
-    u32 glyph_offset(u16 g, u32& len) const;
+    mutable std::once_flag code_read_;
+    mutable std::unique_ptr<FontCode> code_;
     void read_names(u32 name);
 };
 

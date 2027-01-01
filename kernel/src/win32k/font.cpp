@@ -17,6 +17,7 @@
 #include "../boot.hpp"
 #include "../log.hpp"
 #include "../nls.hpp"
+#include "fontcode.hpp"
 
 namespace pn::win32k {
 
@@ -242,45 +243,73 @@ i32 FontFile::advance_units(u16 g) const {
     return u16_(hmtx_ + 4 * i);
 }
 
+i32 FontFile::left_units(u16 g) const {
+    return g < num_hmetrics_ ? i16_(hmtx_ + 4 * g + 2) : i16_(hmtx_ + 4 * num_hmetrics_ + 2 * (g - num_hmetrics_));
+}
+
+u32 FontFile::points(u32 o, std::vector<Point>& pts, std::vector<u16>& last) const {
+    i16 ncont = i16_(o);
+    u32 ends = o + 10;
+    u16 npts = ncont ? u16_(ends + 2 * (ncont - 1)) + 1 : 0;
+    u32 code = ends + 2 * ncont + 2;
+    u32 p = code + u16_(code - 2);
+    std::vector<u8> flags(npts);
+    for (u16 i = 0; i < npts;) {
+        u8 fl = b(p++);
+        flags[i++] = fl;
+        if (fl & 8) {
+            u8 rep = b(p++);
+            while (rep-- && i < npts) flags[i++] = fl;
+        }
+    }
+    pts.resize(npts);
+    i32 v = 0;
+    for (u16 i = 0; i < npts; ++i) {
+        u8 fl = flags[i];
+        if (fl & 2) { u8 d = b(p++); v += (fl & 0x10) ? d : -i32(d); }
+        else if (!(fl & 0x10)) { v += i16_(p); p += 2; }
+        pts[i].x = static_cast<float>(v);
+        pts[i].on = fl & 1;
+    }
+    v = 0;
+    for (u16 i = 0; i < npts; ++i) {
+        u8 fl = flags[i];
+        if (fl & 4) { u8 d = b(p++); v += (fl & 0x20) ? d : -i32(d); }
+        else if (!(fl & 0x20)) { v += i16_(p); p += 2; }
+        pts[i].y = static_cast<float>(v);
+    }
+    u16 first = 0;
+    for (i16 k = 0; k < ncont; ++k) {
+        u16 end = u16_(ends + 2 * k);
+        if (end < first || end >= npts) break;
+        last.push_back(end);
+        first = end + 1;
+    }
+    return code;
+}
+
+FontFile::Part FontFile::part(u32& p) const {
+    Part r{.flags = u16_(p), .glyph = u16_(p + 2), .dx = 0, .dy = 0};
+    p += 4;
+    if (r.flags & 1) { r.dx = i16_(p); r.dy = i16_(p + 2); p += 4; }
+    else { r.dx = static_cast<int8_t>(b(p)); r.dy = static_cast<int8_t>(b(p + 1)); p += 2; }
+    auto f2dot14 = [&](u32 q) { return i16_(q) / 16384.0f; };
+    if (r.flags & 8) { r.xx = r.yy = f2dot14(p); p += 2; }
+    else if (r.flags & 0x40) { r.xx = f2dot14(p); r.yy = f2dot14(p + 2); p += 4; }
+    else if (r.flags & 0x80) { r.xx = f2dot14(p); r.xy = f2dot14(p + 2); r.yx = f2dot14(p + 4); r.yy = f2dot14(p + 6); p += 8; }
+    return r;
+}
+
 bool FontFile::outline(u16 g, std::vector<std::vector<Point>>& out, int depth) const {
     u32 len = 0;
     u32 o = glyph_offset(g, len);
     if (!len) return true;  // an empty glyph (space)
-    i16 ncont = i16_(o);
-    if (ncont >= 0) {
-        u32 ends = o + 10;
-        u16 npts = ncont ? u16_(ends + 2 * (ncont - 1)) + 1 : 0;
-        u16 ilen = u16_(ends + 2 * ncont);
-        u32 p = ends + 2 * ncont + 2 + ilen;
-        std::vector<u8> flags(npts);
-        for (u16 i = 0; i < npts;) {
-            u8 fl = b(p++);
-            flags[i++] = fl;
-            if (fl & 8) {
-                u8 rep = b(p++);
-                while (rep-- && i < npts) flags[i++] = fl;
-            }
-        }
-        std::vector<Point> pts(npts);
-        i32 v = 0;
-        for (u16 i = 0; i < npts; ++i) {
-            u8 fl = flags[i];
-            if (fl & 2) { u8 d = b(p++); v += (fl & 0x10) ? d : -i32(d); }
-            else if (!(fl & 0x10)) { v += i16_(p); p += 2; }
-            pts[i].x = static_cast<float>(v);
-            pts[i].on = fl & 1;
-        }
-        v = 0;
-        for (u16 i = 0; i < npts; ++i) {
-            u8 fl = flags[i];
-            if (fl & 4) { u8 d = b(p++); v += (fl & 0x20) ? d : -i32(d); }
-            else if (!(fl & 0x20)) { v += i16_(p); p += 2; }
-            pts[i].y = static_cast<float>(v);
-        }
+    if (i16_(o) >= 0) {
+        std::vector<Point> pts;
+        std::vector<u16> ends;
+        points(o, pts, ends);
         u16 first = 0;
-        for (i16 k = 0; k < ncont; ++k) {
-            u16 last = u16_(ends + 2 * k);
-            if (last < first || last >= npts) break;
+        for (u16 last : ends) {
             out.emplace_back(pts.begin() + first, pts.begin() + last + 1);
             first = last + 1;
         }
@@ -289,29 +318,25 @@ bool FontFile::outline(u16 g, std::vector<std::vector<Point>>& out, int depth) c
     if (depth > 8) return false;
     // A composite: other glyphs, each placed by an offset and an optional 2x2 transform.
     u32 p = o + 10;
-    for (;;) {
-        u16 fl = u16_(p), gi = u16_(p + 2);
-        p += 4;
-        float dx, dy;
-        if (fl & 1) { dx = i16_(p); dy = i16_(p + 2); p += 4; }
-        else { dx = static_cast<int8_t>(b(p)); dy = static_cast<int8_t>(b(p + 1)); p += 2; }
-        float a = 1, bb = 0, cc = 0, d = 1;
-        auto f2dot14 = [&](u32 q) { return i16_(q) / 16384.0f; };
-        if (fl & 8) { a = d = f2dot14(p); p += 2; }
-        else if (fl & 0x40) { a = f2dot14(p); d = f2dot14(p + 2); p += 4; }
-        else if (fl & 0x80) { a = f2dot14(p); bb = f2dot14(p + 2); cc = f2dot14(p + 4); d = f2dot14(p + 6); p += 8; }
+    std::vector<Part> parts;
+    do parts.push_back(part(p)); while ((parts.back().flags & 0x20) && parts.size() < 256);
+    // Where they really go is for its instructions to say, if it has some.
+    if (!depth && (parts.back().flags & 0x100)) {
+        std::call_once(code_read_, [&] { code_ = std::make_unique<FontCode>(*this); });
+        if (code_->outline(g, out)) return true;
+    }
+    for (const Part& k : parts) {
         std::vector<std::vector<Point>> part;
-        outline(gi, part, depth + 1);
-        if (!(fl & 2)) dx = dy = 0;  // point matching: not supported, placed at the origin
+        outline(k.glyph, part, depth + 1);
+        bool offset = k.flags & 2;  // otherwise point matching: not supported, placed at the origin
         for (auto& ct : part) {
             for (auto& pt : ct) {
                 float x = pt.x, y = pt.y;
-                pt.x = a * x + cc * y + dx;
-                pt.y = bb * x + d * y + dy;
+                pt.x = k.xx * x + k.yx * y + (offset ? k.dx : 0);
+                pt.y = k.xy * x + k.yy * y + (offset ? k.dy : 0);
             }
             out.push_back(std::move(ct));
         }
-        if (!(fl & 0x20)) break;
     }
     return true;
 }
