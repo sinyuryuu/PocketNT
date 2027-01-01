@@ -214,6 +214,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `shortdib` | Bitmaps with less memory than their headers say |
 | `stackend` | The end of a stack is an exception that programs can handle |
 | `nesting` | Messages from the kernel inside each other, 60 deep |
+| `objectinfo` | `GetUserObjectInformation`: the name, the kind and the flags of a desktop, and the error when there is too little room |
 | `fixeddll` | A DLL that can be at one address only gets it |
 | `resample` | Sound at another rate than the device's: a tone comes out as loud as it went in, and no other tone with it |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |
