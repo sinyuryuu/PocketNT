@@ -12,6 +12,20 @@
   signed APK: Start, File Explorer and into a folder, Notepad with typing and saving. If one of them fails, there is no release. 0.3.2 went out
   with a File Explorer that did not open, although all other tests had passed.
 
+## Changes and releases, from 0.6.5 on
+
+The reasons are in `docs/roadmap.md` under *Compatibility: repairs that stay repaired*.
+
+- **Every repair brings a test** that fails without it. Where there can be none, the commit says why.
+- **What a test expects is what Windows does**, compared with a real Windows where the test can run there, not only what PocketNT printed.
+- **What every program depends on** (processes, threads, memory, waiting, window messages, the registry) is changed early in a version, each change in a merge of its
+  own, and only a few in one version. Such a change is tried with the set of programs before the next one is merged.
+- **Before every release, the set of about 20 programs is compared with the last release**, each kept open for some minutes, on the Pixel 10 Pro first and then on the
+  Pixel 6. A program that worked with the last release and does not with the new one stops the release. So does a clear loss of speed or a clear growth of memory.
+- **Volunteers from the groups try a version for a day before it is published.** Only an urgent repair of a few commits may leave out this day, never the
+  comparison or the basics above.
+- **A full table refuses the one request**, as Windows does. It does not end the program or the session.
+
 ## When the maintainer says "check"
 
 Go through these four places, in this order. The goal: no issue, pull request or question is left without an answer.

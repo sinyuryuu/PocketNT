@@ -351,9 +351,30 @@ What came of it: all of these but the following, and the pull requests that arri
 
 0.6.2 ended programs made with Electron, such as VS Code, and had Windows in Spanish the wrong way round. The plan for 0.6.3 has become that of 0.6.5, and so on.
 
+## Compatibility: repairs that stay repaired
+
+Windows has a long history, and one program after the other is not a way through it. Some repairs also broke what had worked: 0.6.2 had 99 commits, came
+out less than five hours after 0.6.1, and broke programs made with Electron, MetaTrader, Windows in Spanish, and the taskbar on some phones. So from 0.6.5 on
+there are four habits, in every version:
+
+1. **Compared with a real Windows.** What the guest tests expect was recorded from PocketNT itself, so they find what has changed, not what differs from
+   Windows. The same tests are to run on GitHub's computers with Windows 11 for Arm, too, and each difference goes on a list that is worked off by area, before a
+   program fails because of it. sinyuryuu works in this way already ([#1402](https://github.com/everettjf/PocketNT/issues/1402), [#1403](https://github.com/everettjf/PocketNT/issues/1403), [#1404](https://github.com/everettjf/PocketNT/issues/1404)). Those computers have 25H2, not 26H2, and how many of the
+   tests can run there has to be seen.
+2. **Compared with the version before.** About 20 programs that many people use are opened with the last release and with the new one, and kept open for some
+   minutes: does one end, how much memory does it take, how fast is it. First on the Pixel 10 Pro, then on the Pixel 6, and in part with other languages of
+   Windows and as on older phones.
+3. **Fewer changes at a time.** What every program depends on, such as processes, threads, memory, waiting and window messages, is changed early in a version, each
+   change by itself, and only a few in one version. Each repair brings a test. Volunteers try a version for a day before it is published.
+4. **The most frequent first.** Calls that are not there yet are counted over all logs that people send, and those that most programs make come first. A table of
+   a fixed size that is full refuses one request, and no longer ends a program.
+
+**Done when** a version has come out with none of the programs in that set worse than before, and the list of differences from Windows is there and gets shorter.
+
 ## 0.6.5: Microsoft 365, and the camera
 
-- **First, MetaTrader**: it started with 0.6.1, and since 0.6.2 it ends after 3 seconds as if a debugger watched it ([#1387](https://github.com/everettjf/PocketNT/issues/1387), [#1382](https://github.com/everettjf/PocketNT/issues/1382)).
+- **Before anything else**, the first two habits above are set up: the tests on a real Windows, and the comparison with 0.6.3.
+- **Then MetaTrader**, which also shows whether the comparison finds such a fault: it started with 0.6.1, and since 0.6.2 it ends after 3 seconds as if a debugger watched it ([#1387](https://github.com/everettjf/PocketNT/issues/1387), [#1382](https://github.com/everettjf/PocketNT/issues/1382)).
 - **Nothing ends because a table is full**: more than 64 processes at once ([#1399](https://github.com/everettjf/PocketNT/issues/1399)), and the table of windows, menus and cursors ([#1400](https://github.com/everettjf/PocketNT/issues/1400)). Others of a fixed size are looked through with them.
 - **Waiting between processes**: what is signaled goes to who waits for it ([#1405](https://github.com/everettjf/PocketNT/issues/1405)), together with [#1321](https://github.com/everettjf/PocketNT/issues/1321). Early in the version, as every program depends on it.
 - **Microsoft 365** installs, opens and signs in ([#935](https://github.com/everettjf/PocketNT/issues/935), [#1033](https://github.com/everettjf/PocketNT/issues/1033)), with Microsoft's own sign-in and the user's own account.
