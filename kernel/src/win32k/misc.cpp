@@ -813,6 +813,19 @@ NTSYS(NtUserGetControlColor) {
     return send_message(c, p, c.arg32(3), c.arg(2), w->hwnd);
 }
 
+// NtUserSetWindowContextHelpId(hwnd, id), and the other way: what the window's own help is, for WM_HELP
+NTSYS(NtUserSetWindowContextHelpId) {
+    Window* w = window(c.arg(0));
+    if (!w) return set_last_error(c, 1400), 0;  // ERROR_INVALID_WINDOW_HANDLE
+    w->help_id = c.arg32(1);
+    return 1;
+}
+NTSYS(NtUserGetWindowContextHelpId) {
+    Window* w = window(c.arg(0));
+    if (!w) return set_last_error(c, 1400), 0;
+    return w->help_id;
+}
+
 // NtUserGetComboBoxInfo(hwnd, COMBOBOXINFO*): the combo box answers for itself
 NTSYS(NtUserGetComboBoxInfo) {
     Window* w = window(c.arg(0));
