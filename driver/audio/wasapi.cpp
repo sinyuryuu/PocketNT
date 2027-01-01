@@ -307,17 +307,19 @@ struct Render final : Service<IAudioRenderClient> {
         if (client->asked) return AUDCLNT_E_OUT_OF_ORDER;
         if (n > client->frames - client->padding()) return AUDCLNT_E_BUFFER_TOO_LARGE;
         client->asked = n;
-        *out = client->piece.data();
+        if (n) *out = client->piece.data();
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE ReleaseBuffer(UINT32 n, DWORD flags) override {
+        constexpr DWORD kUnnamed = 0x80000000;  // Windows takes it, and plays the buffer even if it is also said to be silent
+        if (!client->asked) return n ? AUDCLNT_E_OUT_OF_ORDER : S_OK;
+        if (flags & ~(AUDCLNT_BUFFERFLAGS_SILENT | kUnnamed)) return E_INVALIDARG;  // and the program still has the buffer
         if (!n) {
             client->asked = 0;
             return S_OK;
         }
-        if (!client->asked) return AUDCLNT_E_OUT_OF_ORDER;
         if (n > client->asked) return AUDCLNT_E_INVALID_SIZE;
-        client->stream.write(flags & AUDCLNT_BUFFERFLAGS_SILENT ? nullptr : client->piece.data(), n);
+        client->stream.write(flags == AUDCLNT_BUFFERFLAGS_SILENT ? nullptr : client->piece.data(), n);
         client->asked = 0;
         return S_OK;
     }

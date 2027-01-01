@@ -1,6 +1,14 @@
 mix format: 48000 Hz, 2 channels, 32 bits
 WASAPI: ok
 position: 1.0 s
+a buffer of no frames: 00000000, nowhere
+released with flag 1: 80070057, 0 frames to play; another buffer: 88890007; released as silence: 00000000
+released with flag 4: 80070057, 0 frames to play; another buffer: 88890007; released as silence: 00000000
+released with flag 100: 80070057, 0 frames to play; another buffer: 88890007; released as silence: 00000000
+released without a buffer: 88890007, no frames 00000000
+released with flag 2: silent
+released with flag 80000000: played
+released with flag 80000002: played
 waveOut: ok
 close: 0
 PlaySound: ok
