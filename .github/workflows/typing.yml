@@ -34,17 +34,17 @@ jobs:
       - name: Install Windows
         working-directory: PocketNT-linux-x64
         run: ./setup.sh --accept-license > /dev/null
-      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -yq --no-install-recommends xvfb weston fontconfig fonts-dejavu-core libxcursor1 libxi6 libxrandr2 libxss1 libxfixes3 libxkbcommon0 libdecor-0-0 > /dev/null
+      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -yq --no-install-recommends xvfb weston fontconfig fonts-dejavu-core libxcursor1 libxi6 libxrandr2 libxss1 libxfixes3 libxkbcommon0 libdecor-0-0 gdb > /dev/null
       - name: As it is
         working-directory: PocketNT-linux-x64
-        env: {KEEP: "${{ runner.temp }}/pictures", NAME: plain, TIMES: 90}
-        run: mkdir -p "$KEEP"; WAYLAND=1 ../source/scripts/typing_again.sh .
+        env: {KEEP: "${{ runner.temp }}/pictures"}
+        run: mkdir -p "$KEEP"; ../source/scripts/again.sh 1020 plain
       - name: While the computer is very busy
         working-directory: PocketNT-linux-x64
-        env: {KEEP: "${{ runner.temp }}/pictures", NAME: busy, TIMES: 15}
+        env: {KEEP: "${{ runner.temp }}/pictures"}
         run: |
-          for i in $(seq 32); do (while :; do :; done) & done
-          WAYLAND=1 ../source/scripts/typing_again.sh .
+          for i in $(seq 24); do (while :; do :; done) & done
+          ../source/scripts/again.sh 420 busy
           kill $(jobs -p)
       - uses: actions/upload-artifact@v4
         if: always()

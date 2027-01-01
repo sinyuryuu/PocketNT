@@ -59,7 +59,14 @@ ends() {  # within so many seconds, and nothing of it still runs
         sleep 0.1
     done
     echo "   it has not ended"
-    kill "$pid"; wait "$pid" 2>/dev/null; pid=
+    local at=$KEEP/hung-$(date +%H%M%S) p; mkdir -p "$at"; cp "$work/out" "$work/err" "$at/"; cp "$work"/*.png "$at/" 2>/dev/null
+    ls -l "$dir"/rootfs/*.txt; echo "load $(cat /proc/loadavg)"; tail -6 "$work/out" | cut -c1-200
+    for p in $(pgrep -f "$dir/rootfs|pocketnt|zygote"); do
+        echo "== $p $(tr '\0' ' ' </proc/$p/cmdline | cut -c1-150)"
+        sudo timeout 30 gdb -p $p -batch -ex 'thread apply all bt 12' >"$at/$p.txt" 2>&1
+        grep -E '^(Thread|#)' "$at/$p.txt" | head -40 | cut -c1-170
+    done
+    kill -9 "$pid"; wait "$pid" 2>/dev/null; pid=
     return 1
 }
 text_of() { tr -d '\r' <"$dir/rootfs/$1"; }
