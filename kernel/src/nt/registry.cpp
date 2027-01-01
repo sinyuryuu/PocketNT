@@ -280,7 +280,9 @@ NTSYS(NtCreateKey) {
     if (attributes_of(c.arg(2)) & OBJ_OPENLINK) options |= reg::OPTION_OPEN_LINK;
     std::shared_ptr<RegNode> n;
     bool created = false;
+    RegistryLock lk;  // nobody sees it without its security
     s = reg_create(path, options, cls, n, created);
+    if (created) secure_new_key(*n, gp<ObjectAttributes>(c.arg(2))->SecurityDescriptor);
     PN_TRACE("    key %s -> %08x%s", narrow(path).c_str(), s, created ? " (created)" : "");
     if (!nt_success(s)) return s;
     *gp<u64>(c.arg(0)) = open_handle(n, c.arg32(1), attributes_of(c.arg(2)));
@@ -295,8 +297,10 @@ NTSYS(NtCreateKeyTransacted) {
     if (!nt_success(s)) return s;
     std::shared_ptr<RegNode> n;
     bool created = false;
+    RegistryLock lk;
     s = reg_create(path, c.arg32(5), c.arg(4) ? read_ustr(c.arg(4)) : std::u16string(), n, created);
     if (!nt_success(s)) return s;
+    if (created) secure_new_key(*n, gp<ObjectAttributes>(c.arg(2))->SecurityDescriptor);
     *gp<u64>(c.arg(0)) = open_handle(n, c.arg32(1), attributes_of(c.arg(2)));
     if (c.arg(7)) *gp<u32>(c.arg(7)) = created ? 1 : 2;
     return st::SUCCESS;
