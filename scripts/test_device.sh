@@ -104,6 +104,7 @@ if command -v zig >/dev/null; then
     guest langswitch -luser32
     guest pictures -luser32 -lgdi32
     guest copyformats -luser32 -lgdi32 -lole32
+    guest copylate -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
     guest dropfiles -luser32 -lshell32

@@ -19,6 +19,7 @@ struct ClipItem {
     bool from_phone = false;
     bool global = false;
     bool delayed = false;  // the owner renders it when asked
+    bool asked = false;    // it has been
     bool made = false;     // here, from what the program gave
     i32 bmp_w = 0, bmp_h = 0;  // CF_BITMAP: its pixels, since GDI objects belong to a process
     svector<u32> pixels;
@@ -31,6 +32,7 @@ struct Clip {
     u64 viewer = 0;
     svector<u64> listeners;
     u32 sequence = 1;
+    u32 rendered = 0;  // what came since without a new number, as it was asked for
     bool changed = false;
     bool closed = true;  // since it was emptied. Only then are there formats that Windows makes of others
 };
@@ -180,15 +182,22 @@ Picture smaller(Picture p, double most) {
     return q;
 }
 
-void put(ClipItem* n) {
-    std::erase_if(clip().items, [n](ClipItem* i) {
+// An answer to WM_RENDERFORMAT is no change: the number stays, and nobody is told.
+void put(ClipItem* n, bool opened = true) {
+    bool answer = false;
+    std::erase_if(clip().items, [&](ClipItem* i) {
         if (i->format != n->format && !(i->made && is_picture(i->format) && is_picture(n->format))) return false;
+        if (i->format == n->format && i->asked && !n->delayed && (i->delayed || !opened)) answer = n->asked = true;
         drop(i);
         return true;
     });
     clip().items.push_back(n);
-    ++clip().sequence;
-    clip().changed = true;
+    if (answer) {
+        ++clip().rendered;
+    } else {
+        ++clip().sequence;
+        clip().changed = true;
+    }
     display().ev.notify_all();
 }
 
@@ -240,18 +249,39 @@ void close() {
     display().ev.notify_all();
 }
 
+// What nobody will render any more
+void drop_delayed() {
+    const bool any = std::erase_if(clip().items, [](ClipItem* i) {
+        if (!i->delayed) return false;
+        drop(i);
+        return true;
+    });
+    if (!any) return;
+    if (!source(13))
+        std::erase_if(clip().items, [](ClipItem* i) {
+            if (i->format != 16 || !i->made) return false;
+            drop(i);
+            return true;
+        });
+    ++clip().sequence;
+    clip().changed = true;
+    display().ev.notify_all();
+    if (!clip().open_thread) announce();
+}
+
 }  // namespace
 
-u32 clipboard_sequence() { return clip().sequence; }
+u32 clipboard_sequence() { return clip().sequence + clip().rendered; }
+
+// A thread's windows go with it, and are not asked any more.
+void clipboard_owner_gone() {
+    if (session_has(SLOT_CLIPBOARD) && !window(clip().owner)) drop_delayed();
+}
 
 void clipboard_gone(u32 pid) {
     Clip& k = clip();
     if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) k.open_thread = 0, close();
-    std::erase_if(k.items, [](ClipItem* i) {
-        if (!i->delayed || window(clip().owner)) return false;
-        drop(i);
-        return true;
-    });
+    clipboard_owner_gone();
     std::erase_if(k.listeners, [](u64 h) { return !window(h); });
 }
 
@@ -314,6 +344,30 @@ void clipboard_set_image(const std::string& line) {
     clip().owner = 0;
     put(i);
     announce();
+}
+
+// The outside cannot ask later, when somebody pastes there, so it does at once. The answer comes as a change. False: not now.
+bool clipboard_ask() {
+    Clip& k = clip();
+    if (k.open_thread) return false;
+    for (u32 f : {13u, 8u}) {
+        ClipItem* i = source(f);
+        if (!i || !i->delayed) continue;
+        i->asked = true;
+        send_notify(window(k.owner), 0x305 /*WM_RENDERFORMAT*/, i->format, 0);
+        break;
+    }
+    return true;
+}
+
+// The window goes: it gives now what it has only promised.
+void clipboard_owner_goes(Call& c, Window* w) {
+    if (!session_has(SLOT_CLIPBOARD) || clip().owner != w->hwnd) return;
+    const auto& all = clip().items;
+    if (std::none_of(all.begin(), all.end(), [](ClipItem* i) { return i->delayed; })) return;
+    const u64 h = w->hwnd;
+    send_message(c, w, 0x306 /*WM_RENDERALLFORMATS*/, 0, 0);
+    if (clip().owner == h) drop_delayed();
 }
 
 bool clipboard_text(std::u16string& s) {
@@ -390,6 +444,7 @@ NTSYS(NtUserCloseClipboard) {
     k.open_thread = 0;
     k.open_window = 0;
     close();
+    if (k.changed) display().ev.notify_all();
     announce();
     return 1;
 }
@@ -448,7 +503,7 @@ NTSYS(NtUserSetClipboardData) {
             i->bmp_h = b->height;
             for (i32 y = 0; y < b->height; ++y) i->pixels.insert(i->pixels.end(), b->row(y), b->row(y) + b->width);
         }
-    put(i);
+    put(i, k.open_thread == w32(c).tid);
     return 1;
 }
 
@@ -462,6 +517,7 @@ NTSYS(NtUserGetClipboardData) {
     ClipItem* i = source(c.arg32(0));
     if (i && i->delayed) {
         u32 f = i->format;
+        i->asked = true;
         if (Window* o = window(k.owner)) send_message(c, o, 0x305 /*WM_RENDERFORMAT*/, f, 0, 5000);
         i = find(f);
         if (i && i->delayed) i = nullptr;

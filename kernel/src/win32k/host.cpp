@@ -1082,7 +1082,11 @@ struct Outside {
             clip = clipboard_sequence();
             std::u16string s;
             if (auto image = clipboard_image(); !image.empty()) out.push_back(std::move(image));
-            else if (clipboard_text(s) && s.size() < 100000) out.push_back("p " + escape(s));
+            else if (clipboard_text(s)) {
+                if (s.size() < 100000) out.push_back("p " + escape(s));
+            } else if (!clipboard_ask()) {
+                clip = 0;  // once it is closed
+            }
         }
         i32 n = 0;
         std::map<u64, Known> now;
