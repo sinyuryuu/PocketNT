@@ -2582,7 +2582,8 @@ NTSYS(NtDCompositionWaitForCompositorClock) {
     std::vector<std::shared_ptr<pn::Object>> objects;
     if (!resolve_wait_objects(h, n, objects)) return st::INVALID_HANDLE;
     const u64 next = picture_time() - display_clock() % picture_time(), most = u64(limit) * 1'000'000;
-    const NTSTATUS s = wait_any(c, objects, -i64(std::min(next, most) / 100 + 1));
+    // The next picture comes when the screen has it, not when Windows' clock ticks.
+    const NTSTATUS s = wait_any(c, objects, -i64(std::min(next, most) / 100 + 1), next <= most);
     return s == st::TIMEOUT && next <= most ? NTSTATUS(n) : s;
 }
 NTSYS(NtDCompositionSynchronize) { return st::SUCCESS; }
