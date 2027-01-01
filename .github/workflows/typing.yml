@@ -1,0 +1,55 @@
+# Only for a question: does the check `typing` (scripts/test_linux_app.sh) under Wayland hang more often with #1322 than without?
+# The same programs as their own runs built, both on bca8a494. Not for merging.
+name: Typing again and again
+on:
+  push:
+    branches: [try/linux-typing]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  typing:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [with, without]
+        part: [1, 2, 3, 4]
+        include:
+          - {what: with, run: 53153519049}     # fix/context-reporting, fe0603df
+          - {what: without, run: 53169267412}  # fix/adreno-676-tiles, dbae314b: another file of the GPU only, which this does not use
+    name: ${{ matrix.what }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      POCKETNT_NO_COUNTER: 1
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: source}
+      - uses: actions/download-artifact@v4
+        with:
+          name: PocketNT-linux-x64
+          run-id: ${{ matrix.run }}
+          github-token: ${{ github.token }}
+      - run: tar -xzf PocketNT-*-linux-x64.tar.gz && sha256sum PocketNT-linux-x64/pocketnt && nproc
+      - name: Install Windows
+        working-directory: PocketNT-linux-x64
+        run: ./setup.sh --accept-license > /dev/null
+      - run: sudo apt-get update -q > /dev/null && sudo apt-get install -yq --no-install-recommends xvfb weston fontconfig fonts-dejavu-core libxcursor1 libxi6 libxrandr2 libxss1 libxfixes3 libxkbcommon0 libdecor-0-0 > /dev/null
+      - name: As it is
+        working-directory: PocketNT-linux-x64
+        env: {KEEP: "${{ runner.temp }}/pictures", NAME: plain, TIMES: 90}
+        run: mkdir -p "$KEEP"; WAYLAND=1 ../source/scripts/typing_again.sh .
+      - name: While the computer is very busy
+        working-directory: PocketNT-linux-x64
+        env: {KEEP: "${{ runner.temp }}/pictures", NAME: busy, TIMES: 15}
+        run: |
+          for i in $(seq 32); do (while :; do :; done) & done
+          WAYLAND=1 ../source/scripts/typing_again.sh .
+          kill $(jobs -p)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.what }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/pictures
+          if-no-files-found: ignore
+          retention-days: 3
