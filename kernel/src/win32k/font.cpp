@@ -504,7 +504,7 @@ std::shared_ptr<FontFile> load(const char* file, u32 index) {
     for (auto& have : all_fonts()) {
         std::string base = have->path.substr(have->path.rfind('/') + 1);
         for (auto& ch : base) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        if (base == name && have->index == index && !have->removed) f = have;
+        if (base == name && have->index == index && have->there()) f = have;
     }
     if (!f) PN_INFO("[font] cannot load %s", file);
     g_files[key] = f;
@@ -613,31 +613,41 @@ static std::vector<std::shared_ptr<FontFile>>& font_list() {
             for (u32 i = 1; i < count && i < 16; ++i)
                 if (auto f = FontFile::open(rp.host + "/" + n, i)) fonts.push_back(f);
         }
+        for (auto& f : fonts) f->windows = true;
     });
     return fonts;
 }
 const std::vector<std::shared_ptr<FontFile>>& all_fonts() { return font_list(); }
 
-int add_fonts(const std::string& host_path) {
-    static std::mutex mu;
-    std::lock_guard lk(mu);
+static std::mutex g_added_mu;
+
+int add_fonts(const std::string& host_path, u32 flags) {
+    std::lock_guard lk(g_added_mu);
     auto& list = font_list();
+    const u32 way = flags >> 4 & 3;
     int n = 0;
     for (auto& f : list)
-        if (f->path == host_path) f->removed = false, ++n;
+        if (f->path == host_path) ++f->added[way], ++n;
     if (n) return n;
     auto first = FontFile::open(host_path, 0);
     if (!first || !first->num_glyphs || first->families.empty()) return 0;
     const u32 count = first->u32_(0) == 0x74746366 ? std::min(first->u32_(8), 16u) : 1;
     for (u32 i = 0; i < count && list.size() < list.capacity(); ++i)
-        if (auto f = i ? FontFile::open(host_path, i) : first) list.push_back(f), ++n;
+        if (auto f = i ? FontFile::open(host_path, i) : first) ++f->added[way], list.push_back(f), ++n;
     return n;
 }
 
-bool remove_fonts(const std::string& host_path) {
+// A font goes when it was taken back as often as it was added, in the same way. Those of Windows stay: the folder of the fonts
+// adds and takes back each of them for its picture.
+bool remove_fonts(const std::string& host_path, u32 flags) {
+    std::lock_guard lk(g_added_mu);
+    const u32 way = flags >> 4 & 3;
     bool any = false;
-    for (auto& f : font_list())
-        if (f->path == host_path && !f->removed.exchange(true)) any = true;
+    for (auto& f : font_list()) {
+        if (f->path != host_path) continue;
+        if (f->added[way] > 0) --f->added[way], any = true;
+        else if (way & 2 && f->added[way & 1] > 0) any = true;  // FR_NOT_ENUM, but it was added without: nothing happens, and it is no error
+    }
     return any;
 }
 
@@ -658,7 +668,7 @@ static std::shared_ptr<FontFile> find_family(const std::u16string& name, i32 wei
     int best_score = 0;
     std::u16string want = upcase(name[0] == u'@' ? name.substr(1) : name);
     for (auto& f : all_fonts()) {
-        if (f->removed) continue;
+        if (!f->there()) continue;
         bool match = upcase(f->full) == want;
         for (auto& n : f->families) match = match || upcase(n) == want;
         if (!match) continue;

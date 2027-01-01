@@ -45,7 +45,11 @@ public:
     std::string path;                             // on the host
     u64 written = 0;                              // the file's time, as Windows counts it
     u32 index = 0;                                // face in a collection
-    std::atomic<bool> removed{false};             // a program's own font that it took back
+    bool windows = false;                         // from C:\\Windows\\Fonts
+    // How many times the program added it, by FR_PRIVATE (1) and FR_NOT_ENUM (2).
+    std::atomic<int> added[4] = {};
+    bool there() const { return windows || added[0] > 0 || added[1] > 0 || added[2] > 0 || added[3] > 0; }
+    bool listed() const { return windows || (there() && !(added[2] > 0 || added[3] > 0)); }
     std::u16string family, style, full;           // in the system's language, else English
     std::vector<std::u16string> families;         // the family name in every language
 
@@ -125,8 +129,8 @@ std::shared_ptr<FontInstance> turned_font(const std::shared_ptr<FontInstance>& f
 // Every face in C:\\Windows\\Fonts, and after them those the program added for itself. Its order stays, as programs know a face
 // by its place.
 const std::vector<std::shared_ptr<FontFile>>& all_fonts();
-int add_fonts(const std::string& host_path);  // how many faces the file has
-bool remove_fonts(const std::string& host_path);
+int add_fonts(const std::string& host_path, u32 flags);  // how many faces the file has
+bool remove_fonts(const std::string& host_path, u32 flags);
 // The character sets (LOGFONT.lfCharSet) a font covers.
 std::vector<u8> font_charsets(const FontFile& f);
 

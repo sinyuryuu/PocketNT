@@ -1,0 +1,19 @@
+one of Windows
+   -1: no (listed, used)
+   +1: yes (listed, used) -1: yes (listed, used) -1: no (listed, used)
+   +3: yes (listed, used) -3: yes (listed, used) -3: no (listed, used)
+   +1: yes (listed, used) +1: yes (listed, used) -1: yes (listed, used) -1: yes (listed, used) -1: no (listed, used)
+one of the program's
+   -1: no (not listed, not used)
+   +1: yes (listed, used) -1: yes (not listed, not used) -1: no (not listed, not used)
+   +1: yes (listed, used) +1: yes (listed, used) -1: yes (listed, used) -1: yes (not listed, not used) -1: no (not listed, not used)
+   +1: yes (listed, used) -3: yes (listed, used) -3: yes (listed, used) -1: yes (not listed, not used)
+   +3: yes (not listed, used) -1: no (not listed, used) -3: yes (not listed, not used)
+   +1: yes (listed, used) +3: yes (not listed, used) -1: yes (not listed, used) -3: yes (not listed, not used)
+   +1: yes (listed, used) +3: yes (not listed, used) -3: yes (listed, used) -1: yes (not listed, not used)
+   +1: yes (listed, used) -0: no (listed, used) -1: yes (not listed, not used)
+   +0: yes (listed, used) -1: no (listed, used) -0: yes (not listed, not used) -0: no (not listed, not used)
+   +0: yes (listed, used) +1: yes (listed, used) -0: yes (listed, used) -1: yes (not listed, not used)
+its file can be deleted: yes
+exit code 0
+[exit 0]

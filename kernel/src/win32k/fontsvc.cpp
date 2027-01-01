@@ -487,7 +487,7 @@ NTSYS(NtGdiEnumFonts) {
     std::vector<std::pair<std::u16string, u8>> seen;
     bool ex = c.arg32(1) == 3;  // EnumFontFamiliesEx tells of every character set
     for (auto& f : all_fonts()) {
-        if (f->removed) continue;
+        if (!f->listed()) continue;
         if (!want.empty()) {
             bool match = upcase(f->full) == want;
             for (auto& n : f->families) match = match || upcase(n) == want;
@@ -595,12 +595,12 @@ static std::vector<std::string> font_files(u64 names, u32 chars, u32 count) {
 // (names, characters, files, flags, thread, design vector). They are for this process only, also without FR_PRIVATE.
 NTSYS(NtGdiAddFontResourceW) {
     int n = 0;
-    for (auto& f : font_files(c.arg(0), c.arg32(1), c.arg32(2))) n += add_fonts(f);
+    for (auto& f : font_files(c.arg(0), c.arg32(1), c.arg32(2))) n += add_fonts(f, c.arg32(3));
     return static_cast<u64>(n);
 }
 NTSYS(NtGdiRemoveFontResourceW) {
     bool any = false;
-    for (auto& f : font_files(c.arg(0), c.arg32(1), c.arg32(2))) any |= remove_fonts(f);
+    for (auto& f : font_files(c.arg(0), c.arg32(1), c.arg32(2))) any |= remove_fonts(f, c.arg32(3));
     return any;
 }
 
@@ -611,12 +611,12 @@ NTSYS(NtGdiAddFontMemResourceEx) {
     if (!size || !AddressSpace::get().readable(from, size)) return 0;
     const int fd = static_cast<int>(syscall(SYS_memfd_create, "font", MFD_CLOEXEC));
     if (fd < 0) return 0;
-    int n = pwrite(fd, gp<void>(from), size, 0) == static_cast<ssize_t>(size) ? add_fonts(std::string(kFontInMemory) + std::to_string(fd)) : 0;
+    int n = pwrite(fd, gp<void>(from), size, 0) == static_cast<ssize_t>(size) ? add_fonts(std::string(kFontInMemory) + std::to_string(fd), 0) : 0;
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(n);
     if (!n) return ::close(fd), 0;
     return static_cast<u64>(fd) + 0x10000;
 }
-NTSYS(NtGdiRemoveFontMemResourceEx) { return remove_fonts(std::string(kFontInMemory) + std::to_string(static_cast<i64>(c.arg(0)) - 0x10000)); }
+NTSYS(NtGdiRemoveFontMemResourceEx) { return remove_fonts(std::string(kFontInMemory) + std::to_string(static_cast<i64>(c.arg(0)) - 0x10000), 0); }
 
 // What GetFontResourceInfoW asks: (names, characters, files, bytes there are, bytes there would be*, buffer, what).
 NTSYS(NtGdiGetFontResourceInfoInternalW) {
@@ -625,7 +625,7 @@ NTSYS(NtGdiGetFontResourceInfoInternalW) {
     std::vector<std::shared_ptr<FontFile>> faces;
     for (auto& path : font_files(c.arg(0), c.arg32(1), c.arg32(2)))
         for (auto& f : all_fonts())
-            if (f->path == path && !f->removed) faces.push_back(f);
+            if (f->path == path && f->there()) faces.push_back(f);
     if (faces.empty()) return 0;
     std::vector<u8> out;
     auto put = [&](const void* p, size_t n) { out.insert(out.end(), static_cast<const u8*>(p), static_cast<const u8*>(p) + n); };

@@ -282,6 +282,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `cases` | Files, and keys and values of the registry, are found by names in another case, with letters beyond a to z, and are not made twice; a file is renamed to its own name in another case; programs get capital and small letters, and compare names, as on Windows |
 | `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
+| `fontremoval` | Font files that a program adds and takes back: those of Windows stay, others go when they were taken back as often as they were added |
 | `threads` | Suspending, inspecting, redirecting and ending threads |
 | `signals` | Signals while hundreds of threads wait for something else: none is lost, who waits longest is first, and they are as quick as without |
 | `newapc` | APCs for a thread that has just been made run before its own routine |

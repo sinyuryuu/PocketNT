@@ -251,6 +251,7 @@ if command -v zig >/dev/null; then
     guest resources
     guest labels -ladvapi32
     guest firsthand
+    guest fontremoval -luser32 -lgdi32
     guest disk
     guest volume
     guest usage
