@@ -621,6 +621,10 @@ NTSYS(NtUserCreateWindowEx) {
         }
     }
     Window* w = new_window(k, t.tid);
+    if (const u64 p = c.arg32(0) & 0x80000000u ? ansi_control_proc(c, *k) : 0) {
+        w->f<u64>(wnd::lpfnWndProc) = p;
+        w->f<u8>(wnd::state + 2) |= 8;
+    }
     w->f<u64>(wnd::actctx) = c.arg(16);  // the one that is active now
     if (c.arg32(0) & 0x80000000u) w->f<u8>(wnd::state + 3) |= 0x20;
     // Overlapped windows always have a caption; captioned windows clip their siblings.
@@ -1470,7 +1474,11 @@ bool unwrap_proc(u64& proc, bool& ansi) {
 }
 
 // NtUserGetCPD(hwnd, flags, proc) -> handle: flags 1 the procedure is Unicode, 2 it is ANSI
-NTSYS(NtUserGetCPD) { return call_proc_handle(c, c.arg(2), (c.arg32(1) & 2) != 0); }
+NTSYS(NtUserGetCPD) {
+    const bool ansi = (c.arg32(1) & 2) != 0;
+    const u64 other = control_proc_of_other_kind(c, c.arg(2), ansi);
+    return other ? other : call_proc_handle(c, c.arg(2), ansi);
+}
 
 // NtUserSetWindowLongPtr / NtUserSetWindowLong(hwnd, index, value, bAnsi) -> old value
 
@@ -1514,7 +1522,10 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         old = w->f<u64>(wnd::lpfnWndProc);
         u8& st = w->f<u8>(wnd::state + 2);
         bool was_ansi = (st & 8) != 0;
-        if (was_ansi != ansi && !w->server_proc) old = call_proc_handle(c, old, was_ansi);
+        if (was_ansi != ansi && !w->server_proc) {
+            const u64 other = control_proc_of_other_kind(c, old, was_ansi);
+            old = other ? other : call_proc_handle(c, old, was_ansi);
+        }
         unwrap_proc(v, ansi);
         w->f<u64>(wnd::lpfnWndProc) = v;
         st = static_cast<u8>((st & ~0x0C) | (ansi ? 8 : 0));  // a client procedure

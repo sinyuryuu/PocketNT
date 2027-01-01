@@ -252,6 +252,26 @@ NTSYS(NtUserUnregisterClass) {
     return 1;
 }
 
+constexpr u32 kButton = 0x2A1, kEdit = 0x2A5, kStatic = 0x2A8;  // the first and the last of those with two kinds of windows
+
+// The controls, dialogs and MDI clients have a procedure for ANSI and one for Unicode. What CreateWindowExA makes has the first.
+u64 ansi_control_proc(Call& c, const WndClass& k) {
+    if (!k.system || (k.flags & 2) || k.fnid < kButton || k.fnid > kStatic) return 0;
+    for (const SystemClass& sc : kSystemClasses)
+        if (sc.fnid == k.fnid) {
+            const u64 p = client_pfn(c, sc.pfn, true);
+            return p != k.wndproc ? p : 0;
+        }
+    return 0;
+}
+// The one of a control for callers of the other kind, which they may call themselves. An edit control keeps its text as the kind it
+// was made for, so there it is not the other procedure that they get.
+u64 control_proc_of_other_kind(Call& c, u64 proc, bool ansi) {
+    for (const SystemClass& sc : kSystemClasses)
+        if (sc.fnid != kEdit && client_pfn(c, sc.pfn, ansi) == proc) return client_pfn(c, sc.pfn, !ansi);
+    return 0;
+}
+
 // A class's procedure for who takes text as ANSI, or as Unicode. The controls have one for each: Delphi's programs make their
 // own classes of them, and give these ANSI text.
 static u64 proc_for(Call& c, const WndClass& k, bool ansi) {

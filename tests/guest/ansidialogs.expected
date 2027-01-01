@@ -1,0 +1,9 @@
+a dialog of CreateDialogA: Unicode 0, a procedure that can be called 1
+  text through it: abc
+a dialog of CreateDialogW: Unicode 1, a procedure that can be called 1
+  text through it: abc
+an MDI client of CreateWindowExA: Unicode 0, a procedure that can be called 1
+  text through it: abc
+an MDI client of CreateWindowExW: Unicode 1, a procedure that can be called 1
+  text through it: abc
+[exit 0]
