@@ -99,6 +99,7 @@ struct Thread : Object {
     bool terminates = false, doomed = false;    // it is about to terminate another one, or to be terminated (NtTerminateThread, 32-bit programs)
     std::atomic<ucontext_t*> in_call{nullptr};  // of the system call it is in
     ucontext_t* halted = nullptr;               // of where it is suspended
+    bool halted_after_call = false;             // that is at the end of a system call
     std::unique_ptr<Context> set_context;       // to go on with instead
     std::chrono::steady_clock::time_point rung{};  // since when it is asked to come out of x64 code (trap.cpp)
     bool started = true;                        // false until a thread created here first runs

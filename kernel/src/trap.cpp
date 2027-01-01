@@ -411,10 +411,10 @@ static void update_control(Thread& th) { th.control.store(th.suspend_count > 0 |
 bool ends_in_call(const Thread& th) { return th.ending && !translating(th, th.in_call.load()); }
 
 // This thread is about to run its program again at uc: what others asked for happens first.
-static void obey(Thread* th, ucontext_t* uc) {
+static void obey(Thread* th, ucontext_t* uc, bool after_call) {
     {
         std::unique_lock lk(wait_mutex());
-        cpu_going_to_translator(uc);
+        if (cpu_going_to_translator(uc)) after_call = false;
         if (translating(*th, uc)) {
             const auto now = std::chrono::steady_clock::now();
             if (th->rung == decltype(now){}) th->rung = now;
@@ -424,6 +424,7 @@ static void obey(Thread* th, ucontext_t* uc) {
             }
         }
         th->halted = uc;
+        th->halted_after_call = after_call;
         wait_cv().notify_all();
         while (th->suspend_count > 0 && !th->ending) wait_cv().wait(lk);
         th->halted = nullptr;
@@ -487,6 +488,8 @@ static bool current_context(Thread& th, Context& out) {
     else if (!th.started) out = th.first;
     else return false;
     if (th.set_context) merge_context(*th.set_context, out);
+    if (!uc) out.ContextFlags |= CONTEXT_EXCEPTION_ACTIVE;
+    else if (!th.halted || th.halted_after_call) out.ContextFlags |= CONTEXT_SERVICE_ACTIVE;
     return true;
 }
 
@@ -557,7 +560,7 @@ static void on_sigsys(int, siginfo_t* si, void* ucv) {
     if (Thread* th = t_self) {
         // Whoever suspends it takes in_call for a sign that it will look here.
         th->in_call.store(nullptr);
-        if (th->control.load()) obey(th, uc);
+        if (th->control.load()) obey(th, uc, true);
         cpu_before_return(uc);
     }
 }
@@ -571,7 +574,7 @@ static void on_stop(int, siginfo_t*, void* ucv) {
     if (!in_program) return;
     cpu_leave_patches(uc, false);
     if (stopped()) park();
-    if (t_self && t_self->control.load()) obey(t_self, uc), cpu_after_stop(uc);
+    if (t_self && t_self->control.load()) obey(t_self, uc, false), cpu_after_stop(uc);
 }
 
 // ---- seccomp ------------------------------------------------------------------------------

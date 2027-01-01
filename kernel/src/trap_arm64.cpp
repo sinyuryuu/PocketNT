@@ -802,7 +802,8 @@ bool translating(const Thread& th, ucontext_t* uc) {
 }
 
 bool cpu_going_to_translator(ucontext_t* uc) {
-    if (!g_ec || uc->uc_mcontext.pc != g_ntdll.KiUserEmulationDispatcher) return false;
+    if (!g_ec) return false;
+    if (uc->uc_mcontext.pc != g_ntdll.KiUserEmulationDispatcher) return !ec_native(uc->uc_mcontext.pc);  // it came out to be stopped
     Context ctx;  // on its way there: still where it was
     std::memcpy(&ctx, gp<void>(uc->uc_mcontext.sp), sizeof ctx);
     context_to_uc(ctx, uc);

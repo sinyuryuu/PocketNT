@@ -217,6 +217,15 @@ static_assert(offsetof(Context, V) == 0x110);
 static_assert(offsetof(Context, Fpcr) == 0x310);
 static_assert(sizeof(Context) == 0x390);
 #endif
+// Who asks for it with a CONTEXT learns where the thread is: in its program, in a system call, or not started. .NET 10 never gets a
+// thread that computes to stop for a collection where this is not answered.
+constexpr u32 CONTEXT_EXCEPTION_ACTIVE = 0x08000000, CONTEXT_SERVICE_ACTIVE = 0x10000000, CONTEXT_EXCEPTION_REQUEST = 0x40000000,
+              CONTEXT_EXCEPTION_REPORTING = 0x80000000;
+constexpr u32 context_flags(u32 asked, u32 where) {
+    constexpr u32 kPlaces = CONTEXT_EXCEPTION_ACTIVE | CONTEXT_SERVICE_ACTIVE;
+    asked &= ~(kPlaces | CONTEXT_EXCEPTION_REPORTING);
+    return asked & CONTEXT_EXCEPTION_REQUEST ? asked | CONTEXT_EXCEPTION_REPORTING | (where & kPlaces) : asked;
+}
 
 constexpr u32 EXCEPTION_MAXIMUM_PARAMETERS = 15;
 struct ExceptionRecord {
