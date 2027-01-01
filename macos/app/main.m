@@ -386,6 +386,9 @@ static NSString* const kLatest = @"https://github.com/everettjf/PocketNT/release
     else if ([verb isEqual:@"full"]) [_window toggleFullScreen:nil];
     else if ([verb isEqual:@"front"]) [self toFront];
     else if ([verb isEqual:@"copy"]) [clipboard() clearContents], [clipboard() setString:[rest stringByReplacingOccurrencesOfString:@"|" withString:@"\n"] forType:NSPasteboardTypeString];
+    else if ([verb isEqual:@"styled"]) {  // as Notes copies it
+        [clipboard() clearContents], [clipboard() writeObjects:@[[[NSAttributedString alloc] initWithString:rest attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:20]}]]];
+    } else if ([verb isEqual:@"types"]) printf("types %s\n", [clipboard().types componentsJoinedByString:@" "].UTF8String);
     else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
     else if ([verb isEqual:@"setup"]) test_setup(f);
     else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
