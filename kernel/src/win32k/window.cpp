@@ -543,6 +543,14 @@ Rect beside_maximized(Window* w, int side) {
                 : Rect{0, std::max(r.top, 0), work.left, std::min(r.bottom, work.bottom)};
 }
 
+bool in_window(Window* w, i32 x, i32 y) {
+    auto inside = [&](const Rect& r) { return x >= r.left && y >= r.top && x < r.right && y < r.bottom; };
+    if (!inside(w->rect())) return false;
+    bool in = !w->has_shape;
+    for (const Rect& r : w->shape) in = in || inside(offset(r, w->rect().left, w->rect().top));
+    return in;
+}
+
 Window* window_from_point(i32 x, i32 y, bool all) {
     auto inside = [&](const Rect& r) { return x >= r.left && y >= r.top && x < r.right && y < r.bottom; };
     Window* found = nullptr;
@@ -555,11 +563,7 @@ Window* window_from_point(i32 x, i32 y, bool all) {
             if (level == desktop() && !in_front_view(k)) continue;
             if (!all && level != desktop() && (k->style() & WS_DISABLED)) continue;
             if ((k->exstyle() & 0x80020) == 0x80020) continue;  // layered and transparent: mouse goes through
-            if (k->has_shape) {
-                bool in = false;
-                for (const Rect& r : k->shape) in = in || inside(offset(r, k->rect().left, k->rect().top));
-                if (!in) continue;
-            }
+            if (k->has_shape && !in_window(k, x, y)) continue;
             hit = k;
             break;
         }

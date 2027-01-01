@@ -1,0 +1,47 @@
+no region
+  below: 20,40-40,80  above: 40,20-150,100
+  the colours: window above above above above window window
+  asked: none
+  the children: window above above above above window window
+its left part
+  below: 20,40-120,80 in parts  above: 40,20-70,100
+  the colours: window above below below window window window
+  asked: 2 0,0-30,80
+  the children: window above below below window window window
+nothing
+  below: 20,40-120,80  above: nothing
+  the colours: window below below below window window window
+  asked: 1 0,0-0,0
+  the children: window below below below window window window
+its right part, and beyond
+  below: 20,40-110,80  above: 110,20-150,100
+  the colours: window below below below above window window
+  asked: 2 70,0-500,80
+  the children: window below below below above window window
+a part of it
+  below: 20,40-120,80 in parts  above: 60,20-100,100
+  the colours: window below above below window window window
+  asked: 2 20,0-60,80
+  the children: window below above below window window window
+moved
+  below: 20,40-100,80  above: 100,20-140,100
+  the colours: window below below above above window window
+  asked: 2 20,0-60,80
+  the children: window below below above above window window
+smaller
+  below: 20,40-100,80  above: 100,20-120,100
+  the colours: window below below above window window window
+  asked: 2 20,0-60,80
+  the children: window below below above window window window
+as it was
+  below: 20,40-120,80 in parts  above: 60,20-100,100
+  the colours: window below above below window window window
+  asked: 2 20,0-60,80
+  the children: window below above below window window window
+no region again
+  below: 20,40-40,80  above: 40,20-150,100
+  the colours: window above above above above window window
+  asked: none
+  the children: window above above above above window window
+exit code 0
+[exit 0]

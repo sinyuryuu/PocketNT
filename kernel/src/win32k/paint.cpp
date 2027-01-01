@@ -11,6 +11,11 @@
 
 namespace pn::win32k {
 
+Rects window_extent(Window* w) {
+    if (!w->has_shape) return {w->rect()};
+    return intersect_with(shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top), w->rect());
+}
+
 Rects visible_region(Window* w, bool whole, bool clip_children, bool clip_siblings) {
     Rects v;
     if (!w || !really_visible(w)) return v;
@@ -19,15 +24,21 @@ Rects visible_region(Window* w, bool whole, bool clip_children, bool clip_siblin
     for (Window* p = w->parent(); p && p != desk; p = p->parent()) r = intersect(r, p->client());
     if (r.empty()) return v;
     v.push_back(r);
+    // The shape of a top-level window counts where the screen is put together.
+    for (Window* p = w; p && p != desk && !p->top_level(); p = p->parent())
+        if (p->has_shape) v = intersect_all(v, window_extent(p));
+    auto cover = [&](Window* k) {
+        for (const Rect& c : window_extent(k)) subtract(v, c);
+    };
     auto shown = [](Window* k) { return k->visible() && !k->destroying && !(k->exstyle() & WS_EX_TRANSPARENT) && !k->layer(); };
     if (clip_children)
         for (Window* k = w->first_child(); k; k = k->next())
-            if (shown(k)) subtract(v, k->rect());
+            if (shown(k)) cover(k);
     // Siblings above it, and above the windows it is in. A top-level window has its own surface, and so has a layer.
     for (Window* k = w; !k->layer() && k->parent() && k->parent() != desk; k = k->parent()) {
         if (!(k->style() & WS_CLIPSIBLINGS) || (k == w && !clip_siblings)) continue;
         for (Window* o = k->prev(); o; o = o->prev())
-            if (shown(o)) subtract(v, o->rect());
+            if (shown(o)) cover(o);
     }
     return v;
 }

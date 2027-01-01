@@ -259,6 +259,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `scrollover` | A window that scrolls below a child that stays, as a list below its header, does not take the picture of the child along |
 | `scrollpaint` | A window that scrolls, or clears its ground, is not seen before the program has painted; what moves is right |
 | `regiondc` | A device context for a region draws within it, whatever the program selects as its clip region later |
+| `childregion` | A child window with a region shows only within it, what is behind it shows beyond, and programs are told of the region |
 | `sixteen` | Text on a texture of 16 bits through the DC that Direct3D makes of its memory; statistics of frames |
 | `sameserial` | The volume's number is the same whether a file is asked for it by its name or by a handle |
 | `monitorof` | The monitor as a window sees it, with and without the taskbar, and its points on the screen |

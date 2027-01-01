@@ -128,6 +128,7 @@ constexpr u64 pcls = 0x80;
 constexpr u64 hrgnUpdate = 0x88;
 constexpr u64 pSBInfo = 0x90;     // scroll.cpp
 constexpr u64 spmenu = 0x98;
+constexpr u64 shape = 0xa8;       // an HRGN, on the screen: GetWindowRgn and GetWindowRgnBox ask for no region where it is 0
 constexpr u64 cbwndExtra = 0xc8;
 constexpr u64 dwUserData = 0xd8;
 constexpr u64 actctx = 0xe0;      // the activation context that its procedure runs in

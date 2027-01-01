@@ -74,6 +74,7 @@ Rects polygon_rects(const Point* p, const u32* counts, u32 n, bool winding);
 std::vector<Point> ellipse_points(const Rect& r, i32 round_w, i32 round_h);
 
 u64 new_region(Rects r);
+u64 shape_handle(u64 hwnd);  // stands for the region of that window, as it is when somebody asks
 
 // Works out the matrix gdi32 maps points with, from the DC's origins and world transform.
 void update_matrix(Dc& d);
