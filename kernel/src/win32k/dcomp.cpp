@@ -594,7 +594,16 @@ struct Canvas {
     Rect part;  // that is drawn
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
+    std::vector<u32> swapped = {};  // pixels of a frame that has red first
     float of(const Resource& r, u32 k, float otherwise = 0) { return r.number(k, otherwise, now, moves); }
+    // n pixels of a frame's row from x on, as B8G8R8A8. They are good until the next call.
+    const u32* read(const Frame& f, i32 y, i32 x, i32 n) {
+        const u32* s = f.row(y) + x;
+        if (!f.rgba) return s;
+        if (swapped.size() < size_t(n)) swapped.resize(size_t(n));
+        swap_rb_row(swapped.data(), s, n, 0);
+        return swapped.data();
+    }
 };
 
 // The pixels whose middle is in a box.
@@ -667,7 +676,7 @@ void put(Canvas& cv, const Picture& p) {
         x0 = std::max(x0, -dx), x1 = std::min(x1, f.width - dx), y0 = std::max(y0, -dy), y1 = std::min(y1, f.height - dy);
         for (i32 y = y0; y < y1; ++y) {
             if (x0 >= x1) break;
-            const u32* s = f.row(y + dy) + (x0 + dx);
+            const u32* s = cv.read(f, y + dy, x0 + dx, x1 - x0);
             u32* d = cv.px + size_t(y) * cv.w + x0;
             if (k == 256) over_row(d, s, x1 - x0, solid);
             else
@@ -686,7 +695,7 @@ void put(Canvas& cv, const Picture& p) {
             const i32 py = i32(from.t + v * sy);
             if (v < 0 || v >= h || py < 0 || py >= f.height) continue;
             if (py != last) {
-                const u32* s = f.row(last = py);
+                const u32* s = cv.read(f, last = py, 0, f.width);
                 for (i32 x = x0; x < x1; ++x) {
                     const i32 px = cv.column[size_t(x)];
                     cv.line[size_t(x)] = px < 0 ? 0 : scaled(s[px] | solid, k);
@@ -703,7 +712,7 @@ void put(Canvas& cv, const Picture& p) {
             if (u < 0 || v < 0 || u >= w || v >= h) continue;
             i32 px = i32(from.l + u * sx), py = i32(from.t + v * sy);
             if (px < 0 || py < 0 || px >= f.width || py >= f.height) continue;
-            u32 s = f.row(py)[px] | solid;
+            u32 s = *cv.read(f, py, px, 1) | solid;
             u32& d = cv.px[size_t(y) * cv.w + x];
             d = over_one(k == 256 ? s : scaled(s, k), d);
         }
@@ -929,7 +938,7 @@ bool Channel::draw() {
                         const i32 w = cv.part.width();
                         const u32 solid = f.opaque ? 0xFF000000 : 0;
                         for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
-                            const u32* s = f.row(y + dy) + (cv.part.left + dx);
+                            const u32* s = cv.read(f, y + dy, cv.part.left + dx, w);
                             u32* d = cv.px + size_t(y) * cx + cv.part.left;
                             if (solid) over_row(d, s, w, solid);
                             else std::memcpy(d, s, size_t(w) * 4);
@@ -1061,7 +1070,11 @@ static std::shared_ptr<Frame> shared_texture(u64 handle) {
     NTSTATUS s;
     for (auto& o : dxgk::shared_objects(handle, s))
         for (auto& t : o->whole)
-            if (t->memory) return std::make_shared<Frame>(Frame{i32(t->what.width), i32(t->what.height), {}, t, gp<u8>(t->memory), t->what.pitch});
+            if (t->memory) {
+                auto f = std::make_shared<Frame>(Frame{i32(t->what.width), i32(t->what.height), {}, t, gp<u8>(t->memory), t->what.pitch});
+                f->rgba = t->what.format >= 27 && t->what.format <= 29;  // R8G8B8A8 and its kin
+                return f;
+            }
     return nullptr;
 }
 // NtBindCompositionSurface(surface, 1, 0, 0, ?, {.., how many textures@0x9C (32 bits: 0x94), a handle for each}*). A swap chain has
