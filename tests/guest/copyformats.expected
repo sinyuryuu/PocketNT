@@ -1,0 +1,41 @@
+given: 1
+  open: 1, 1. There is 1
+  closed: 1 16 7 13, 4. There is 1 7 13 16
+  the number: +4
+given: 13
+  open: 13, 1. There is 13
+  closed: 13 16 1 7, 4. There is 1 7 13 16
+  the number: +4
+given: 7
+  open: 7, 1. There is 7
+  closed: 7 16 1 13, 4. There is 1 7 13 16
+  the number: +4
+given: 8
+  open: 8, 1. There is 8
+  closed: 8 2 17, 3. There is 2 8 17
+  the number: +3
+given: 2
+  open: 2, 1. There is 2
+  closed: 2 8 17, 3. There is 2 8 17
+  the number: +3
+given: 8 13
+  open: 8 13, 2. There is 8 13
+  closed: 8 13 16 1 7 2 17, 7. There is 1 2 7 8 13 16 17
+  the number: +7
+given: 777 1 17
+  open: 777 1 17, 3. There is 1 17
+  closed: 777 1 17 16 7 13 2 8, 8. There is 1 2 7 8 13 16 17
+  the number: +8
+given: 16 1
+  open: 16 1, 2. There is 1 16
+  closed: 16 1 7 13, 4. There is 1 7 13 16
+  the number: +4
+given: 777
+  open: 777, 1. There is
+  closed: 777, 1. There is
+  the number: +1
+open: none, error 1168
+closed: 61 6e 73 69
+rich edit: fc 20 4f60 20 411 20 5d0
+rich edit: fc 20 4f60 20 411 20 5d0
+[exit 0]

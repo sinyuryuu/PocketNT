@@ -32,6 +32,7 @@ struct Clip {
     svector<u64> listeners;
     u32 sequence = 1;
     bool changed = false;
+    bool closed = true;  // since it was emptied. Only then are there formats that Windows makes of others
 };
 Clip& clip() { return shared_state<Clip>(SLOT_CLIPBOARD); }
 
@@ -56,6 +57,7 @@ void drop(ClipItem* i) {
 void clear() {
     for (ClipItem* i : clip().items) drop(i);
     clip().items.clear();
+    clip().closed = true;
 }
 
 ClipItem* find(u32 format) {
@@ -67,9 +69,11 @@ ClipItem* find(u32 format) {
 bool is_text(u32 f) { return f == 1 || f == 7 || f == 13; }
 bool is_picture(u32 f) { return f == 2 || f == 8 || f == 17; }  // CF_BITMAP, CF_DIB, CF_DIBV5
 
-// The item a format is had from: itself, or for text and for pictures another format of the kind.
+// The item a format is had from: itself, or for text and for pictures another format of the kind, once the clipboard is closed. OLE asks
+// before it puts each of a program's formats there, and would leave out the text with all characters if that of the code page were enough.
 ClipItem* source(u32 format) {
     if (ClipItem* i = find(format)) return i;
+    if (!clip().closed) return nullptr;
     if (is_text(format))
         for (u32 f : {13u, 1u, 7u})
             if (ClipItem* i = find(f)) return i;
@@ -177,7 +181,7 @@ Picture smaller(Picture p, double most) {
 
 void put(ClipItem* n) {
     std::erase_if(clip().items, [n](ClipItem* i) {
-        if (i->format != n->format && !(i->made && is_picture(n->format))) return false;
+        if (i->format != n->format && !(i->made && is_picture(i->format) && is_picture(n->format))) return false;
         drop(i);
         return true;
     });
@@ -196,13 +200,52 @@ void announce() {
     if (Window* v = window(k.viewer)) send_notify(v, 0x308 /*WM_DRAWCLIPBOARD*/, 0, 0);
 }
 
+std::vector<u32> formats() {
+    std::vector<u32> v;
+    bool text = false, pictures = false;
+    for (ClipItem* i : clip().items) {
+        if (i->made) continue;
+        v.push_back(i->format);
+        text = text || is_text(i->format);
+        pictures = pictures || is_picture(i->format);
+    }
+    if (!clip().closed) return v;
+    auto add = [&v](std::initializer_list<u32> all) {
+        for (u32 f : all)
+            if (std::find(v.begin(), v.end(), f) == v.end()) v.push_back(f);
+    };
+    if (text) add({16 /*CF_LOCALE*/, 1, 7, 13});
+    if (pictures) add({2, 8, 17});
+    return v;
+}
+
+// Whoever emptied it is done: from now on there are the formats that Windows makes of others.
+void close() {
+    Clip& k = clip();
+    if (k.closed) return;
+    const size_t before = formats().size();
+    k.closed = true;
+    const size_t more = formats().size() - before;
+    if (!more) return;
+    if (!find(16) && source(13)) {
+        auto* i = shm_new<ClipItem>();
+        i->format = 16;
+        i->global = i->made = true;
+        i->handle = mem_handle(&g_config.lcid, 4);
+        k.items.push_back(i);
+    }
+    k.sequence += static_cast<u32>(more);
+    k.changed = true;
+    display().ev.notify_all();
+}
+
 }  // namespace
 
 u32 clipboard_sequence() { return clip().sequence; }
 
 void clipboard_gone(u32 pid) {
     Clip& k = clip();
-    if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) k.open_thread = 0;
+    if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) k.open_thread = 0, close();
     std::erase_if(k.items, [](ClipItem* i) {
         if (!i->delayed || window(clip().owner)) return false;
         drop(i);
@@ -321,6 +364,7 @@ NTSYS(NtUserCloseClipboard) {
     }
     k.open_thread = 0;
     k.open_window = 0;
+    close();
     announce();
     return 1;
 }
@@ -333,6 +377,7 @@ NTSYS(NtUserEmptyClipboard) {
     }
     if (Window* o = window(k.owner)) send_message(c, o, 0x307 /*WM_DESTROYCLIPBOARD*/, 0, 0, 2000);
     clear();
+    k.closed = false;
     k.owner = k.open_window;
     ++k.sequence;
     k.changed = true;
@@ -397,7 +442,10 @@ NTSYS(NtUserGetClipboardData) {
         if (i && i->delayed) i = nullptr;
     }
     if (i && is_picture(i->format) && i->format != c.arg32(0)) i = converted(i, c.arg32(0));
-    if (!i) return 0;
+    if (!i) {
+        set_last_error(c, 1168);  // ERROR_NOT_FOUND
+        return 0;
+    }
     if (u64 p = c.arg(1)) {
         gp<u32>(p)[0] = i->format;
         gp<u32>(p)[1] = i->global;
@@ -415,24 +463,6 @@ NTSYS(NtUserGetClipboardData) {
 }
 
 NTSYS(NtUserIsClipboardFormatAvailable) { return source(c.arg32(0)) != nullptr; }
-
-static std::vector<u32> formats() {
-    std::vector<u32> v;
-    bool text = false, pictures = false;
-    for (ClipItem* i : clip().items) {
-        if (i->made) continue;
-        v.push_back(i->format);
-        text = text || is_text(i->format);
-        pictures = pictures || is_picture(i->format);
-    }
-    if (pictures)
-        for (u32 f : {8u, 17u, 2u})
-            if (std::find(v.begin(), v.end(), f) == v.end()) v.push_back(f);
-    if (text)
-        for (u32 f : {13u, 1u, 7u})
-            if (std::find(v.begin(), v.end(), f) == v.end()) v.push_back(f);
-    return v;
-}
 
 NTSYS(NtUserCountClipboardFormats) { return formats().size(); }
 
