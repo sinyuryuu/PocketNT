@@ -517,6 +517,7 @@ struct App {
                 if (s[i] == '\\' && i + 1 < s.size()) t += s[++i] == 'n' ? '\n' : s[i];
                 else t += s[i];
             }
+            if (t.size() > 1 << 20) return;  // as in give_clipboard
             clip = t;
             SDL_SetClipboardText(t.c_str());
         } else if (s.starts_with("I ")) take_picture(s);

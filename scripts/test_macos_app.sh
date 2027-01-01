@@ -74,6 +74,17 @@ restart() {  # from Start: the app stays, with a new session
     start && tell "run pntshell.exe|restart" && until_line '^< x 1' 20 && sleep 8 && [ "$(grep -c '^< h 1' "$work/out")" = 2 ] || return
     notepad && tell quit && ends 20
 }
+long() {  # two million letters, both ways
+    local text
+    cat >"$work/long.ps1" <<'END'
+Add-Type -AssemblyName System.Windows.Forms
+$got = [Windows.Forms.Clipboard]::GetText()
+[Windows.Forms.Clipboard]::SetText('back ' + $got)
+END
+    text=$(printf '%02000000d' 7)
+    start && tell "copy $text" && tell front && tell "run powershell.exe|-Sta|-ExecutionPolicy|Bypass|-File|Z:${work//\//\\}\\long.ps1" && until_line '^< p back 0' 20 &&
+        tell paste && until_line '^clipboard back 0' 5 && [ "$(grep '^clipboard back 0' "$work/out")" = "clipboard back $text" ] && tell quit && ends 20
+}
 opens() {  # a file of the Mac
     printf '@echo opened> C:\\opened.txt\r\n' >"$work/a b.cmd"
     start && tell "run pntshell.exe|open|Z:${work//\//\\}\\a b.cmd" && sleep 4 && tell quit && ends 20 && [ "$(now_in 'type C:\opened.txt')" = opened ]
@@ -100,7 +111,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard size restart opens updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard size restart opens long updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else
