@@ -20,7 +20,7 @@ enum class ObjType : u8 {
 const char* type_name(ObjType t);
 
 struct Thread;
-namespace ke { struct Cell; }
+namespace ke { struct Cell; struct Wait; }
 
 struct Object : std::enable_shared_from_this<Object> {
     explicit Object(ObjType t) : type(t) {}
@@ -37,6 +37,7 @@ struct Object : std::enable_shared_from_this<Object> {
     virtual bool waitable() const { return false; }
     virtual bool signaled(Thread*) const { return false; }
     virtual void consume(Thread*) {}  // a wait on this object was satisfied
+    virtual bool abandoned_before() { return false; }  // by the thread that had it. Only the next one that gets it is told.
     virtual bool shared() const { return cell != nullptr; }  // another process may signal it
 };
 
@@ -58,6 +59,15 @@ struct Waiter {
     Thread* thread = nullptr;
     bool taken = false;
     NTSTATUS result = 0;
+    ke::Wait* shared = nullptr;  // the same wait, where other processes can end it
+    // Not a thread that waits but a wait packet: the thread that watches those looks after it when it has ended (nt/iocp.cpp).
+    bool packet = false;
+    std::weak_ptr<Object> packet_of;  // it gets nothing any longer when that is gone
+    void join();  // takes its place among those who wait, or ends at once. wait_mutex() held.
+    // Whether the wait can end now. If so, it has what it waited for.
+    bool take();
+    // It ends for another reason, unless it has got something in the meantime: that is not to be lost.
+    bool give_up();
 
     std::condition_variable cv;
     Waiter *next = nullptr, *prev = nullptr;
@@ -71,6 +81,7 @@ void wake_shared();           // who waits for something that other processes ch
 void wake_object(Object& o);  // who waits for this object, the longest first
 void wake_port(Object& port); // one thread that takes packets there, and who waits for the port itself
 void wake_alerted(Thread& t);
+void enlist_waiters(Object& o);  // it has become a cell while threads wait for it. ke::Guard held, too.
 // Waits that have no Waiter: only wake_waiters() ends them.
 std::condition_variable& wait_cv();
 // The thread that watches timers, wait packets and worker factories.
@@ -113,6 +124,7 @@ struct Semaphore : Object {
 
 struct Mutant : Object {
     Mutant() : Object(ObjType::Mutant) {}
+    ~Mutant() override;
     u64 owner = 0;  // thread id
     u32 recursion = 0;
     bool abandoned = false;
@@ -122,7 +134,9 @@ struct Mutant : Object {
     bool waitable() const override { return true; }
     bool signaled(Thread* t) const override;
     void consume(Thread* t) override;
+    bool abandoned_before() override;
 };
+void abandon_mutants(u64 tid);  // the thread has ended: those of this process, and of others, that it still had
 
 struct Generic : Object {  // objects we only need to name and hand out
     explicit Generic(ObjType t) : Object(t) {}

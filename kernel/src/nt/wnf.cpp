@@ -130,6 +130,7 @@ NTSTATUS wnf_publish(u64 name, const u8* data, u32 size, const u32* stamp) {
                 self = true;
             } else {
                 p->wnf_event->state = true;
+                ke::hand_over(p->wnf_event);
                 ke::changed(p->wnf_event);
             }
         }

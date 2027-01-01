@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "ke.hpp"
 #include "thread.hpp"
@@ -56,6 +57,7 @@ std::condition_variable& async_cv() {
 static Waiter *g_waiters = nullptr, *g_oldest = nullptr;  // guarded by wait_mutex(); the newest first
 
 void Waiter::leave() {
+    if (NTSTATUS none; shared) ke::leave(shared, none);
     if (!listed) return;
     listed = false;
     (prev ? prev->next : g_waiters) = next;
@@ -63,14 +65,44 @@ void Waiter::leave() {
     count_waits(objects, ~0u);
 }
 
+bool Waiter::take() {
+    if (taken) return true;
+    if (packet && packet_of.expired()) return false;
+    ke::Guard g(shared != nullptr);
+    if (shared && ke::ended(shared)) return give_up();
+    if (!take_signaled(*objects, all, thread, result)) return false;
+    if (NTSTATUS none; shared) ke::leave(shared, none);
+    return taken = true;
+}
+
+bool Waiter::give_up() {
+    if (taken || !shared) return taken;
+    if (!ke::leave(shared, result)) return false;
+    return taken = true;
+}
+
+void enlist_waiters(Object& o) {
+    for (Waiter* w = o.waits ? g_oldest : nullptr; w; w = w->prev)
+        if (w->takes && !w->taken && std::any_of(w->objects->begin(), w->objects->end(), [&](auto& x) { return x.get() == &o; }))
+            ke::enlist(w->shared, *w->objects, w->all, w->thread ? w->thread->tid : 0);
+}
+
+void Waiter::join() {
+    listed = true;
+    prev = nullptr;
+    next = g_waiters;
+    (next ? next->prev : g_oldest) = this;
+    g_waiters = this;
+    count_waits(objects, 1);
+    if (!takes || std::none_of(objects->begin(), objects->end(), [](auto& o) { return o->cell != nullptr; })) return;
+    ke::Guard g;  // nobody signals one of them between this look and its place among those who wait
+    if (!take()) ke::enlist(shared, *objects, all, thread ? thread->tid : 0);
+}
+
 void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_clock::time_point* deadline) {
     if (!listed) {
-        listed = true;
-        prev = nullptr;
-        next = g_waiters;
-        (next ? next->prev : g_oldest) = this;
-        g_waiters = this;
-        count_waits(objects, 1);
+        join();
+        if (taken) return;
     }
     woken = false;
     if (deadline) cv.wait_until(lk, *deadline);
@@ -79,6 +111,7 @@ void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_cl
 }
 
 static void wake(Waiter& w) {
+    if (w.packet) return async_cv().notify_all();
     if (w.woken) return;
     w.woken = true;
     w.cv.notify_one();
@@ -127,14 +160,19 @@ bool take_signaled(const std::vector<std::shared_ptr<Object>>& objects, bool all
     if (all) {
         for (auto& o : objects)
             if (!ready(o.get())) return false;
-        for (auto& o : objects) o->consume(thread);
-        result = st::SUCCESS;
+        bool abandoned = false;
+        for (auto& o : objects) {
+            abandoned |= o->abandoned_before();
+            o->consume(thread);
+        }
+        result = abandoned ? st::ABANDONED : st::SUCCESS;
         return true;
     }
     for (size_t i = 0; i < objects.size(); ++i) {
         if (!ready(objects[i].get())) continue;
+        const bool abandoned = objects[i]->abandoned_before();
         objects[i]->consume(thread);
-        result = static_cast<NTSTATUS>(i);
+        result = static_cast<NTSTATUS>(i) | (abandoned ? st::ABANDONED : 0);
         return true;
     }
     return false;
@@ -159,7 +197,7 @@ void wake_object(Object& o) {
     for (Waiter* w = one ? g_waiters : g_oldest; w && left; w = one ? w->next : w->prev) {
         if (!w->objects || w->taken || !among(*w->objects)) continue;
         --left;
-        if (!w->takes || (w->taken = take_signaled(*w->objects, w->all, w->thread, w->result))) wake(*w);
+        if (!w->takes || w->take()) wake(*w);
     }
     if (o.watched || o.cell) async_cv().notify_all();
 }
@@ -187,6 +225,7 @@ Object::~Object() {
 void signal_changed(Object& o) {
     if (o.cell) {
         ke::Guard g;
+        ke::hand_over(o.cell);
         ke::changed(o.cell);
     }
     wake_object(o);
@@ -204,7 +243,7 @@ void Event::set(bool on) {
     if (cell) {
         ke::Guard g;
         cell->state = on;
-        if (on) ke::changed(cell);
+        if (on) ke::hand_over(cell), ke::changed(cell);
     } else {
         local = on;
     }
@@ -229,6 +268,10 @@ bool Semaphore::add(int32_t n, int32_t* before) {
     return true;
 }
 
+// The mutants of this process alone that a thread has: when it ends, they are free.
+static std::mutex g_owned_mutex;
+static std::vector<Mutant*> g_owned;
+
 u64 Mutant::owner_now() const { return cell ? cell->owner : owner; }
 u32 Mutant::depth() const { return cell ? cell->recursion : recursion; }
 
@@ -244,7 +287,40 @@ void Mutant::consume(Thread* t) {
         cell->recursion++;
     } else {
         owner = tid;
-        ++recursion;
+        if (!recursion++ && tid) {
+            std::lock_guard lk(g_owned_mutex);
+            g_owned.push_back(this);
+        }
+    }
+}
+
+static void disown(Mutant* m) {
+    std::lock_guard lk(g_owned_mutex);
+    std::erase(g_owned, m);
+}
+
+Mutant::~Mutant() { disown(this); }
+
+bool Mutant::abandoned_before() { return std::exchange(cell ? cell->abandoned : abandoned, false); }
+
+void abandon_mutants(u64 tid) {
+    ke::thread_ended(tid);
+    std::vector<std::shared_ptr<Object>> had;  // the last reference may be this one: it goes without the lock
+    {
+        std::lock_guard lk(g_owned_mutex);
+        for (Mutant* m : g_owned)
+            if (auto o = m->weak_from_this().lock(); o && m->owner == tid) had.push_back(std::move(o));
+    }
+    if (had.empty()) return;
+    std::lock_guard lk(wait_mutex());
+    for (auto& o : had) {
+        auto* m = static_cast<Mutant*>(o.get());
+        disown(m);
+        if (m->cell || m->owner != tid) continue;  // other processes have it, too: that is done already
+        m->owner = 0;
+        m->recursion = 0;
+        m->abandoned = true;
+        wake_object(*m);
     }
 }
 
@@ -255,6 +331,7 @@ bool Mutant::drop(u64 tid, i32* before) {
     u32& r = cell ? cell->recursion : recursion;
     if (--r == 0) {
         (cell ? cell->owner : owner) = 0;
+        disown(this);
         signal_changed(*this);
     }
     return true;

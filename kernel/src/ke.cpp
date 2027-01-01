@@ -18,6 +18,7 @@
 #include <cstring>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "console.hpp"
 #include "file.hpp"
@@ -125,7 +126,113 @@ void block_signals() {
     pthread_sigmask(SIG_BLOCK, &all, nullptr);
 }
 
+bool can_hand_over(const Cell* c) { return c->type == ObjType::Event || c->type == ObjType::Semaphore || c->type == ObjType::Mutant; }
+
+bool is_signaled(const Cell* c) {
+    return c->type == ObjType::Event ? c->state : c->type == ObjType::Semaphore ? c->count > 0 : !c->owner;
+}
+
+// True if it is a mutant whose thread has ended with it.
+bool take(Cell* c, u64 tid) {
+    if (c->type == ObjType::Event) {
+        if (!c->manual) c->state = false;
+    } else if (c->type == ObjType::Semaphore) {
+        --c->count;
+    } else {
+        c->owner = tid;
+        ++c->recursion;
+        return std::exchange(c->abandoned, false);
+    }
+    return false;
+}
+
+void unlink(Wait::Link& l) {
+    if (!l.cell) return;
+    (l.prev ? l.prev->next : l.cell->first_wait) = l.next;
+    (l.next ? l.next->prev : l.cell->last_wait) = l.prev;
+    l.cell = nullptr;
+    l.prev = l.next = nullptr;
+}
+
+void free_wait(Wait* w) {
+    for (u32 i = 0; i < w->count; ++i) unlink(w->links[i]);
+    shm_free(reinterpret_cast<u64>(w->links));
+    shm_delete(w);
+}
+
+// A process is gone: none of its threads waits any longer.
+void forget_waits(Cell* c, int slot) {
+    for (Wait::Link* l = c->first_wait; l;) {
+        if (l->wait->slot != slot) {
+            l = l->next;
+            continue;
+        }
+        free_wait(l->wait);
+        l = c->first_wait;  // it may have had more than one place here
+    }
+}
+
+// Whose thread ended with the mutant still its own.
+void abandon(Cell* c) {
+    c->owner = 0;
+    c->recursion = 0;
+    c->abandoned = true;
+}
+
 }  // namespace
+
+void hand_over(Cell* c) {
+    if (!can_hand_over(c)) return;
+    for (Wait::Link *l = c->first_wait, *next; l && is_signaled(c); l = next) {
+        Wait* w = l->wait;
+        next = l->next;
+        while (next && next->wait == w) next = next->next;  // it has asked for the same one twice
+        if (w->all && !std::all_of(w->links, w->links + w->count, [](auto& x) { return x.cell && is_signaled(x.cell); })) continue;
+        w->taken = true;
+        w->result = w->all ? 0 : static_cast<NTSTATUS>(l - w->links);
+        bool abandoned = !w->all && take(c, w->tid);
+        for (u32 i = 0; i < w->count; ++i) {
+            if (w->all) abandoned |= take(w->links[i].cell, w->tid);
+            unlink(w->links[i]);
+        }
+        if (abandoned) w->result |= st::ABANDONED;
+    }
+}
+
+void enlist(Wait*& w, const std::vector<std::shared_ptr<Object>>& objects, bool all, u64 tid) {
+    if (g_slot < 0) return;
+    if (std::none_of(objects.begin(), objects.end(), [](auto& o) { return o->cell && can_hand_over(o->cell); })) return;
+    if (!w) {
+        w = shm_new<Wait>();
+        w->tid = tid;
+        w->slot = g_slot;
+        w->all = all;
+        w->count = static_cast<u32>(objects.size());
+        w->links = reinterpret_cast<Wait::Link*>(shm_alloc(w->count * sizeof(Wait::Link)));
+    }
+    if (w->taken) return;
+    for (u32 i = 0; i < w->count; ++i) {
+        Cell* c = objects[i]->cell;
+        Wait::Link& l = w->links[i];
+        if (l.cell || !c || !can_hand_over(c)) continue;
+        l = {c, w, c->last_wait, nullptr};
+        (l.prev ? l.prev->next : c->first_wait) = &l;
+        c->last_wait = &l;
+    }
+}
+
+bool ended(const Wait* w) { return !g_detached && w->taken; }
+
+bool leave(Wait*& w, NTSTATUS& result) {
+    Guard g;
+    Wait* mine = w;
+    w = nullptr;
+    if (!mine || g_detached) return false;  // detach() has freed it
+    const bool taken = mine->taken;
+    result = mine->result;
+    free_wait(mine);
+    return taken;
+}
 
 bool in_job(const Cell* process, const Job* job) {
     for (const Job* j = process->job; j; j = j->parent)
@@ -275,6 +382,7 @@ bool share(const std::shared_ptr<Object>& o) {
             c = new_cell(o->type);
             c->owner = m->owner;
             c->recursion = m->recursion;
+            c->abandoned = m->abandoned;
             break;
         }
         case ObjType::Job: {
@@ -286,6 +394,7 @@ bool share(const std::shared_ptr<Object>& o) {
         default: return false;
     }
     adopt(c, o);
+    enlist_waiters(*o);  // whoever waits for it already is known to the other processes from now on
     return true;
 }
 
@@ -393,9 +502,8 @@ void thread_ended(u64 tid) {
     u64 wake = 0;
     for (Cell* c = state().cells; c; c = c->next)
         if (c->type == ObjType::Mutant && c->owner == tid) {
-            c->owner = 0;
-            c->recursion = 0;
-            c->abandoned = true;
+            abandon(c);
+            hand_over(c);
             wake |= c->holders;
         }
     if (wake) wake_holders(wake);
@@ -485,10 +593,10 @@ void detach(u32 status) {
     for (Cell *c = s.cells, *next; c; c = next) {
         next = c->next;
         if (!(c->holders & bit)) continue;
+        forget_waits(c, g_slot);
         if (c->type == ObjType::Mutant && c->owner && process_of_thread(c->owner) == pid) {
-            c->owner = 0;
-            c->recursion = 0;
-            c->abandoned = true;
+            abandon(c);
+            hand_over(c);
         }
         wake |= c->holders;
         drop(c, bit);
@@ -533,10 +641,10 @@ void reap_dead() {
         for (Cell *c = state().cells, *next; c; c = next) {
             next = c->next;
             if (!(c->holders & bit)) continue;
+            forget_waits(c, i);
             if (c->type == ObjType::Mutant && c->owner && kill(static_cast<pid_t>(c->owner / 8), 0) != 0) {
-                c->owner = 0;
-                c->recursion = 0;
-                c->abandoned = true;
+                abandon(c);
+                hand_over(c);
             }
             wake |= c->holders;
             drop(c, bit);

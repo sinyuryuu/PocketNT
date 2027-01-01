@@ -82,6 +82,8 @@ if command -v zig >/dev/null; then
     guest keyrights -ladvapi32 -lntdll
     guest packageid -ladvapi32
     guest handover
+    guest handedover
+    guest abandoned
     guest starting
     guest errormode -lntdll
     guest suspend -luser32
