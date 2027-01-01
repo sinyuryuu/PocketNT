@@ -617,7 +617,7 @@ bool FontCode::load(u16 g, Zone& z, u32& steps, int depth) const {
     if (depth > 8) return false;
     size_t start = z.cur.size();
     if (!start) z.ends.clear();
-    i32 left = len ? f_.i16_(o + 2) - f_.left_units(g) : 0;
+    const i32 left = f_.pen_units(g);
     auto add = [&](i32 x, i32 y, bool on) {
         z.cur.push_back({x, y});
         z.on.push_back(on);
@@ -661,10 +661,11 @@ bool FontCode::load(u16 g, Zone& z, u32& steps, int depth) const {
     add(0, -f_.win_descent * 64, true);
     z.org = z.cur;
     z.touched.assign(z.cur.size(), 0);
-    if (!code_len) return true;
-    Setup s = setup_;  // what a glyph writes is gone with it
-    if (!run(code, code_len, s, z, steps, false)) return false;
-    i32 by = z.cur[z.cur.size() - 4].x - left * 64;  // where the glyph starts
+    if (code_len) {
+        Setup s = setup_;  // what a glyph writes is gone with it
+        if (!run(code, code_len, s, z, steps, false)) return false;
+    }
+    i32 by = z.cur[z.cur.size() - 4].x - (depth ? left * 64 : 0);  // where the pen is
     if (by) for (Spot& p : z.cur) p.x -= by;
     return true;
 }
