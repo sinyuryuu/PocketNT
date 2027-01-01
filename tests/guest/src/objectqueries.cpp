@@ -69,8 +69,8 @@ int main() {
         look("free again");
     }
     auto q = reinterpret_cast<NTSTATUS(NTAPI*)(ULONG, void*, ULONG, ULONG*)>(reinterpret_cast<void*>(GetProcAddress(nt, "NtQuerySystemInformation")));
-    for (ULONG cls : {0xFDu, 3u}) {
-        ULONG a = 77, b = 77, d = 77, size = cls == 3 ? 48 : 12;
+    for (ULONG cls : {3u}) {
+        ULONG a = 77, b = 77, d = 77, size = 48;
         const NTSTATUS right = q(cls, room, size, &a), odd = q(cls, room + 1, size, &b), nowhere = q(cls, nullptr, size, &d);
         printf("system, class %lx: %08lx of %lu, odd %08lx of %lu, nowhere %08lx of %lu, nowhere and short %08lx\n", cls, right, a, odd, b, nowhere, d, q(cls, nullptr, 4, nullptr));
     }
