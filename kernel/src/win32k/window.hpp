@@ -97,6 +97,10 @@ struct Window {
     // left it transparent. Negative: everywhere.
     bool glass = false;
     Rect glass_margins;
+    // DwmEnableBlurBehindWindow: what is behind it shows through as its picture has it, whose colours are multiplied by alpha. Not
+    // through the frame, and not where it has glass.
+    bool sheer = false;
+    bool by_alpha() const { return sheer && !glass; }
     u64 menu = 0;              // HMENU of a top-level window
     u64 sysmenu = 0;           // its copy of the system menu, once asked for
     bool has_sysmenu = false;  // it was made with WS_SYSMENU: the menu stays when the style goes, and says whether it can be closed

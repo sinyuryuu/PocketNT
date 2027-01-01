@@ -516,13 +516,13 @@ NTSYS(NtGdiBitBlt) {
     return 1;
 }
 
-void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rgba) {
+void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rgba, bool solid) {
     if (!dst.surface || to.empty() || from.empty()) return;
     if (from.left < 0 || from.top < 0 || from.right > frame.width || from.bottom > frame.height) return;
     Rect at = offset(to, dst.org_x, dst.org_y);
     bool same = to.width() == from.width();
     Window* shown = window(dst.hwnd);
-    u32 opaque = shown && shown->top()->glass ? 0xFF000000 : 0;
+    u32 opaque = shown && (shown->top()->glass || (solid && shown->top()->sheer)) ? 0xFF000000 : 0;
     std::vector<i32> column;  // the source column of each destination column
     if (!same) {
         column.resize(at.width());
