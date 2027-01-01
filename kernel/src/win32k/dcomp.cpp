@@ -63,7 +63,7 @@ u32 known_type(u32 t) {
     }
 }
 namespace vis { enum : u32 {
-    OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Mode = 10, Content = 11, Matrix = 12, ClipRect = 13, Opacity = 26,
+    OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Mode = 10, Content = 11, Matrix = 12, ClipRect = 13, OpacityMode = 14, Opacity = 26,
     Visible = 38, Root = 52,
     // Vectors of Windows.UI.Composition. The shares are of the parent's size, and the others come on top of them.
     Offset = 28, Size = 29, OffsetShare = 30, SizeShare = 31 }; }
@@ -276,7 +276,9 @@ struct Cut {
 };
 
 // One of the pictures that a tree of visuals comes to: `from` of a frame at `to` (local coordinates) through m, or all of one colour.
+// Those between a Begin and its End are put together first, and then come to where they belong with the opacity of the End.
 struct Picture {
+    enum Kind : u8 { kShown, kBegin, kEnd } kind = kShown;
     std::shared_ptr<const Frame> frame;  // only until it is drawn: what a window shows is not to keep a program's memory
     u32 colour = 0;
     bool inverts = false;  // what is there, by the colour
@@ -289,7 +291,7 @@ struct Picture {
     bool opaque = false;
     Rect at;  // the pixels of the window it can cover
     bool same_but_for_pixels(const Picture& o) const {
-        return colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip && opacity == o.opacity &&
+        return kind == o.kind && colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip && opacity == o.opacity &&
                Cut::same(cut.get(), o.cut.get()) && opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
     }
 };
@@ -664,6 +666,7 @@ struct Canvas {
     u64 now;
     bool moves = false;
     std::vector<Picture> all;
+    std::vector<std::vector<u32>> under;  // what is below each group that is being put together
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
@@ -688,6 +691,32 @@ void picture(Canvas& cv, Picture p) {
     p.cut = cv.cut;
     if (p.frame) p.stamp = p.frame->stamp(), p.opaque = p.frame->opaque;
     cv.all.push_back(std::move(p));
+}
+
+// All from that one on are as opaque as this together: where they lie on each other, they do not shine through each other.
+void fade(Canvas& cv, size_t first, float opacity) {
+    const size_t n = cv.all.size() - first;
+    if (!n || opacity >= 1) return;
+    auto each = [&](auto&& f) {  // those that are in no group inside of this one, and the groups
+        for (size_t i = first, in = 0; i < cv.all.size(); ++i) {
+            if (cv.all[i].kind == Picture::kEnd) --in;
+            if (!in && cv.all[i].kind != Picture::kBegin && !f(cv.all[i], i)) return false;
+            if (cv.all[i].kind == Picture::kBegin) ++in;
+        }
+        return true;
+    };
+    Rect at;
+    std::vector<Rect> before;
+    const bool apart = each([&](const Picture& p, size_t) {
+        at = unite(at, p.at);
+        for (const Rect& b : before)
+            if (!intersect(b, p.at).empty()) return false;
+        return before.push_back(p.at), before.size() <= 16;
+    });
+    if (apart) return static_cast<void>(each([&](Picture& p, size_t) { return p.opacity = std::min(p.opacity, 1.f) * opacity, true; }));
+    for (size_t i = first; i < cv.all.size(); ++i) at = unite(at, cv.all[i].at);
+    cv.all.insert(cv.all.begin() + ptrdiff_t(first), Picture{.kind = Picture::kBegin, .at = at});
+    cv.all.push_back({.kind = Picture::kEnd, .opacity = opacity, .at = at});
 }
 
 // Where these pixels of a picture's frame are in the window.
@@ -808,6 +837,25 @@ void put_within(Canvas& cv, const Picture& p) {
     outside([&](u32* a, u32* b) { before.insert(before.end(), a, b); });
     put(cv, p);
     outside([&, at = before.data()](u32* a, u32* b) mutable { std::copy_n(at, b - a, a), at += b - a; });
+}
+
+// The pictures of a group are put on nothing, and what they come to on what was there before.
+void group(Canvas& cv, const Picture& p) {
+    const Rect r = intersect(p.at, cv.part);
+    const size_t n = r.empty() ? 0 : size_t(r.width());
+    if (p.kind == Picture::kBegin) cv.under.emplace_back(n * (n ? size_t(r.height()) : 0));
+    std::vector<u32>& under = cv.under.back();
+    const u32 k = static_cast<u32>(std::lround(p.opacity * 256));
+    for (i32 y = r.top; n && y < r.bottom; ++y) {
+        u32 *const row = cv.px + size_t(y) * cv.w + r.left, *const saved = under.data() + size_t(y - r.top) * n;
+        if (p.kind == Picture::kBegin) {
+            std::copy_n(row, n, saved), std::fill_n(row, n, 0);
+        } else {
+            for (size_t x = 0; x < n; ++x) row[x] = scaled(row[x], k);
+            over_row(saved, row, i32(n)), std::copy_n(saved, n, row);
+        }
+    }
+    if (p.kind == Picture::kEnd) cv.under.pop_back();
 }
 
 // w and h: the size of what is transformed.
@@ -1038,8 +1086,8 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
 
 constexpr Box kAll{-1e6f, -1e6f, 1e6f, 1e6f};
 
-// w and h: the size of the parent.
-void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float h, Box clip, float opacity, int depth) {
+// w and h: the size of the parent. each: a parent said that each of its pictures has the opacity by itself, and this is it.
+void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float h, Box clip, int depth, std::optional<float> each = {}) {
     if (depth > 64 || !v.whole(vis::Visible, 1)) return;
     float size[2]{}, share[2]{}, offset[2]{}, offset_share[2]{};
     v.vector(vis::Size, size), v.vector(vis::SizeShare, share), v.vector(vis::Offset, offset), v.vector(vis::OffsetShare, offset_share);
@@ -1063,19 +1111,24 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
         for (u32 i = 0; i < 8; ++i) radii[i] = cv.of(*r, clip::Radii + i);
         cut(cv, inset ? Box{b.l, b.t, w - b.r, h - b.b} : b, radii, m, clip);
     }
-    opacity *= cv.of(v, vis::Opacity, 1);
+    float opacity = each.value_or(1) * std::min(cv.of(v, vis::Opacity, 1), 1.f);
     // An effect comes before the clip and the transform. What is in the visual is a flat picture for it.
     auto e = v.ref(vis::Effect);
-    if (e && e->type == kEffectGroup) opacity *= cv.of(*e, effect::Opacity, 1), e = e->ref(effect::Transform);
+    if (e && e->type == kEffectGroup) opacity *= std::min(cv.of(*e, effect::Opacity, 1), 1.f), e = e->ref(effect::Transform);
     if (e) m = space_of(*e, cv, w, h).flat().then(m);
     if (opacity <= 0 || clip.empty()) return static_cast<void>(cv.cut = outer);
+    const i64 mode = static_cast<i32>(v.whole(vis::OpacityMode, -1));
+    each = mode == 1 || (mode != 0 && each) ? std::optional(opacity) : std::nullopt;
+    const float own = each.value_or(1);
+    const size_t first = cv.all.size();
     if (v.type == kSprite) {
         const Box in = within(clip, moved({0, 0, w, h}, m));
-        if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, opacity, v.whole(vis::Mode, 0) == kInvert);
+        if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, own, v.whole(vis::Mode, 0) == kInvert);
     }
-    if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, opacity);
+    if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, own);
     for (auto& k : v.children)
-        if (k) visual(cv, *k, m, w, h, clip, opacity, depth + 1);
+        if (k) visual(cv, *k, m, w, h, clip, depth + 1, each);
+    if (!each) fade(cv, first, opacity);
     cv.cut = outer;
 }
 
@@ -1115,7 +1168,7 @@ bool Channel::draw() {
         if (cx <= 0 || cy <= 0 || cx > 8192 || cy > 8192) continue;
         if (sheet.size() < size_t(cx) * size_t(cy)) sheet.resize(size_t(cx) * size_t(cy));
         Canvas cv{sheet.data(), cx, cy, display_clock()};
-        visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 1, 0);
+        visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 0);
         moves |= cv.moves;
         const auto [before, first] = shown.try_emplace(hwnd);
         // Do not let an empty sibling channel (e.g. an unsupported backdrop effect) wipe another channel's overlay.
@@ -1163,7 +1216,7 @@ bool Channel::draw() {
         if (first_put == 0)
             for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
         for (size_t i = first_put; i < cv.all.size(); ++i) {
-            cv.all[i].cut ? put_within(cv, cv.all[i]) : put(cv, cv.all[i]);
+            cv.all[i].kind != Picture::kShown ? group(cv, cv.all[i]) : cv.all[i].cut ? put_within(cv, cv.all[i]) : put(cv, cv.all[i]);
             cv.all[i].frame = nullptr;
         }
         before->second = std::move(cv.all);
