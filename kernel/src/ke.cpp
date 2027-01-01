@@ -393,6 +393,7 @@ bool share(const std::shared_ptr<Object>& o) {
         }
         default: return false;
     }
+    c->label = o->label;
     adopt(c, o);
     enlist_waiters(*o);  // whoever waits for it already is known to the other processes from now on
     return true;
@@ -405,6 +406,7 @@ std::shared_ptr<Object> share_section(const Section& s) {
     c->prot = s.prot;
     c->attrs = s.attrs;
     c->image = s.image;
+    c->label = s.label;
     c->nt_path = sstr(s.nt_path);
     c->host_path.assign(s.host_path.data(), s.host_path.size());
     if (s.host_path.empty()) {

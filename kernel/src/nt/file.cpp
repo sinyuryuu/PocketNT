@@ -321,7 +321,7 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         info = FILE_CREATED;
         if (attributes & kKeptAttributes & ~FILE_ATTRIBUTE_ARCHIVE)
             set_attributes(rp.host, attributes | (options & FILE_DIRECTORY_FILE ? 0 : FILE_ATTRIBUTE_ARCHIVE));
-        if (u64 sd = gp<ObjectAttributes>(attrs)->SecurityDescriptor) set_file_security(rp.host, sd, 7);  // owner, group, DACL
+        if (u64 sd = gp<ObjectAttributes>(attrs)->SecurityDescriptor) set_file_security(rp.host, sd, 0x17);  // owner, group, DACL, label
         stat(rp.host.c_str(), &sb);
         journal(rp.host, kCreated);
     }
@@ -1799,6 +1799,7 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
     NTSTATUS s = new_object_path(attrs, path);
     if (!nt_success(s)) return s;
     NTSTATUS result = st::SUCCESS;
+    sec->label = given_label(attrs);
     std::shared_ptr<Object> obj = sec;
     if (!path.empty()) PN_TRACE("    section %s", narrow(path).c_str());
     if (!path.empty()) {

@@ -17,6 +17,7 @@
 
 #include "../file.hpp"
 #include "../fs.hpp"
+#include "../ke.hpp"
 #include "../log.hpp"
 #include "../registry.hpp"
 #include "../syscall.hpp"
@@ -302,8 +303,21 @@ bool has_descriptor(u64 handle) {
     return handles().get(handle) || handle == kCurrentProcess || handle == kCurrentThread || win32k::desktop_or_station(handle);
 }
 
+std::string label_acl(const Label& label) {
+    u8 b[40] = {};
+    const u32 sid = write_sid(reinterpret_cast<u64>(b) + 16, 16, {label.level});
+    const u16 ace = static_cast<u16>(8 + sid), acl = static_cast<u16>(8 + ace), count = 1;
+    b[0] = 2;  // ACL_REVISION
+    std::memcpy(b + 2, &acl, 2);
+    std::memcpy(b + 4, &count, 2);
+    b[8] = 0x11;  // SYSTEM_MANDATORY_LABEL_ACE_TYPE
+    std::memcpy(b + 10, &ace, 2);
+    std::memcpy(b + 12, &label.mask, 4);
+    return std::string(reinterpret_cast<char*>(b), acl);
+}
+
 // Tokens, processes and threads always have a mandatory label, and programs count on it: the sandbox of Chromium takes the
-// first ACE without looking whether there is one. Files have one only if somebody gave it to them.
+// first ACE without looking whether there is one. Anything else has one only if somebody gave it one.
 std::string label_of(u64 handle) {
     u32 mask = 3;  // SYSTEM_MANDATORY_LABEL_NO_WRITE_UP, NO_READ_UP
     std::shared_ptr<Token> token;
@@ -311,26 +325,40 @@ std::string label_of(u64 handle) {
         auto o = handles().get(handle);
         if (!o) return {};
         if (o->type == ObjType::Token) token = std::static_pointer_cast<Token>(o), mask = 1;
-        else if (o->type != ObjType::Process && o->type != ObjType::Thread) return {};
+        else if (o->type != ObjType::Process && o->type != ObjType::Thread) {
+            const Label l = o->cell ? o->cell->label : o->label;
+            return l.given ? label_acl(l) : std::string();
+        }
     }
     if (!token) token = process_token();
-    u8 b[40] = {};
-    const u32 sid = write_sid(reinterpret_cast<u64>(b) + 16, 16, {integrity(*token)});
-    const u16 ace = static_cast<u16>(8 + sid), acl = static_cast<u16>(8 + ace), count = 1;
-    b[0] = 2;  // ACL_REVISION
-    std::memcpy(b + 2, &acl, 2);
-    std::memcpy(b + 4, &count, 2);
-    b[8] = 0x11;  // SYSTEM_MANDATORY_LABEL_ACE_TYPE
-    std::memcpy(b + 10, &ace, 2);
-    std::memcpy(b + 12, &mask, 4);
-    return std::string(reinterpret_cast<char*>(b), acl);
+    return label_acl({true, mask, integrity(*token)});
+}
+
+// The first label in what a descriptor has for a SACL: a program that audits something has other entries there.
+Label label_in(const std::string& acl) {
+    for (size_t at = 8; at + 20 <= acl.size();) {
+        u16 size;
+        std::memcpy(&size, &acl[at + 2], 2);
+        Label l{true};
+        std::memcpy(&l.mask, &acl[at + 4], 4);
+        std::memcpy(&l.level, &acl[at + 16], 4);
+        if (acl[at] == 0x11 && acl[at + 9] == 1) return l;
+        if (size < 8) break;
+        at += size;
+    }
+    return {};
 }
 
 }  // namespace
 
+Label given_label(u64 attributes) {
+    const u64 sd = attributes ? gp<ObjectAttributes>(attributes)->SecurityDescriptor : 0;
+    return sd ? label_in(read_descriptor(sd).label) : Label{};
+}
+
 std::string new_security(u64 sd) {
     Descriptor d = default_descriptor(process_token()->account);
-    change_descriptor(d, sd, kOwner | kGroup | kDacl);
+    change_descriptor(d, sd, kOwner | kGroup | kDacl | kLabel);
     // The generic rights become those of a file: CreateNamedPipe without a descriptor gives a DACL with them.
     for (size_t at = 8; at + 8 <= d.dacl.size();) {
         u16 size;
@@ -345,7 +373,7 @@ std::string new_security(u64 sd) {
         if (size < 8) break;
         at += size;
     }
-    return write_descriptor(d, kOwner | kGroup | kDacl);
+    return write_descriptor(d, kOwner | kGroup | kDacl | kLabel);
 }
 
 void secure_new_key(RegNode& n, u64 sd) {
@@ -370,7 +398,7 @@ void secure_new_key(RegNode& n, u64 sd) {
 void set_file_security(const std::string& path, u64 sd, u32 what) {
     Descriptor d = descriptor_of(path);
     change_descriptor(d, sd, what);
-    std::string all = write_descriptor(d, kOwner | kGroup | kDacl);
+    std::string all = write_descriptor(d, kOwner | kGroup | kDacl | kLabel);
     if (all.size() > kMax || setxattr(path.c_str(), kSecurity, all.data(), all.size(), 0) != 0)
         PN_INFO("[file] the security descriptor of %s is not kept (%zu bytes)", path.c_str(), all.size());
 }
@@ -383,7 +411,7 @@ NTSYS(NtQuerySecurityObject) {
     // What is no file belongs to who asks: a service that makes a pipe looks whether it is its own.
     const auto pipe = pipe_of(c.arg(0));
     Descriptor d = key ? descriptor_of(*key) : pipe ? descriptor_of(*pipe) : path.empty() ? default_descriptor(process_token()->account) : descriptor_of(path);
-    if (!key && c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
+    if (!key && !pipe && path.empty() && c.arg32(1) & kLabel) d.label = label_of(c.arg(0));
     std::string sd = write_descriptor(d, c.arg32(1));
     if (c.arg(4)) *gp<u32>(c.arg(4)) = static_cast<u32>(sd.size());
     if (c.arg32(3) < sd.size()) return st::BUFFER_TOO_SMALL;
@@ -399,7 +427,7 @@ NTSYS(NtSetSecurityObject) {
     if (const auto pipe = pipe_of(c.arg(0))) {
         Descriptor d = descriptor_of(*pipe);
         change_descriptor(d, c.arg(2), c.arg32(1));
-        set_pipe_security(*pipe, write_descriptor(d, kOwner | kGroup | kDacl));
+        set_pipe_security(*pipe, write_descriptor(d, kOwner | kGroup | kDacl | kLabel));
     }
     if (const auto key = key_of(c.arg(0))) {
         RegistryLock lk;
@@ -414,6 +442,10 @@ NTSYS(NtSetSecurityObject) {
         }
         if (what & kLabel) d.control &= ~kSaclAuto;
         return reg_set_security(*key, write_descriptor(d, kOwner | kGroup | kDacl | kLabel));
+    }
+    if (auto o = handles().get(c.arg(0)); o && o->type != ObjType::File && c.arg32(1) & kLabel) {
+        ke::Guard g;
+        (o->cell ? o->cell->label : o->label) = label_in(read_descriptor(c.arg(2)).label);
     }
     return st::SUCCESS;
 }

@@ -112,6 +112,7 @@ void pipe_decode(File& f, const std::string& s);
 std::string pipe_security(const File& f);  // the descriptor of its name, for all its instances and clients; empty: none was given
 bool set_pipe_security(const File& f, const std::string& descriptor);  // false: it is no pipe with a name
 std::string new_security(u64 descriptor);  // what a new object gets that its maker gave this descriptor
+Label given_label(u64 attributes);         // the one in the descriptor of these OBJECT_ATTRIBUTES, which may be 0
 std::u16string pipe_name(const File& f);  // from the backslash on, which is all that an anonymous one has
 
 }  // namespace pn

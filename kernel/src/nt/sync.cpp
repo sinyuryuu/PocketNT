@@ -147,6 +147,7 @@ static NTSTATUS create_named(Call& c, u64 handle_out, u32 access, u64 attrs, Obj
     if (path.empty()) {
         if (open_only) return st::OBJECT_PATH_SYNTAX_BAD;
         obj = make();
+        if (obj) obj->label = given_label(attrs);
     } else {
         std::lock_guard lk(wait_mutex());
         ke::Guard g;
@@ -163,6 +164,7 @@ static NTSTATUS create_named(Call& c, u64 handle_out, u32 access, u64 attrs, Obj
         } else {
             if (open_only) return st::OBJECT_NAME_NOT_FOUND;
             obj = make();
+            obj->label = given_label(attrs);
             if (ke::share(obj)) {
                 ke::set_name(obj->cell, path);
             } else {  // a type that stays in this process

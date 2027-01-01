@@ -79,6 +79,7 @@ struct Cell {
     Cell *prev = nullptr, *next = nullptr;
     Wait::Link *first_wait = nullptr, *last_wait = nullptr;  // who waits for it, the longest first
     sstring name;
+    Label label;
     // sections
     u64 size = 0, mem = 0, block = 0;  // mem: where in the session's memory, for one with no file
     u32 prot = 0, attrs = 0;

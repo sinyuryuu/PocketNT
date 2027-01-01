@@ -3,4 +3,40 @@ process: type 11, a label's SID 1, level at least medium 1
 thread: type 11, a label's SID 1, level at least medium 1
 opened process: type 11, a label's SID 1, level at least medium 1
 file: none
+given D:(A;;GA;;;WD)
+section: none
+section, opened: none
+section, no name: none
+event: none
+mutex: none
+semaphore: none
+timer: none
+file: none
+pipe: none
+event, made low: level 1000, mask 1
+section, made low: level 1000, mask 1
+given D:(A;;GA;;;WD)S:(ML;;NW;;;LW)
+section: level 1000, mask 1
+section, opened: level 1000, mask 1
+section, no name: level 1000, mask 1
+event: level 1000, mask 1
+mutex: level 1000, mask 1
+semaphore: level 1000, mask 1
+timer: level 1000, mask 1
+file: level 1000, mask 1
+pipe: level 1000, mask 1
+event, made low: level 1000, mask 1
+section, made low: level 1000, mask 1
+given D:(A;;GA;;;WD)S:(ML;;NWNR;;;ME)
+section: level 2000, mask 3
+section, opened: level 2000, mask 3
+section, no name: level 2000, mask 3
+event: level 2000, mask 3
+mutex: level 2000, mask 3
+semaphore: level 2000, mask 3
+timer: level 2000, mask 3
+file: level 2000, mask 3
+pipe: level 2000, mask 3
+event, made low: level 1000, mask 1
+section, made low: level 1000, mask 1
 [exit 0]

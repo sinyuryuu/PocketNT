@@ -22,6 +22,12 @@ const char* type_name(ObjType t);
 struct Thread;
 namespace ke { struct Cell; struct Wait; }
 
+// The mandatory label that somebody gave an object: which level, and what those below may not do.
+struct Label {
+    bool given = false;
+    u32 mask = 0, level = 0;
+};
+
 struct Object : std::enable_shared_from_this<Object> {
     explicit Object(ObjType t) : type(t) {}
     virtual ~Object();
@@ -29,6 +35,7 @@ struct Object : std::enable_shared_from_this<Object> {
     ke::Cell* cell = nullptr;  // where its state is, once other processes use it too (ke.hpp)
     std::u16string name;  // full NT path for named objects
     u32 grantable = ~0u;   // what its security descriptor lets a handle to it have, where that is looked at
+    Label label;           // as long as it has no cell
     bool watched = false;  // a wait packet has or had it as its target (nt/iocp.cpp)
     u32 waits = 0;         // how many waits of this process are for it, of those that wake_object looks through
     const char* kind = nullptr;  // tells objects of the type Other apart: a constant of who made it

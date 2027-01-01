@@ -279,6 +279,7 @@ NTSTATUS publish(Call& c, u64 handle_out, u32 access, u64 attrs, std::shared_ptr
     NTSTATUS s = new_object_path(attrs, path);
     if (!nt_success(s)) return s;
     std::shared_ptr<Object> o = obj;
+    o->label = given_label(attrs);
     NTSTATUS result = st::SUCCESS;
     if (!path.empty()) {
         std::shared_ptr<Object> existing;
