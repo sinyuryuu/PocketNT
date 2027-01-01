@@ -95,7 +95,7 @@ using RowOp = void (*)(u32* dst, const u32* src, i32 n, u64 ctx);
 void blit(Dc& dst, i32 x, i32 y, i32 cx, i32 cy, Dc* src, i32 xs, i32 ys, i32 cxs, i32 cys, u32 rop,
           const PixelOp* op = nullptr, RowOp row_op = nullptr, u64 row_ctx = 0);
 // Puts `from` of a program's finished frame at `to`, stretched as needed. rgba: red comes first.
-void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rgba);
+void put_frame(Dc& dst, const Rect& to, Bitmap& frame, const Rect& from, bool rgba, bool solid = false);
 // The pixels of a DIB: BITMAPINFO (or BITMAPCOREINFO) and bits, all of them or some rows.
 std::shared_ptr<Bitmap> dib_decode(u64 info, u64 bits, u32 usage, i32 rows = -1);
 // An empty DIB section with the format and the colours of another one; null if there is no memory.

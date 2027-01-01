@@ -459,12 +459,20 @@ void blend_window(Window* w, const Rect& r0) {
     u32* out = frame_pixels();
     const bool colorkey = (w->layered & 1) != 0;
     // The desktop's icons are drawn with alpha. Any other layer is as solid as it was made.
-    const bool premul = (w->layered & 4) || see_through(w) || (w->layer() && shells_own(w));
-    const u32 alpha = w->alpha;
+    const bool premul = (w->layered & 4) || see_through(w) || (w->layer() && shells_own(w)) || w->by_alpha();
+    const u32 alpha = w->layered ? w->alpha : 255;
+    std::vector<u32> row(w->by_alpha() ? size_t(r.width()) : 0);
     for (i32 y = r.top; y < r.bottom; ++y) {
         const u32* from = w->surf + size_t(y - wr.top) * w->surf_w - wr.left;
         u32* to = out + size_t(y) * g_to.w;
         i32 x = r.left;
+        if (!row.empty()) {  // where nothing was drawn there is nothing, and the frame has no alpha
+            const Rect& c = w->client();
+            const bool inside = y >= c.top && y < c.bottom;
+            for (i32 i = r.left; i < r.right; ++i)
+                row[size_t(i - r.left)] = !inside || i < c.left || i >= c.right ? from[i] | 0xFF000000 : from[i] == kUndrawn ? 0 : from[i];
+            from = row.data() - r.left;
+        }
         if (!colorkey && !premul && alpha == 255) {
             std::memcpy(to + x, from + x, size_t(r.right - x) * 4);
             continue;
@@ -564,7 +572,8 @@ Rect visible_frame(Window* w) {
 }
 
 void opaque_window(Window* w, const Rect& r) {
-    copy_window(w, r);
+    if (w->by_alpha()) blend_window(w, r);
+    else copy_window(w, r);
     show_glass(w, r);
     // A WS_EX_NOREDIRECTIONBITMAP window with a DirectComposition overlay has no GDI redirection
     // bitmap; use DWM's backdrop colour (matching draw_glass) so transparent swapchain pixels never
@@ -693,10 +702,10 @@ void compose(const Rect& dirty) {
                 if (area.empty()) continue;
                 later.push_back({w, std::move(area), b});
                 // Leave the background available beneath the corners and shadow.
-                subtract(left, Rect{b.left, b.top + dp(8), b.right, b.bottom - dp(8)});
+                if (!w->by_alpha()) subtract(left, Rect{b.left, b.top + dp(8), b.right, b.bottom - dp(8)});
                 continue;
             }
-            if (!w->layered && !see_through(w) && !g_to.view)
+            if (!w->layered && !see_through(w) && !w->by_alpha() && !g_to.view)
                 for (int side : {0, 1})
                     if (const Rect beside = beside_maximized(w, side); !beside.empty())
                         for (const Rect& r : intersect_with(left, beside)) {
@@ -706,7 +715,7 @@ void compose(const Rect& dirty) {
             Rects mine = intersect_with(left, w->rect());
             if (mine.empty()) continue;
             if (w->has_shape) mine = intersect_all(mine, shifted(Rects(w->shape.begin(), w->shape.end()), w->rect().left, w->rect().top));
-            if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w)) {
+            if ((w->layered & ~0x88 && !((w->layered & 7) == 2 && w->alpha == 255)) || see_through(w) || visuals_alone(w) || w->by_alpha()) {
                 later.push_back({w, mine, {}});
                 continue;
             }
