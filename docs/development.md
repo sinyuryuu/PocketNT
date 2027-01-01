@@ -286,6 +286,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `fontremoval` | Font files that a program adds and takes back: those of Windows stay, others go when they were taken back as often as they were added |
 | `threads` | Suspending, inspecting, redirecting and ending threads |
 | `signals` | Signals while hundreds of threads wait for something else: none is lost, who waits longest is first, and they are as quick as without |
+| `sidebuttons` | The two buttons at the side of a mouse: messages, a hook, keys, and the commands back and forward |
 | `newapc` | APCs for a thread that has just been made run before its own routine |
 | `killed` | Threads are terminated while their code is being translated, and new code still runs |
 | `crashlog` | Programs end by mistake in eight ways, and the kernel writes down which one, what it was and where |

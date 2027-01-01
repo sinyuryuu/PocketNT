@@ -791,7 +791,8 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
         }
         return false;
     }
-    bool down = m.message == 0x201 || m.message == 0x204 || m.message == 0x207;
+    const u64 side = m.message == 0x20B || m.message == 0x20C ? m.wParam & 0xFFFF0000 : 0;  // which of the two buttons there
+    bool down = m.message == 0x201 || m.message == 0x204 || m.message == 0x207 || m.message == 0x20B;
     u64 point = u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16);
     if (!captured && !enabled(w)) {
         // The owner of a modal dialog: a click brings the dialog up.
@@ -870,16 +871,16 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
         m.lParam = u64(u32(client_x(w, m.x)) & 0xFFFF) | (u64(u32(m.y - cl.top) & 0xFFFF) << 16);
     } else {
         m.message = msg - 0x200 + 0xA0;
-        m.wParam = hit;
+        m.wParam = side ? (hit & 0xFFFF) | side : hit;
         m.lParam = point;
     }
     if (down) {
         Input& in = input_state();
-        bool again = in.click_hwnd == m.hwnd && in.click_msg == msg && m.time - in.click_time <= 500 &&
+        bool again = in.click_hwnd == m.hwnd && in.click_msg == (msg | side) && m.time - in.click_time <= 500 &&
                      std::abs(m.x - in.click_x) <= dp(8) && std::abs(m.y - in.click_y) <= dp(8);  // a finger is less exact
         if (again && (hit != 1 || (w->cls->style & 8 /*CS_DBLCLKS*/))) m.message += 2;
         in.click_hwnd = again ? 0 : m.hwnd;
-        in.click_msg = msg;
+        in.click_msg = msg | static_cast<u32>(side);
         in.click_time = m.time;
         in.click_x = m.x;
         in.click_y = m.y;

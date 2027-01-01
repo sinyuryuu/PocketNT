@@ -786,7 +786,8 @@ struct App {
             case SDL_EVENT_CLIPBOARD_UPDATE: if (!e.clipboard.owner && focused) give_clipboard(); break;
             case SDL_EVENT_MOUSE_MOTION: at(e.motion.x, e.motion.y), mouse(static_cast<double>(e.motion.xrel), static_cast<double>(e.motion.yrel)); break;
             case SDL_EVENT_MOUSE_BUTTON_DOWN: case SDL_EVENT_MOUSE_BUTTON_UP: {
-                const int b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : e.button.button == SDL_BUTTON_MIDDLE ? 4 : 0;
+                const int b = e.button.button == SDL_BUTTON_LEFT ? 1 : e.button.button == SDL_BUTTON_RIGHT ? 2 : e.button.button == SDL_BUTTON_MIDDLE ? 4
+                    : e.button.button == SDL_BUTTON_X1 ? 8 : e.button.button == SDL_BUTTON_X2 ? 16 : 0;
                 buttons = e.button.down ? buttons | b : buttons & ~b;
                 if (b) at(e.button.x, e.button.y), mouse();
                 break;

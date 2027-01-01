@@ -58,7 +58,7 @@ i32 sys_metric(int i, u32 dpi) {
     case 32: case 33: return 3 + s(1);
     case 36: case 37: case 68: case 69: return s(4);
     case 38: case 39: return s(75);
-    case 43: return 3;
+    case 43: return 5;
     case 45: case 46: return 2;
     case 47: case 57: return s(160);
     case 48: case 58: return s(28);

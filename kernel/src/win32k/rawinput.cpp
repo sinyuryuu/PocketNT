@@ -240,7 +240,7 @@ NTSYS(NtUserGetRawInputDeviceInfo) {
         std::memset(p, 0, 32);
         p[0] = 32;
         if (pad >= 0) p[1] = 2, p[2] = 0x045E, p[3] = 0x028E, p[4] = 0x0114, p[5] = 5 << 16 | 1;  // type, vendor, product, version, a gamepad
-        else if (h == kMouse) p[2] = 2, p[3] = 3, p[4] = 100, p[5] = 1;  // id, buttons, times a second, a wheel that goes sideways
+        else if (h == kMouse) p[2] = 2, p[3] = 5, p[4] = 100, p[5] = 1;  // id, buttons, times a second, a wheel that goes sideways
         else p[1] = 1, p[2] = 4, p[3] = 0, p[4] = 1, p[5] = 12, p[6] = 3, p[7] = 101;  // type, subtype, mode, function keys, lights, keys
         return 32;
     }
