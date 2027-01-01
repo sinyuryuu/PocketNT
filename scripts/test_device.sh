@@ -262,6 +262,7 @@ if command -v zig >/dev/null; then
     guest sharedtree -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest compositorclock
     guest folders -lshell32 -lole32 -luuid
+    guest displayfields -luser32
     guest records -lole32 -loleaut32 -luuid
     guest contexts -luser32
     guest packet -luser32
