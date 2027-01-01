@@ -759,6 +759,8 @@ bool Effect::whole(u32 source) const {
     });
 }
 
+Image blurred(const Image& in, float deviation, const Rect& at) { return blur(in, deviation, deviation, Edges::kMirrored, at); }
+
 Image Effect::run(const std::vector<Image>& from, const Rect& at, float across, float down) const {
     std::vector<Image> made;
     if (from.size() != sources) return {};

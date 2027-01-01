@@ -40,6 +40,9 @@ void damage(const Rect& r0) {
     bool first = s.dirty.empty();
     s.dirty = unite(s.dirty, r);
     if (first) s.ev.notify_all();
+    s.changes[s.changed.seq % std::size(s.changes)] = r;
+    if (s.looked_behind) s.changed.notify_all();
+    else ++s.changed.seq;
     windows_changed();
 }
 
