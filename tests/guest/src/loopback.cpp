@@ -1,12 +1,24 @@
 // Checks low-latency WASAPI buffer sizing (#970), WASAPI loopback capture (#352),
-// and click-free start/stop fade ramps (#841).
+// click-free start/stop fade ramps (#841), and that memory a program never wrote is not played as sound.
 #include <initguid.h>
 #include <windows.h>
 #include <mmdeviceapi.h>
 #include <audioclient.h>
+#include <audiopolicy.h>
+#include <endpointvolume.h>
 #include <math.h>
 #include <stdio.h>
 #include <vector>
+
+// mingw has no definition of it.
+MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+IAudioMeterInformation : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float* peak) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetMeteringChannelCount(UINT* count) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetChannelsPeakValues(UINT32 count, float* peaks) = 0;
+    virtual HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD* mask) = 0;
+};
+__CRT_UUID_DECL(IAudioMeterInformation, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64)
 
 #define CK(x) do { HRESULT h_ = (x); if (FAILED(h_)) { printf("%s: %08lx\n", #x, h_); return; } } while (0)
 
@@ -192,11 +204,68 @@ static void check_loopback() {
     spk->Release();
 }
 
+// Plays 200 ms of pieces with one value in the middle of each, and tells how loud the stream's meter got.
+static float peak_of(IAudioClient* client, IAudioRenderClient* render, IAudioMeterInformation* meter, float value) {
+    constexpr UINT32 kPiece = 480;
+    float peak = 0;
+    for (int sent = 0, tries = 0; sent < 20 && tries < 1000; ++tries) {
+        UINT32 pad = 0;
+        client->GetCurrentPadding(&pad);
+        float* p = nullptr;
+        if (pad <= kPiece && SUCCEEDED(render->GetBuffer(kPiece, (BYTE**)&p))) {
+            for (UINT32 i = 0; i < 2 * kPiece; ++i) p[i] = 0.02f;
+            p[kPiece] = value;
+            render->ReleaseBuffer(kPiece, 0);
+            ++sent;
+        }
+        Sleep(1);
+        float now = 0;
+        if (sent > 4 && SUCCEEDED(meter->GetPeakValue(&now))) peak = fmaxf(peak, now);  // no longer what came before
+    }
+    return peak;
+}
+
+static void check_unwritten() {
+    IMMDevice* spk = device(eRender);
+    IAudioClient* client = nullptr;
+    IAudioSessionControl* control = nullptr;
+    ISimpleAudioVolume* volume = nullptr;
+    IAudioMeterInformation* meter = nullptr;
+    IAudioRenderClient* render = nullptr;
+    const GUID session = {0x5b1c6d1e, 0x3c1f, 0x4f0e, {0x9a, 0x51, 0x2d, 0x7e, 0x60, 0x11, 0x84, 0x3c}};
+    WAVEFORMATEX f = {WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 48000 * 8, 8, 32, 0};
+    CK(spk->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&client));
+    CK(client->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1000000, 0, &f, &session));
+    CK(client->GetService(__uuidof(IAudioSessionControl), (void**)&control));
+    CK(control->QueryInterface(__uuidof(ISimpleAudioVolume), (void**)&volume));
+    CK(control->QueryInterface(__uuidof(IAudioMeterInformation), (void**)&meter));
+    CK(client->GetService(__uuidof(IAudioRenderClient), (void**)&render));
+    CK(volume->SetMasterVolume(0, nullptr));  // nobody hears this test; the meter is before the volume
+    CK(client->Start());
+    const float quiet = peak_of(client, render, meter, 0.02f);
+    const float loud = peak_of(client, render, meter, 5.0f);
+    const float huge = peak_of(client, render, meter, 1.0e8f);
+    const float not_a_number = peak_of(client, render, meter, NAN);
+    const float after = peak_of(client, render, meter, 0.02f);
+    client->Stop();
+    printf("quiet piece: %s\n", quiet > 0.01f && quiet < 0.03f ? "played" : "wrong");
+    printf("piece louder than full scale: %s\n", loud > 4.9f && loud < 5.1f ? "played" : "wrong");
+    printf("piece of leftover memory: %s\n", huge == 0 && not_a_number == 0 ? "silent" : "played");
+    printf("quiet piece after it: %s\n", after > 0.01f && after < 0.03f ? "played" : "wrong");
+    render->Release();
+    meter->Release();
+    volume->Release();
+    control->Release();
+    client->Release();
+    spk->Release();
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     check_buffers();
     check_loopback();
+    check_unwritten();
     fflush(stdout);
     ExitProcess(0);
 }

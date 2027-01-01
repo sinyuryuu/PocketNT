@@ -28,6 +28,8 @@ bool Format::parse(const WAVEFORMATEX* f) {
     return channels >= 1 && channels <= 16 && f->nBlockAlign == align && rate >= 1000 && rate <= 768000;
 }
 
+constexpr float kLoudest = 16;  // times full scale, which no mix of sounds comes near
+
 static float sample(const BYTE* p, WORD bits, bool real) {
     switch (bits) {
         case 8: return (p[0] - 128) / 128.0f;
@@ -254,6 +256,10 @@ void Stream::write(const BYTE* data, UINT32 frames) {
     AcquireSRWLockExclusive(&lock_);
     decoded_.assign(frames, Frame{});
     if (data) format_.decode(data, frames, decoded_.data());
+    // No sound is that loud: a program has handed over memory that it never wrote, as LINE does in some of its calls until they are
+    // answered. Cut to what a speaker can play, it is the loudest noise there is.
+    auto loud = [](const Frame& f) { return !(fabsf(f.left) <= kLoudest && fabsf(f.right) <= kLoudest); };  // or not a number
+    if (std::any_of(decoded_.begin(), decoded_.end(), loud)) decoded_.assign(frames, Frame{});
     ready_.clear();
     resampler_.run(decoded_.data(), frames, ready_);
     size_t off = 0;
