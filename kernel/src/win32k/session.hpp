@@ -123,6 +123,7 @@ struct ShmEvent {
     void notify_all();
     // Until notified after `seen` was read, or the timeout.
     void wait(u32 seen, u64 timeout_ms);
+    void wait_ns(u32 seen, u64 timeout_ns);
 };
 
 // ---- the session's root -------------------------------------------------------------------
