@@ -32,6 +32,21 @@ constexpr int kMaxProcesses = 64;
 struct Port;  // nt/alpc.cpp
 struct Cell;
 
+// A thread that waits, as the other processes see it: who signals a cell gives it to this wait at once.
+struct Wait {
+    struct Link {
+        Cell* cell = nullptr;  // what it waits for; null if that is not a cell, or not one of an event, a semaphore or a mutant
+        Wait* wait = nullptr;
+        Link *prev = nullptr, *next = nullptr;
+    };
+    u64 tid = 0;
+    i32 slot = -1;      // its process's
+    bool all = false;   // it ends only when all of them are signaled
+    bool taken = false; // it has ended, and has what it waited for: the one with the number `index`, or all
+    u32 index = 0, count = 0;
+    Link* links = nullptr;  // one for each object, in order
+};
+
 // A job object (nt/job.cpp). Its processes and who tells its port may outlive the object.
 struct Job {
     static constexpr u32 kRing = 128;
@@ -61,6 +76,7 @@ struct Cell {
     u64 owner = 0;  // the thread that has the mutant
     u32 recursion = 0;
     Cell *prev = nullptr, *next = nullptr;
+    Wait::Link *first_wait = nullptr, *last_wait = nullptr;  // who waits for it, the longest first
     sstring name;
     // sections
     u64 size = 0, mem = 0, block = 0;  // mem: where in the session's memory, for one with no file
@@ -129,6 +145,14 @@ std::vector<std::shared_ptr<Object>> local_ports();
 void release(Cell* c);
 // After a change of state: wakes the other processes that hold the cell. Guard held.
 void changed(Cell* c);
+// Gives what is signaled to who waits for it, the longest first, in whatever process. Guard held, and changed() comes next: that
+// wakes them.
+void hand_over(Cell* c);
+// A wait begins, or one of its objects has become a cell. Guard held.
+void enlist(Wait*& w, const std::vector<std::shared_ptr<Object>>& objects, bool all, u64 tid);
+bool ended(const Wait* w);  // whether it has got what it waited for. Guard held.
+// It ends, or is given up. True if it has got what it waited for. Takes the lock.
+bool leave(Wait*& w, u32& index);
 void wake_holders(u64 slots);
 // Waits for messages of ports. Who sends one wakes the reader in the other process itself: no thread
 // there has to pass it on. Look for the message after mail_seen() and before wait_mail().
