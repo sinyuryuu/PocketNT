@@ -258,6 +258,7 @@ if command -v zig >/dev/null; then
     guest reframe -luser32 -lgdi32
     guest layers -luser32 -lgdi32
     guest movingwall -luser32 -lgdi32
+    guest deletedresources -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest menuvisuals -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
     guest sharedtree -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest compositorclock
