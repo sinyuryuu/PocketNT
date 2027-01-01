@@ -299,6 +299,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `onebit` | Pictures of one bit per pixel: a DIB is drawn in the two colours of its own table, a monochrome bitmap in those of the DC |
 | `copyformats` | The formats in the clipboard while it is open, those that Windows makes of them once it is closed, and text of a rich edit control |
 | `renderlate` | A window that offered formats without their data goes: it is asked for them first, and those that it does not supply are no longer there |
+| `copylate` | A program copies by naming the formats, and gives the data when it is asked, or when its window goes |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `powersettings` | Who watches the source of power, the battery or the display hears the value at once, and when it changes |
 | `bits` | A download job takes a file: the User Manager knows the user, and the service may call the user's programs |

@@ -19,6 +19,7 @@ struct ClipItem {
     bool from_phone = false;
     bool global = false;
     bool delayed = false;  // the owner renders it when asked
+    bool asked = false;    // it has been
     bool made = false;     // here, from what the program gave
     i32 bmp_w = 0, bmp_h = 0;  // CF_BITMAP: its pixels, since GDI objects belong to a process
     svector<u32> pixels;
@@ -31,7 +32,8 @@ struct Clip {
     u64 viewer = 0;
     svector<u64> listeners;
     u32 sequence = 1;
-    u32 unseen = 0;  // the part of it that is no news for the outside: late formats, others than text and pictures, the same data again
+    u32 unseen = 0;    // the part of it that is no news for the outside: other formats than text and pictures, the same data again
+    u32 rendered = 0;  // what is news there without a new number, as a program was asked for it
     bool changed = false;
     bool closed = true;  // since it was emptied. Only then are there formats that Windows makes of others
 };
@@ -197,11 +199,14 @@ bool same(const ClipItem& a, const ClipItem& b) {
     return x && y && *gp<u64>(x + 8) == *gp<u64>(y + 8) && !std::memcmp(gp<void>(x + 16), gp<void>(y + 16), *gp<u64>(x + 8));
 }
 
-void put(ClipItem* n) {
+// An answer to WM_RENDERFORMAT is no change: the number stays, and nobody is told.
+void put(ClipItem* n, bool opened = true) {
     auto& items = clip().items;
     // In the place of the one it replaces: a program goes through the formats (EnumClipboardFormats) as it supplies them, or has them supplied.
     const auto at = std::find_if(items.begin(), items.end(), [n](ClipItem* i) { return i->format == n->format; });
     const bool again = at != items.end() && same(**at, *n);
+    const bool answer = at != items.end() && (*at)->asked && !n->delayed && ((*at)->delayed || !opened);
+    n->asked = answer;
     if (at == items.end()) items.push_back(n);
     else drop(*at), *at = n;
     std::erase_if(items, [n](ClipItem* i) {
@@ -209,10 +214,15 @@ void put(ClipItem* n) {
         drop(i);
         return true;
     });
-    ++clip().sequence;
-    if (n->delayed || again || (source(13) != n && source(8) != n)) ++clip().unseen;
+    const bool news = !again && (source(13) == n || source(8) == n);
+    if (answer) {
+        clip().rendered += news;
+    } else {
+        ++clip().sequence;
+        clip().unseen += !news;
+        clip().changed = true;
+    }
     if (clip().closed) add_locale();
-    clip().changed = true;
     display().ev.notify_all();
 }
 
@@ -279,10 +289,11 @@ static void let_go() {
     clip().open_thread = 0;
     clip().open_window = 0;
     close();
+    if (clip().changed) display().ev.notify_all();
     announce();
 }
 
-u32 clipboard_sequence() { return clip().sequence - clip().unseen; }
+u32 clipboard_sequence() { return clip().sequence - clip().unseen + clip().rendered; }
 
 void clipboard_render_all(Call& c, Window* w) {
     const u64 h = w->hwnd;
@@ -369,6 +380,20 @@ void clipboard_set_image(const std::string& line) {
     clip().owner = 0;
     put(i);
     announce();
+}
+
+// The outside cannot ask later, when somebody pastes there, so it does at once. The answer comes as a change. False: not now.
+bool clipboard_ask() {
+    Clip& k = clip();
+    if (k.open_thread) return false;
+    for (u32 f : {13u, 8u}) {
+        ClipItem* i = source(f);
+        if (!i || !i->delayed) continue;
+        i->asked = true;
+        send_notify(window(k.owner), 0x305 /*WM_RENDERFORMAT*/, i->format, 0);
+        break;
+    }
+    return true;
 }
 
 bool clipboard_text(std::u16string& s) {
@@ -511,7 +536,7 @@ NTSYS(NtUserSetClipboardData) {
             i->bmp_h = b->height;
             for (i32 y = 0; y < b->height; ++y) i->pixels.insert(i->pixels.end(), b->row(y), b->row(y) + b->width);
         }
-    put(i);
+    put(i, k.open_thread == w32(c).tid);
     return 1;
 }
 
@@ -525,6 +550,7 @@ NTSYS(NtUserGetClipboardData) {
     ClipItem* i = source(c.arg32(0));
     if (i && i->delayed) {
         u32 f = i->format;
+        i->asked = true;
         if (Window* o = window(k.owner)) send_message(c, o, 0x305 /*WM_RENDERFORMAT*/, f, 0, 5000);
         i = find(f);
         if (i && i->delayed) i = nullptr;

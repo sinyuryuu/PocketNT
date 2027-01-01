@@ -708,6 +708,7 @@ private:
 };
 u32 clipboard_sequence();  // for the outside: another number when new text or a new picture has come
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
+bool clipboard_ask();  // the program that only offered a text or picture for it; false: not now, as the clipboard is open
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
