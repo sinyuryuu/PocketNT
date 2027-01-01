@@ -45,6 +45,7 @@ struct Object : std::enable_shared_from_this<Object> {
     virtual bool waitable() const { return false; }
     virtual bool signaled(Thread*) const { return false; }
     virtual void consume(Thread*) {}  // a wait on this object was satisfied
+    virtual bool abandoned_before() { return false; }  // by the thread that had it. Only the next one that gets it is told.
     virtual bool shared() const { return cell != nullptr; }  // another process may signal it
 };
 
@@ -133,6 +134,7 @@ struct Semaphore : Object {
 
 struct Mutant : Object {
     Mutant() : Object(ObjType::Mutant) {}
+    ~Mutant() override;
     u64 owner = 0;  // thread id
     u32 recursion = 0;
     bool abandoned = false;
@@ -142,7 +144,9 @@ struct Mutant : Object {
     bool waitable() const override { return true; }
     bool signaled(Thread* t) const override;
     void consume(Thread* t) override;
+    bool abandoned_before() override;
 };
+void abandon_mutants(u64 tid);  // the thread has ended: those of this process, and of others, that it still had
 
 struct Generic : Object {  // objects we only need to name and hand out
     explicit Generic(ObjType t) : Object(t) {}

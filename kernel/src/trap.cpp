@@ -395,7 +395,7 @@ void stop_other_threads() {
     for (int i = 0; i < 200 && g_stop_seen.load() < asked; ++i) usleep(500);
     for (auto& th : all) {
         if (th.get() == t_self || th->remote) continue;
-        ke::thread_ended(th->tid);
+        abandon_mutants(th->tid);
         std::lock_guard lk(wait_mutex());
         th->exit_status = process().exit_status;
         th->exited = true;
@@ -540,7 +540,7 @@ void terminate_thread(const std::shared_ptr<Thread>& th, u32 status) {
     th->exited = true;
     wake_waiters();
     lk.unlock();
-    ke::thread_ended(th->tid);
+    abandon_mutants(th->tid);
 }
 
 static void on_sigsys(int, siginfo_t* si, void* ucv) {
@@ -735,7 +735,7 @@ void run_initial_thread(Thread* th, const Context& ctx) {
     if (th->win32) win32k::thread_gone(static_cast<u32>(th->tid));
     power_thread_gone(*th);
     unregister_thread(th);
-    ke::thread_ended(th->tid);
+    abandon_mutants(th->tid);
     HostThread used;
     host_thread(getpid(), th->tid, used);
     free_thread_memory(th);  // before anybody hears of the end: who waited for it may need the room for the next one
