@@ -643,6 +643,10 @@ NTSYS(NtUserMessageCall) {
         return text.finish(call_client_proc(c, w, proc, proc_ansi, msg, wp, text.lp), msg, wp,
                            [&](u32 m, u64 a, u64 b) { return call_client_proc(c, w, proc, proc_ansi, m, a, b); });
     }
+    if ((type == 0x2B7 || type == 0x2B8) && needs_its_sender(msg)) {  // nobody would wait for these
+        set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
+        return 0;
+    }
     bool sends = type == 0x2B1 || type == 0x2B2 || type == 0x2B3 || type == 0x2B7 || type == 0x2B8;
     MessageText text(c, w, sends ? msg : 0, wp, lp, ansi, (w->f<u8>(wnd::state + 2) & 8) != 0);
     lp = text.lp;

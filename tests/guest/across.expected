@@ -1,0 +1,85 @@
+structures
+  WM_GETMINMAXINFO: arrives, comes back changed
+  WM_STYLECHANGING: arrives, comes back changed
+  WM_STYLECHANGED: arrives, the sender's stays
+  WM_SIZING: arrives, comes back changed
+  WM_MOVING: arrives, comes back changed
+  WM_NCCALCSIZE: arrives, comes back changed
+  WM_WINDOWPOSCHANGING: arrives, comes back changed
+  WM_WINDOWPOSCHANGED: arrives, the sender's stays
+  WM_HELP: arrives, the sender's stays
+  WM_GETDLGCODE: arrives, the sender's stays
+  WM_NEXTMENU: arrives, comes back changed
+  WM_DRAWITEM: arrives, the sender's stays
+  WM_MEASUREITEM: arrives, comes back changed
+  WM_DELETEITEM: arrives, the sender's stays
+  WM_COMPAREITEM: arrives, the sender's stays
+  CB_GETCOMBOBOXINFO: arrives, comes back changed
+  CB_GETDROPPEDCONTROLRECT: arrives WRONG, comes back changed
+  LB_GETITEMRECT: arrives, comes back changed
+  EM_GETRECT: arrives WRONG, comes back changed
+  EM_SETRECT: arrives, comes back changed
+  EM_SETRECTNP: arrives, comes back changed
+  SBM_SETSCROLLINFO: arrives, comes back changed
+  SBM_GETSCROLLINFO: arrives, comes back changed
+  SBM_GETSCROLLBARINFO: arrives, comes back changed
+  WM_MDIGETACTIVE: arrives WRONG, comes back changed
+  EM_SETTABSTOPS: arrives, the sender's stays
+  LB_SETTABSTOPS: arrives, the sender's stays
+controls, ANSI
+  WM_GETTEXT: answer 10, text f i r s t 20 t e x t 0
+  WM_SETTEXT: answer 1
+  EM_GETRECT: came, the answer is right, the data is right
+  EM_GETSEL: came, the numbers are right (0 0)
+  EM_GETLINE: answer 8, text l i n e 20 t w o
+  EM_REPLACESEL: answer 1
+  LB_GETTEXT: answer 8, text t w o 20 a4 a4 a4 e5 0
+  LB_GETITEMRECT: came, the answer is right, the data is right
+  LB_GETSELITEMS: came, the answer is right, the data is right
+  LB_FINDSTRING: answer 2
+  LB_FINDSTRINGEXACT: answer 1
+  LB_ADDSTRING: answer 3
+  LB_INSERTSTRING: answer 0
+  CB_GETLBTEXT: answer 8, text t w o 20 a4 a4 a4 e5 0
+  CB_GETDROPPEDCONTROLRECT: came, the answer is right, the data is right
+  CB_GETEDITSEL: came, the numbers are right (0 0)
+  CB_FINDSTRINGEXACT: answer 2
+  CB_SELECTSTRING: answer 1
+  CB_ADDSTRING: answer 3
+  SBM_GETSCROLLINFO: came, the answer is right, the data is right
+  SBM_GETSCROLLBARINFO: came, the answer is right, the data is right
+  CB_GETCOMBOBOXINFO: came, the answer is right, the data is right
+controls, Unicode
+  WM_GETTEXT: answer 8, text n e w 20 t e x t 0
+  WM_SETTEXT: answer 1
+  EM_GETRECT: came, the answer is right, the data is right
+  EM_GETSEL: came, the numbers are right (0 0)
+  EM_GETLINE: answer 8, text l i n e 20 t w o
+  EM_REPLACESEL: answer 1
+  LB_GETTEXT: answer 3, text o n e 0
+  LB_GETITEMRECT: came, the answer is right, the data is right
+  LB_GETSELITEMS: came, the answer is right, the data is right
+  LB_FINDSTRING: answer 3
+  LB_FINDSTRINGEXACT: answer 2
+  LB_ADDSTRING: answer 5
+  LB_INSERTSTRING: answer 0
+  CB_GETLBTEXT: answer 6, text t w o 20 4e2d 6587 0
+  CB_GETDROPPEDCONTROLRECT: came, the answer is right, the data is right
+  CB_GETEDITSEL: came, the numbers are right (0 0)
+  CB_FINDSTRINGEXACT: answer 2
+  CB_SELECTSTRING: answer 1
+  CB_ADDSTRING: answer 4
+  SBM_GETSCROLLINFO: came, the answer is right, the data is right
+  SBM_GETSCROLLBARINFO: came, the answer is right, the data is right
+  CB_GETCOMBOBOXINFO: came, the answer is right, the data is right
+without an answer
+  PostMessage: 1 c-e 14 1a-1b 24 27 2b-2d 31 38-39 46-47 49-4a 53 59-5a 70 7c-7d 81 83 85 87 8b-8c 90-95 b0 b2-b4 c2 c4 cb e3 e9-eb 108 10a 110 11a 11c 124 132-138 140 143 148-14a 14c-14d 152 158 164 180-181 189-18a 18c 18f 191-192 196 198 1a2 1aa-1ad 1b2 1eb 210 213-214 216 220 229-22b 22d-22f 24d 281 283 288 2e0-2e5 2fa 309 30b-30c 314 33f
+  PostMessage without a pointer: 1 c-e 14 1a-1b 24 27 2b-2d 31 38-39 46-47 49-4a 53 59-5a 70 7c-7d 81 83 85 87 8b-8c 90-95 b0 b2-b4 c2 c4 cb e3 e9-eb 108 10a 110 11a 11c 124 132-138 140 143 148-14a 14c-14d 152 158 164 180-181 189-18a 18c 18f 191-192 196 198 1a2 1aa-1ad 1b2 1eb 210 213-214 216 220 229-22b 22d-22f 24d 281 283 288 2e0-2e5 2fa 309 30b-30c 314 33f
+  of these SendNotifyMessage sends 0, SendMessageCallback 0
+  PostMessage of WM_GETTEXT to another program: 0, error 1159
+  SendNotifyMessage of it: 0, error 1159
+functions
+  GetComboBoxInfo: 1, itself 1, its edit control 1, its list 1
+  GetListBoxInfo: 7
+  GetWindowText of another program's control: 0 ''
+[exit 0]
