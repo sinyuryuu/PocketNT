@@ -96,12 +96,31 @@ static DWORD end_service() {
     return s.dwCurrentState;
 }
 
+// An installer may have used it before. The task scheduler empties the list of services that start when somebody looks for them.
+static DWORD start_scheduler() {
+    SC_HANDLE manager = OpenSCManagerW(nullptr, nullptr, SC_MANAGER_CONNECT);
+    SC_HANDLE service = OpenServiceW(manager, L"Schedule", SERVICE_START | SERVICE_QUERY_STATUS);
+    SERVICE_STATUS s{};
+    StartServiceW(service, 0, nullptr);
+    for (int i = 0; i < 300 && QueryServiceStatus(service, &s) && s.dwCurrentState != SERVICE_RUNNING; ++i) Sleep(100);
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    return s.dwCurrentState;
+}
+
 static void start_service(DWORD when) {
     RegSetKeyValueW(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Services\\DeviceInstall", L"Start", REG_DWORD, &when, sizeof when);
 }
 
 int main(int argc, char**) {
     setvbuf(stdout, nullptr, _IONBF, 0);
+    if (argc > 2) {
+        printf("the task scheduler runs: %d\n", start_scheduler() == SERVICE_RUNNING);
+        Sleep(1000);
+        printf("the service has ended: %d\n", end_service() == SERVICE_STOPPED);
+        add();
+        return 0;
+    }
     if (argc > 1) {
         // Nobody waits for one that is disabled.
         for (DWORD start = SERVICE_DEMAND_START; start <= SERVICE_DISABLED; ++start) {

@@ -17,4 +17,7 @@ the service has ended: 1
 not signed: 0 e000022f
 the service has ended: 1
 not signed: 0 e0000223
+the task scheduler runs: 1
+the service has ended: 1
+not signed: 0 e000022f
 [exit 0]

@@ -4,8 +4,9 @@
 // interface is there. On Windows the service manager reads the event. Here no events go through trace sessions, so the kernel takes this
 // one, and has the service started.
 //
-// The mapper reads its list for every question. A service that is disabled is not on it: who asks then hears at once that nobody has
-// the interface, and does not wait for a minute.
+// The mapper reads its list for every question. The task scheduler empties it when it starts, so an interface that is missing there is
+// looked up among the services again. A service that is disabled is not on it: who asks then hears at once that nobody has the
+// interface, and does not wait for a minute.
 //
 // Only the services that fix_service (registry.cpp) leaves their triggers start this way, and what installers add.
 #include "triggers.hpp"
@@ -65,10 +66,13 @@ void each_trigger(F f) {
         if (!disabled(*s)) each_interface(*s, [&](const std::u16string& interface) { f(s->name, interface); });
 }
 
+const std::u16string kList = u"\\Registry\\Machine\\Software\\Microsoft\\Windows\\CurrentVersion";
+bool g_mapper = false;  // this process is the endpoint mapper
+
 // The mapper's list. On Windows the service manager keeps it.
 void list(const std::u16string& interface, bool wanted) {
     if (interface.empty() || interface.find(u'\\') != std::u16string::npos) return;
-    std::u16string path = u"\\Registry\\Machine\\Software\\Microsoft\\Windows\\CurrentVersion";
+    std::u16string path = kList;
     std::shared_ptr<RegNode> key;
     for (const std::u16string& part : {std::u16string(u"NetworkServiceTriggers"), std::u16string(u"Triggers"), std::u16string(kInterface), interface}) {
         bool created;
@@ -88,7 +92,19 @@ bool provider_of_triggers(u64 registration) {
     info[4] = info[5] = ~0u, info[6] = info[7] = 0;
     RegistryLock lk;
     each_trigger([](const std::u16string&, const std::u16string& interface) { list(interface, true); });
-    return true;
+    return g_mapper = true;
+}
+
+bool missing_trigger(const std::u16string& path) {
+    if (!g_mapper) return false;
+    static const std::u16string above = upcase(kList + u"\\NetworkServiceTriggers\\Triggers\\" + kInterface + u"\\");
+    const std::u16string up = upcase(path);
+    if (!up.starts_with(above)) return false;
+    RegistryLock lk;
+    bool found = false;
+    each_trigger([&](const std::u16string&, const std::u16string& interface) { found |= upcase(interface) == up.substr(above.size()); });
+    if (found) list(path.substr(above.size()), true);
+    return found;
 }
 
 void service_set(RegNode& service, const std::u16string& name) {

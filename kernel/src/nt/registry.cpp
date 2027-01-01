@@ -249,6 +249,7 @@ NTSTATUS open_key(Call& c, u64 handle_out, u32 access, u64 oa, u32 options) {
     bool open_link = (attributes_of(oa) & OBJ_OPENLINK) || (options & reg::OPTION_OPEN_LINK);
     std::shared_ptr<RegNode> n;
     s = reg_open(path, open_link, n);
+    if (!nt_success(s) && missing_trigger(path)) s = reg_open(path, open_link, n);
     PN_TRACE("    key %s -> %08x", narrow(path).c_str(), s);
     if (!nt_success(s)) return s;
     // The accounts of services: others than administrators cannot look into them, by which scripts tell the two apart.
