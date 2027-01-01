@@ -158,6 +158,7 @@ Environment variables for debugging:
 | `POCKETNT_COUNT=10` | every that many seconds, which services each process called most, how long they took, and how many faults were dealt with |
 | `POCKETNT_VERBOSE=2` | the level that `-v` stands for, also in the app, which gives no other |
 | `POCKETNT_HRTRACE=a.dll,b.dll` | every failing result these modules' status checks see |
+| `POCKETNT_HRRANGE=1a000-2f000` | with `POCKETNT_HRTRACE`: only the checks between these addresses of the module, for one that is so large that tracing all of it takes too long |
 | `POCKETNT_BREAK=a.dll+rva,...` | the registers whenever this code is reached |
 | `POCKETNT_BREAKMEM=1` | with `POCKETNT_BREAK`, also the memory around what `x2` points to |
 | `POCKETNT_NO_COUNTER=1` | on Linux: a read of the processor's cycle counter that the kernel has not replaced ends the program, as it ends some virtual machines |
@@ -214,6 +215,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `stackend` | The end of a stack is an exception that programs can handle |
 | `ownguard` | The rules of a stack's guard pages, page by page: a program's own, the room asked for with SetThreadStackGuarantee, a fiber's, another thread's |
 | `nesting` | Messages from the kernel inside each other, 60 deep |
+| `objectinfo` | `GetUserObjectInformation`: the name, the kind and the flags of a desktop, and the error when there is too little room |
 | `fixeddll` | A DLL that can be at one address only gets it |
 | `resample` | Sound at another rate than the device's: a tone comes out as loud as it went in, and no other tone with it |
 | `forms` | A WinForms and a WPF window, compiled on the device: controls act, pixels are right |

@@ -132,30 +132,41 @@ NTSYS(NtUserBuildNameList) {
     return st::SUCCESS;
 }
 
-// NtUserGetObjectInformation(h, index, buffer, length, *needed): UOI_NAME 2, UOI_FLAGS 1, UOI_TYPE 3
+// NtUserGetObjectInformation(h, index, buffer, length, *needed): UOI_FLAGS 1, UOI_NAME 2, UOI_TYPE 3, UOI_IO 6.
+// Programs ask with no room first, and go by the error: WebRTC's screen capture ends the program if it is another one.
 NTSYS(NtUserGetObjectInformation) {
-    u64 h = c.arg(0);
-    u32 index = c.arg32(1), len = c.arg32(3);
-    u64 buf = c.arg(2), needed = c.arg(4);
-    std::u16string v;
+    const u64 h = c.arg(0), buf = c.arg(2), needed = c.arg(4);
+    const u32 index = c.arg32(1), len = c.arg32(3);
     Place place;
     if (!place_of(h, place)) return 0;
-    if (index == 1) {  // USEROBJECTFLAGS {fInherit, fReserved, dwFlags}
-        if (needed) *gp<u32>(needed) = 12;
-        if (len < 12) return 0;
-        gp<u32>(buf)[0] = 0;
-        gp<u32>(buf)[1] = 0;
-        gp<u32>(buf)[2] = h == kDesktopHandle || h == kWinStaHandle;  // WSF_VISIBLE / DF_ALLOWOTHERACCOUNTHOOK
+    const auto fail = [&](u32 error) { return set_last_error(c, error), 0; };
+    const auto answer = [&](const void* what, size_t bytes) -> u64 {
+        if (len >= bytes && !buf) return fail(998);  // ERROR_NOACCESS
+        if (needed) *gp<u32>(needed) = static_cast<u32>(bytes);
+        if (len < bytes) return fail(122);  // ERROR_INSUFFICIENT_BUFFER
+        std::memcpy(gp<void>(buf), what, bytes);
         return 1;
+    };
+    const auto text = [&](const std::u16string& v) { return answer(v.c_str(), (v.size() + 1) * 2); };
+    const auto refuse = [&](u32 error) {
+        if (needed) *gp<u32>(needed) = 0;
+        return fail(error);
+    };
+    switch (index) {
+        case 1: {  // USEROBJECTFLAGS {fInherit, fReserved, dwFlags: WSF_VISIBLE or DF_ALLOWOTHERACCOUNTHOOK}
+            const u32 flags[3] = {0, 0, h == kDesktopHandle || h == kWinStaHandle};
+            return answer(flags, sizeof flags);
+        }
+        case 2: return text(place.name);
+        case 3: return text(place.station ? u"WindowStation" : u"Desktop");
+        case 4: case 5: PN_INFO("[win32k] GetUserObjectInformation %u is not supported", index); return 0;  // UOI_USER_SID, UOI_HEAPSIZE
+        case 6: {  // whether it is the desktop that gets the person's input
+            if (place.station) return refuse(1);  // ERROR_INVALID_FUNCTION
+            const u32 input = h == kDesktopHandle;
+            return answer(&input, sizeof input);
+        }
     }
-    if (index == 2) v = place.name;
-    else if (index == 3) v = place.station ? u"WindowStation" : u"Desktop";
-    else return 0;
-    u32 bytes = static_cast<u32>((v.size() + 1) * 2);
-    if (needed) *gp<u32>(needed) = bytes;
-    if (len < bytes || !buf) return 0;
-    std::memcpy(gp<void>(buf), v.c_str(), bytes);
-    return 1;
+    return refuse(87);  // ERROR_INVALID_PARAMETER
 }
 
 // NtUserGetProcessUIContextInformation(hprocess, PROCESS_UICONTEXT_INFORMATION*)

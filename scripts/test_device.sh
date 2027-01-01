@@ -80,6 +80,7 @@ if command -v zig >/dev/null; then
     guest changes
     guest keysecurity -ladvapi32 -municode
     guest keyrights -ladvapi32 -lntdll
+    guest packageid -ladvapi32
     guest handover
     guest starting
     guest errormode -lntdll
@@ -109,6 +110,7 @@ if command -v zig >/dev/null; then
     guest threadends -lntdll
     guest earlystop
     guest known -luser32 tests/guest/src/known.rc
+    guest objectinfo -luser32
     guest sharing
     guest shorter
     guest assemblies tests/guest/src/assemblies.rc
@@ -129,6 +131,7 @@ if command -v zig >/dev/null; then
     guest sparse
     guest cases -ladvapi32 -luser32
     guest terminal -Wl,--subsystem,windows
+    guest newconsole -Wl,--subsystem,windows
     guest openmsi -lshell32
     guest closing -luser32
     guest minimized -luser32 -municode
