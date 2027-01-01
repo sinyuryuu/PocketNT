@@ -10,12 +10,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -63,7 +65,8 @@ u32 known_type(u32 t) {
     }
 }
 namespace vis { enum : u32 {
-    OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Mode = 10, Content = 11, Matrix = 12, ClipRect = 13, OpacityMode = 14, Opacity = 26,
+    OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Interpolation = 8, Border = 9, Mode = 10,
+    Content = 11, Matrix = 12, ClipRect = 13, OpacityMode = 14, Opacity = 26,
     Visible = 38, Root = 52,
     // Vectors of Windows.UI.Composition. The shares are of the parent's size, and the others come on top of them.
     Offset = 28, Size = 29, OffsetShare = 30, SizeShare = 31 }; }
@@ -253,6 +256,33 @@ struct Cut {
     };
     std::vector<Point> points;
     std::shared_ptr<const Cut> outer;
+    bool soft = false;  // a pixel at its edge is as much inside as it is covered
+    // How much of a pixel, whose middle is x and y, is inside: the edges are straight for it.
+    float cover(float x, float y) const {
+        float all = 1;
+        for (const Cut* c = this; c; c = c->outer.get()) {
+            float area = 0, least = 1e9f;  // it goes round one way or the other
+            for (size_t i = 0, n = c->points.size(); i < n; ++i) 
+                area += c->points[i].x * c->points[(i + 1) % n].y - c->points[(i + 1) % n].x * c->points[i].y;
+            for (size_t i = 0, n = c->points.size(); i < n; ++i) {
+                const Point &a = c->points[i], &b = c->points[(i + 1) % n];
+                const float dx = b.x - a.x, dy = b.y - a.y, far = std::copysign(std::hypot(dx, dy), area);
+                if (std::fabs(far) > 1e-4f) least = std::min(least, (dx * (y - a.y) - dy * (x - a.x)) / far);
+            }
+            all = std::min(all, c->soft ? std::clamp(least + .5f, 0.f, 1.f) : least >= 0 ? 1.f : 0.f);
+        }
+        return all;
+    }
+    // Some of the pixels of a row that are wholly inside, if there are: most of them.
+    void inner(i32 y, i32& l, i32& r) const {
+        i32 a = l, b = r;
+        for (i32 i = -1; i <= 1; ++i) row(y + i, a, b);
+        auto whole = [&](i32 x) { return cover(float(x) + .5f, float(y) + .5f) >= 1; };
+        while (a < b && !whole(a)) ++a;
+        while (a < b && !whole(b - 1)) --b;
+        l = a, r = b;  // a shape without dents is whole between two such pixels
+    }
+    bool softly() const { return soft || (outer && outer->softly()); }
     // The pixels of a row whose middle is inside: from l up to r.
     void row(i32 y, i32& l, i32& r) const {
         for (const Cut* c = this; c; c = c->outer.get()) {
@@ -270,7 +300,7 @@ struct Cut {
     }
     static bool same(const Cut* a, const Cut* b) {
         for (; a && b && a != b; a = a->outer.get(), b = b->outer.get())
-            if (a->points != b->points) return false;
+            if (a->points != b->points || a->soft != b->soft) return false;
         return a == b;
     }
 };
@@ -286,12 +316,15 @@ struct Picture {
     Matrix m;
     Box clip{};
     float opacity = 1;
+    bool smooth = false;  // between the frame's pixels it is a mixture of them
+    bool beyond = false;  // its edges are a part of the cut, and it goes on behind them
     std::shared_ptr<const Cut> cut;
     Stamp stamp{};
     bool opaque = false;
     Rect at;  // the pixels of the window it can cover
     bool same_but_for_pixels(const Picture& o) const {
-        return kind == o.kind && colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip && opacity == o.opacity &&
+        return kind == o.kind && colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip &&
+               opacity == o.opacity && smooth == o.smooth && beyond == o.beyond &&
                Cut::same(cut.get(), o.cut.get()) && opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
     }
 };
@@ -667,10 +700,13 @@ struct Canvas {
     bool moves = false;
     std::vector<Picture> all;
     std::vector<std::vector<u32>> under;  // what is below each group that is being put together
+    bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
+    std::vector<u32> share;  // and for a smooth one: how much of the next one there is in it, of 256
+    std::vector<u16> mixed[2];  // two of its rows, 256 times as bright
     float of(const Resource& r, u32 k, float otherwise = 0) { return r.number(k, otherwise, now, moves); }
 };
 
@@ -684,11 +720,23 @@ u32 scaled(u32 p, u32 k) {  // k of 256
     return ((p & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((p >> 8 & 0xFF00FF) * k & 0xFF00FF00);
 }
 
+bool on_pixels(const Box& b) {
+    auto whole = [](float v) { return std::fabs(v - std::round(v)) < 1.f / 256; };
+    return whole(b.l) && whole(b.t) && whole(b.r) && whole(b.b);
+}
+
 void picture(Canvas& cv, Picture p) {
     if (p.to.r <= p.to.l || p.to.b <= p.to.t || !(std::fabs(p.m.det()) >= 1e-9f) || p.opacity <= 0) return;
-    p.at = pixels(cv, within(moved(p.to, p.m), p.clip));
+    Box all = moved(p.to, p.m);
+    p.beyond = cv.soft && !(p.m.flat() && ((p.m.b == 0 && p.m.c == 0) || (p.m.a == 0 && p.m.d == 0)) && on_pixels(all));
+    if (p.beyond) all = {all.l - .5f, all.t - .5f, all.r + .5f, all.b + .5f};
+    p.at = pixels(cv, within(all, p.clip));
     if (p.at.empty()) return;
-    p.cut = cv.cut;
+    p.cut = cv.cut, p.smooth = cv.smooth && p.frame;
+    if (p.beyond) {
+        const auto& [l, t, r, b] = p.to;
+        p.cut = std::make_shared<const Cut>(Cut{seen_from({{l, t}, {r, t}, {r, b}, {l, b}}, p.m), cv.cut, true});
+    }
     if (p.frame) p.stamp = p.frame->stamp(), p.opaque = p.frame->opaque;
     cv.all.push_back(std::move(p));
 }
@@ -747,6 +795,46 @@ Rect difference(const std::vector<Picture>& was, const std::vector<Picture>& now
     return out;
 }
 
+// It is shown pixel by pixel: dx and dy lead from the window's to the frame's.
+bool plain(const Picture& p, i32& dx, i32& dy) {
+    const Matrix& m = p.m;
+    if (!m.flat() || m.a != 1 || m.d != 1 || m.b != 0 || m.c != 0) return false;
+    const float sx = (p.from.r - p.from.l) / (p.to.r - p.to.l), sy = (p.from.b - p.from.t) / (p.to.b - p.to.t);
+    if (!(std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f)) return false;
+    const float x = p.from.l - p.to.l - m.x, y = p.from.t - p.to.t - m.y;
+    dx = i32(std::lround(x)), dy = i32(std::lround(y));
+    return !p.beyond && (!p.smooth || (std::fabs(x - float(dx)) < 1.f / 256 && std::fabs(y - float(dy)) < 1.f / 256));
+}
+
+// Two pixels of a frame, and how much of the second one is at a place between them, of 256. Behind the edges is what is at them.
+struct Between {
+    i32 first, last;
+    Between(float a, float b, i32 size)
+        : first(std::clamp(i32(std::floor(std::min(a, b) + 1e-3f)), 0, size - 1)),
+          last(std::clamp(i32(std::ceil(std::max(a, b) - 1e-3f)) - 1, first, size - 1)) {}
+    i32 at(float v, u32& share) const { return at(i64(std::floor((std::clamp(v, -1e6f, 1e6f) - .5f) * 65536)), share); }
+    i32 at(i64 v, u32& share) const {  // of 65536, from the middle of the first pixel on
+        const i64 q = std::clamp((v + 128) >> 8, i64(first) << 8, i64(last) << 8);
+        return share = u32(q) & 255, i32(q >> 8);
+    }
+    i32 next(i32 i) const { return std::min(i + 1, last); }
+};
+// The four bytes of a pixel, each with room for 256 times as much.
+constexpr u64 wide(u32 p) { return (p & 0xFF) | u64(p & 0xFF00) << 8 | u64(p & 0xFF0000) << 16 | u64(p & 0xFF000000) << 24; }
+constexpr u64 mix(u32 a, u32 b, u32 share) { return wide(a) * (256 - share) + wide(b) * share; }
+void mix(u32* out, const u16* a, const u16* b, u32 share, size_t n) {
+    u8* const to = reinterpret_cast<u8*>(out);
+    for (size_t i = 0; i < n * 4; ++i) to[i] = u8((a[i] * (256 - share) + b[i] * share + 0x8000) >> 16);
+}
+
+u32 mix(u64 a, u64 b, u32 share) {
+    using Wide = u16 __attribute__((vector_size(8)));
+    using Wider = u32 __attribute__((vector_size(16)));
+    const Wider one = __builtin_convertvector(std::bit_cast<Wide>(a), Wider), two = __builtin_convertvector(std::bit_cast<Wide>(b), Wider);
+    const Wider v = (one * (256 - share) + two * share + 0x8000) >> 16;
+    return std::bit_cast<u32>(__builtin_convertvector(v, u8 __attribute__((vector_size(4)))));
+}
+
 // Draws what of a picture is in the canvas' part.
 void put(Canvas& cv, const Picture& p) {
     const Rect r = intersect(p.at, cv.part);
@@ -765,9 +853,7 @@ void put(Canvas& cv, const Picture& p) {
     float w = right - l, h = bottom - t, det = m.det();
     u32 k = static_cast<u32>(std::lround(std::min(p.opacity, 1.f) * 256)), solid = f.opaque ? 0xFF000000 : 0;
     float sx = (from.r - from.l) / w, sy = (from.b - from.t) / h;
-    bool plain = m.flat() && m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 && std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f;
-    if (plain) {
-        i32 dx = i32(std::lround(from.l - to.l - m.x)), dy = i32(std::lround(from.t - to.t - m.y));
+    if (i32 dx, dy; plain(p, dx, dy)) {
         x0 = std::max(x0, -dx), x1 = std::min(x1, f.width - dx), y0 = std::max(y0, -dy), y1 = std::min(y1, f.height - dy);
         for (i32 y = y0; y < y1; ++y) {
             if (x0 >= x1) break;
@@ -779,7 +865,43 @@ void put(Canvas& cv, const Picture& p) {
         }
         return;
     }
-    if (m.flat() && m.b == 0 && m.c == 0) {  // upright: a row is stretched once, for all that show it
+    const Between across{from.l, from.r, f.width}, down{from.t, from.b, f.height};
+    if (p.smooth && m.flat() && m.b == 0 && m.c == 0) {  // upright: a row is stretched once, and each one of the window is two of them
+        cv.share.resize(size_t(cv.w));
+        for (auto& one : cv.mixed) one.resize(size_t(cv.w) * 4);
+        for (i32 x = x0; x < x1; ++x) {
+            const float u = (float(x) + .5f - m.x) / m.a - to.l;
+            const i32 px = across.at(from.l + u * sx, cv.share[size_t(x)]);
+            cv.column[size_t(x)] = !p.beyond && (u < 0 || u >= w) ? -1 : px;
+        }
+        i32 has[2]{-1, -1};
+        auto stretched = [&](i32 py, int other) {  // never in the place of the other one that is needed
+            const int at = has[0] == py ? 0 : has[1] == py ? 1 : 1 - other;
+            if (has[at] == py) return at;
+            const u32* s = f.row(has[at] = py);
+            u16* out = cv.mixed[at].data();
+            for (i32 x = x0; x < x1; ++x, out += 4) {
+                const i32 px = cv.column[size_t(x)];
+                const u64 v = px < 0 ? 0 : mix(s[px] | solid, s[across.next(px)] | solid, cv.share[size_t(x)]);
+                std::memcpy(out, &v, 8);
+            }
+            return at;
+        };
+        for (i32 y = y0; y < y1; ++y) {
+            const float v = (float(y) + .5f - m.y) / m.d - to.t;
+            if (!p.beyond && (v < 0 || v >= h)) continue;
+            u32 share;
+            const i32 py = down.at(from.t + v * sy, share), next = down.next(py);
+            const int a = stretched(py, has[0] == next ? 0 : 1), b = stretched(next, a);
+            u32* const line = cv.line.data() + x0;
+            mix(line, cv.mixed[a].data(), cv.mixed[b].data(), share, size_t(x1 - x0));
+            if (k != 256)
+                for (i32 x = 0; x < x1 - x0; ++x) line[x] = scaled(line[x], k);
+            over_row(cv.px + size_t(y) * cv.w + x0, line, x1 - x0);
+        }
+        return;
+    }
+    if (m.flat() && m.b == 0 && m.c == 0 && !p.beyond) {  // upright: a row is stretched once, for all that show it
         for (i32 x = x0; x < x1; ++x) {
             const float u = (float(x) + .5f - m.x) / m.a - to.l;
             const i32 px = i32(from.l + u * sx);
@@ -807,13 +929,36 @@ void put(Canvas& cv, const Picture& p) {
     const Cut shape{seen_from({{l, t}, {right, t}, {right, bottom}, {l, bottom}}, m), nullptr};
     for (i32 y = y0; y < y1; ++y) {
         i32 a = x0, b = x1;
-        shape.row(y, a, b);
+        if (!p.beyond) shape.row(y, a, b);
+        if (p.smooth && m.flat()) {  // along straight lines through the frame
+            const double X = double(a) + .5, Y = double(y) + .5;
+            i64 u = i64(std::floor((double(from.l) + ((X * in.a + Y * in.c + in.x) / in.r - l) * sx - .5) * 65536));
+            i64 v = i64(std::floor((double(from.t) + ((X * in.b + Y * in.d + in.y) / in.r - t) * sy - .5) * 65536));
+            const i64 du = std::llround(double(in.a) / in.r * sx * 65536), dv = std::llround(double(in.b) / in.r * sy * 65536);
+            for (u32* d = cv.px + size_t(y) * cv.w + a; a < b; ++a, ++d, u += du, v += dv) {
+                u32 right_of, below;
+                const i32 px = across.at(u, right_of), py = down.at(v, below), nx = across.next(px);
+                const u32 *one = f.row(py), *two = f.row(down.next(py));
+                const u32 s = mix(mix(one[px] | solid, one[nx] | solid, right_of), mix(two[px] | solid, two[nx] | solid, right_of), below);
+                *d = over_one(k == 256 ? s : scaled(s, k), *d);
+            }
+        }
         for (i32 x = a; x < b; ++x) {
             const float X = float(x) + .5f, Y = float(y) + .5f, W = X * in.p + Y * in.q + in.r;
+            if (!(std::fabs(W) > 1e-9f)) continue;
             const float u = std::clamp((X * in.a + Y * in.c + in.x) / W - l, 0.f, w), v = std::clamp((X * in.b + Y * in.d + in.y) / W - t, 0.f, h);
-            i32 px = std::min(i32(from.l + u * sx), i32(std::ceil(from.r)) - 1), py = std::min(i32(from.t + v * sy), i32(std::ceil(from.b)) - 1);
-            if (px < 0 || py < 0 || px >= f.width || py >= f.height) continue;
-            u32 s = f.row(py)[px] | solid;
+            u32 s;
+            if (p.smooth) {
+                u32 right_of, below;
+                const i32 px = across.at(from.l + u * sx, right_of), py = down.at(from.t + v * sy, below), nx = across.next(px);
+                const u32 *one = f.row(py), *two = f.row(down.next(py));
+                s = mix(mix(one[px] | solid, one[nx] | solid, right_of), mix(two[px] | solid, two[nx] | solid, right_of), below);
+            } else {
+                const i32 px = std::min(i32(from.l + u * sx), i32(std::ceil(from.r)) - 1);
+                const i32 py = std::min(i32(from.t + v * sy), i32(std::ceil(from.b)) - 1);
+                if (px < 0 || py < 0 || px >= f.width || py >= f.height) continue;
+                s = f.row(py)[px] | solid;
+            }
             u32& d = cv.px[size_t(y) * cv.w + x];
             d = over_one(k == 256 ? s : scaled(s, k), d);
         }
@@ -825,6 +970,25 @@ void put_within(Canvas& cv, const Picture& p) {
     const Rect r = intersect(p.at, cv.part);
     if (r.empty()) return;
     std::vector<u32> before;
+    if (p.cut->softly()) {  // at its edges it is a mixture with what was there
+        const size_t n = size_t(r.width());
+        for (i32 y = r.top; y < r.bottom; ++y) before.insert(before.end(), cv.px + size_t(y) * cv.w + r.left, cv.px + size_t(y) * cv.w + r.right);
+        put(cv, p);
+        for (i32 y = r.top; y < r.bottom; ++y) {
+            i32 a = r.left, b = r.right;
+            p.cut->inner(y, a, b);
+            for (i32 x = r.left; x < r.right; ++x) {
+                if (x == a) x = b;
+                if (x >= r.right) break;
+                const u32 was = before[size_t(y - r.top) * n + size_t(x - r.left)];
+                const u32 share = u32(std::lround(p.cut->cover(float(x) + .5f, float(y) + .5f) * 256));
+                u32& now = cv.px[size_t(y) * cv.w + x];
+                const u64 v = mix(was, now, share) + 0x0080008000800080ull;
+                now = u32(v >> 8 & 0xFF) | u32(v >> 16 & 0xFF00) | u32(v >> 24 & 0xFF0000) | u32(v >> 32 & 0xFF000000);
+            }
+        }
+        return;
+    }
     auto outside = [&](auto&& f) {
         for (i32 y = r.top; y < r.bottom; ++y) {
             i32 a = r.left, b = r.right;
@@ -905,7 +1069,10 @@ struct Space {
     float f[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     Space then(const Space& n) const {
         Space o;
-        for (int i = 0; i < 16; ++i) o.f[i] = f[i / 4 * 4] * n.f[i % 4] + f[i / 4 * 4 + 1] * n.f[4 + i % 4] + f[i / 4 * 4 + 2] * n.f[8 + i % 4] + f[i / 4 * 4 + 3] * n.f[12 + i % 4];
+        for (int i = 0; i < 16; ++i) {
+            const float *a = f + i / 4 * 4, *b = n.f + i % 4;
+            o.f[i] = a[0] * b[0] + a[1] * b[4] + a[2] * b[8] + a[3] * b[12];
+        }
         return o;
     }
     // Of what is flat before it, and flat again behind it.
@@ -982,11 +1149,13 @@ std::vector<Cut::Point> outline(const Box& b, const float (&radii)[8], const Mat
 
 // What is seen of a visual by its clip.
 void cut(Canvas& cv, const Box& b, const float (&radii)[8], const Matrix& m, Box& clip) {
-    clip = within(clip, moved(b, m));
     bool round = false;
     for (int i = 0; i < 4; ++i) round |= radii[i * 2] > 0 && radii[i * 2 + 1] > 0;
-    if (clip.empty() || (!round && m.flat() && ((m.b == 0 && m.c == 0) || (m.a == 0 && m.d == 0)))) return;
-    auto add = [&](const Box& b, int only) { cv.cut = std::make_shared<const Cut>(Cut{seen_from(outline(b, radii, m, only), m), cv.cut}); };
+    const bool upright = !round && m.flat() && ((m.b == 0 && m.c == 0) || (m.a == 0 && m.d == 0));  // its edges are never soft
+    Box all = moved(b, m);
+    if (cv.soft && !upright) all = {all.l - .5f, all.t - .5f, all.r + .5f, all.b + .5f};
+    if (clip = within(clip, all); clip.empty() || upright) return;
+    auto add = [&](const Box& b, int only) { cv.cut = std::make_shared<const Cut>(Cut{seen_from(outline(b, radii, m, only), m), cv.cut, cv.soft}); };
     const float w = b.r - b.l, h = b.b - b.t;
     if (!round || (radii[0] + radii[2] <= w && radii[4] + radii[6] <= w && radii[1] + radii[5] <= h && radii[3] + radii[7] <= h)) return add(b, -1);
     // Corners that meet: each by itself, with as much room as it takes.
@@ -1100,6 +1269,10 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     m.y += y + cv.of(v, vis::OffsetY);
     m = m.then(parent);
     const auto outer = cv.cut;
+    const bool smooth = cv.smooth, soft = cv.soft;
+    if (const i32 i = static_cast<i32>(v.whole(vis::Interpolation, -1)); i == 0 || i == 1) cv.smooth = i;
+    if (const i32 i = static_cast<i32>(v.whole(vis::Border, -1)); i == 0 || i == 1) cv.soft = !i;
+    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft; };
     float radii[8]{};
     if (Box b; v.vector(vis::ClipRect, b)) {
         cut(cv, b, radii, m, clip);
@@ -1116,7 +1289,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     auto e = v.ref(vis::Effect);
     if (e && e->type == kEffectGroup) opacity *= std::min(cv.of(*e, effect::Opacity, 1), 1.f), e = e->ref(effect::Transform);
     if (e) m = space_of(*e, cv, w, h).flat().then(m);
-    if (opacity <= 0 || clip.empty()) return static_cast<void>(cv.cut = outer);
+    if (opacity <= 0 || clip.empty()) return leave();
     const i64 mode = static_cast<i32>(v.whole(vis::OpacityMode, -1));
     each = mode == 1 || (mode != 0 && each) ? std::optional(opacity) : std::nullopt;
     const float own = each.value_or(1);
@@ -1129,7 +1302,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     for (auto& k : v.children)
         if (k) visual(cv, *k, m, w, h, clip, depth + 1, each);
     if (!each) fade(cv, first, opacity);
-    cv.cut = outer;
+    leave();
 }
 
 bool Channel::draw() {
@@ -1187,15 +1360,10 @@ bool Channel::draw() {
         size_t first_put = 0;
         if (!cv.all.empty() && !cv.part.empty()) {
             auto& p0 = cv.all[0];
-            if (!p0.inverts && !p0.cut && p0.m.flat() && p0.frame && p0.at.left <= cv.part.left && p0.at.top <= cv.part.top &&
-                p0.at.right >= cv.part.right && p0.at.bottom >= cv.part.bottom) {
-                const float pw = p0.to.r - p0.to.l, ph = p0.to.b - p0.to.t;
-                const u32 k = static_cast<u32>(std::lround(std::min(p0.opacity, 1.f) * 256));
-                const float sx = pw > 0 ? (p0.from.r - p0.from.l) / pw : 0, sy = ph > 0 ? (p0.from.b - p0.from.t) / ph : 0;
-                if (k == 256 && p0.m.a == 1 && p0.m.d == 1 && p0.m.b == 0 && p0.m.c == 0 &&
-                    std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f) {
-                    const i32 dx = i32(std::lround(p0.from.l - p0.to.l - p0.m.x));
-                    const i32 dy = i32(std::lround(p0.from.t - p0.to.t - p0.m.y));
+            i32 dx, dy;
+            if (!p0.inverts && !p0.cut && p0.frame && p0.at.left <= cv.part.left && p0.at.top <= cv.part.top && p0.at.right >= cv.part.right &&
+                p0.at.bottom >= cv.part.bottom) {
+                if (std::lround(std::min(p0.opacity, 1.f) * 256) == 256 && plain(p0, dx, dy)) {
                     const Frame& f = *p0.frame;
                     if (-dx <= cv.part.left && f.width - dx >= cv.part.right &&
                         -dy <= cv.part.top && f.height - dy >= cv.part.bottom) {
