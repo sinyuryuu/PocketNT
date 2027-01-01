@@ -1,0 +1,16 @@
+SleepEx: 192, 1 in the wait, 1 in all, at once
+WaitForSingleObjectEx: 192, 1 in the wait, 1 in all, at once
+WaitForMultipleObjectsEx, any: 192, 1 in the wait, 1 in all, at once
+WaitForMultipleObjectsEx, all: 192, 1 in the wait, 1 in all, at once
+MsgWaitForMultipleObjectsEx, none: 192, 1 in the wait, 1 in all, at once
+MsgWaitForMultipleObjectsEx, one: 192, 1 in the wait, 1 in all, at once
+SignalObjectAndWait: 192, 1 in the wait, 1 in all, at once
+GetQueuedCompletionStatusEx: 192, 1 in the wait, 1 in all, at once
+WaitForSingleObject, not alertable: 258, 0 in the wait, 1 in all, at once
+MsgWaitForMultipleObjects, not alertable: 258, 0 in the wait, 1 in all, at once
+a timer's: 192, 1
+a socket's: pending, 192, 7 bytes
+a socket's: pending, 192, 7 bytes
+0 of the other threads ended
+and 8 when their event came
+[exit 0]

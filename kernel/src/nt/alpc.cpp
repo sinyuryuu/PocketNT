@@ -771,9 +771,11 @@ NTSTATUS wait_until(Call& c, u64 timeout_ptr, bool alertable, F ready) {
             return st::USER_APC;
         }
         if (timed && Clock::now() >= deadline) return st::TIMEOUT;
+        if (alertable && c.th) c.th->waits_for_mail = true;
         lk.unlock();
         ke::wait_mail(seen, timed ? &deadline : nullptr);
         lk.lock();
+        if (c.th) c.th->waits_for_mail = false;
     }
 }
 

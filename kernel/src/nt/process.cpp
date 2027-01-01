@@ -904,7 +904,7 @@ static NTSTATUS queue_apc(Call& c, u64 h, u64 routine, u64 a1, u64 a2, u64 a3) {
     if (!th) return s;
     std::lock_guard lk(wait_mutex());
     th->apcs.push_back(Apc{routine, a1, a2, a3});
-    wake_waiters();
+    wake_thread(*th);
     return st::SUCCESS;
 }
 
@@ -936,7 +936,7 @@ NTSYS(NtAlertThread) {
     if (!th) return s;
     std::lock_guard lk(wait_mutex());
     th->alerted = true;
-    wake_waiters();
+    wake_thread(*th);
     return st::SUCCESS;
 }
 

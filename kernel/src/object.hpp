@@ -89,6 +89,7 @@ void wake_shared();           // who waits for something that other processes ch
 void wake_object(Object& o);  // who waits for this object, the longest first
 void wake_port(Object& port); // one thread that takes packets there, and who waits for the port itself
 void wake_alerted(Thread& t);
+void wake_thread(Thread& t);  // an APC or an alert came for it: whatever it waits for
 void enlist_waiters(Object& o);  // it has become a cell while threads wait for it. ke::Guard held, too.
 // Waits that have no Waiter: only wake_waiters() ends them.
 std::condition_variable& wait_cv();

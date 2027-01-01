@@ -221,6 +221,14 @@ void wake_alerted(Thread& t) {
         if (w->alert == &t) bump_one(*w);
 }
 
+void wake_thread(Thread& t) {
+    for (Waiter* w = g_waiters; w; w = w->next)
+        if (w->thread == &t || w->alert == &t) wake(*w);
+    for (ObjectWakeup* w : g_wakeups)
+        if (w->alert == &t) bump_one(*w);
+    if (t.waits_for_mail) ke::mail_self();
+}
+
 Object::~Object() {
     if (cell) ke::release(cell);
 }

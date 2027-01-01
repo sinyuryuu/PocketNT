@@ -157,7 +157,7 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
                         // PTIMER_APC_ROUTINE(Context, LowTime, HighTime)
                         u64 ft = system_time_100ns();
                         th->apcs.push_back({t->apc_routine, t->apc_context, ft & 0xFFFFFFFF, ft >> 32});
-                        wake_waiters();
+                        wake_thread(*th);
                     }
                 }
                 if (t->period_100ns > 0) {
@@ -309,6 +309,7 @@ NTSTATUS remove_packets(Call& c, IoCompletion& port, u64 out, u32 max, u32* got,
     port.waiters++;
     Waiter waiter;
     waiter.port = &port;
+    waiter.thread = c.th;
     NTSTATUS result = st::SUCCESS;
     for (;;) {
         if (!port.queue.empty()) {
