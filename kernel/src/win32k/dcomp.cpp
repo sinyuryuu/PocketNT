@@ -32,6 +32,7 @@
 #include "blend.hpp"
 #include "draw.hpp"
 #include "dxgk.hpp"
+#include "filter.hpp"
 #include "gpu.hpp"
 #include "internal.hpp"
 #include "win32k.hpp"
@@ -88,6 +89,22 @@ namespace clip { enum : u32 { Left = 5, Top = 6, Right = 7, Bottom = 8, Radii = 
 // A matrix is a buffer, 2x3 or 4x4, and its elements from 1 on are numbers that take the place of what is in there.
 namespace matrix { enum : u32 { Buffer = 7, Buffer3 = 17 }; }
 namespace effect { enum : u32 { Opacity = 1, Transform = 3 }; }
+// What a filter takes: for each one that it is another filter or a texture, how many there are, and the part of the texture. Without
+// either it is what the visual shows.
+namespace input { enum : u32 { Of = 0x40000000, There = 0x80000000, Part = 0xC0000000 }; }
+// The type of a filter as 26H2 numbers it, or 0.
+u32 filter_type(u32 type) { return type > 2000 && Filter::is(type - 2000) ? type - 2000 : 0; }
+// The buffer of a filter that has one of its numbers in it, which can be set by itself, too: or 0.
+u32 element_of(u32 type, u32 k) {
+    switch (type) {
+    case Filter::kAffine: return k >= 8 && k < 14 ? 6 : 0;
+    case Filter::kArithmetic: return k >= 6 && k < 10 ? 4 : 0;
+    case Filter::kBrightness: return k >= 6 && k < 10 ? 4 + (k - 6) / 2 : 0;
+    case Filter::kColours: return k >= 7 && k < 27 ? 4 : 0;
+    case Filter::kShadow: return k >= 6 && k < 10 ? 5 : 0;
+    default: return 0;
+    }
+}
 // What a sprite is painted with, and for a brush made of a surface: where in the surface its picture is, in whole numbers (2 is the
 // part of it that has changed). It is shown as large as it is, or as the sprite: exactly, inside of it or around it; what is left
 // over is shared out by the two alignments.
@@ -340,6 +357,7 @@ struct Cut {
 
 // One of the pictures that a tree of visuals comes to: `from` of a frame at `to` (local coordinates) through m, or all of one colour.
 // Those between a Begin and its End are put together first, and then come to where they belong with the opacity of the End.
+struct Filtered;
 struct Picture {
     enum Kind : u8 { kShown, kBegin, kEnd } kind = kShown;
     std::shared_ptr<const Frame> frame;  // only until it is drawn: what a window shows is not to keep a program's memory
@@ -355,10 +373,13 @@ struct Picture {
     Stamp stamp{};
     bool opaque = false;
     Rect at;  // the pixels of the window it can cover
+    std::shared_ptr<Filtered> filter;  // of a group: what is made of it at its end
+    static bool same(const Filtered* a, const Filtered* b);
     bool same_but_for_pixels(const Picture& o) const {
         return kind == o.kind && colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip &&
                opacity == o.opacity && smooth == o.smooth && beyond == o.beyond &&
-               Cut::same(cut.get(), o.cut.get()) && opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
+               Cut::same(cut.get(), o.cut.get()) && same(filter.get(), o.filter.get()) && opaque == o.opaque &&
+               stamp.width == o.stamp.width && stamp.height == o.stamp.height;
     }
 };
 
@@ -375,6 +396,39 @@ struct Shared : pn::Object {
     Resource::Ref root;                // of the last commit
     std::weak_ptr<Resource> taken[2];  // as the target and as the place: once each at a time
 };
+
+// A filter in the window, and what it is made of: other ones, pictures, and if there are neither, what is in its group.
+struct Filtered {
+    struct Input {
+        std::shared_ptr<Filtered> other;
+        std::vector<Picture> pictures;
+        Rect at;
+    };
+    Filter filter;
+    std::vector<Input> in;
+    float x = 0, y = 0;  // the place of its visual
+    Rect at;
+    void drawn() {
+        for (Input& i : in) {
+            if (i.other) i.other->drawn();
+            for (Picture& p : i.pictures) p.frame = nullptr;
+        }
+    }
+};
+bool same_place(const Rect& a, const Rect& b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
+bool Picture::same(const Filtered* a, const Filtered* b) {  // to the last pixel
+    if (!a || !b) return a == b;
+    if (!(a->filter == b->filter && a->x == b->x && a->y == b->y && same_place(a->at, b->at) && a->in.size() == b->in.size())) return false;
+    for (size_t i = 0; i < a->in.size(); ++i) {
+        const auto &p = a->in[i], &q = b->in[i];
+        if (!(same_place(p.at, q.at) && p.pictures.size() == q.pictures.size() && same(p.other.get(), q.other.get()))) return false;
+        for (size_t j = 0; j < p.pictures.size(); ++j)
+            if (const Picture &was = p.pictures[j], &is = q.pictures[j];
+                !was.same_but_for_pixels(is) || (is.frame && !is.frame->changed_since(was.stamp).empty()))
+                return false;
+    }
+    return true;
+}
 
 struct Channel : pn::Object {
     static constexpr char kKind[] = "composition channel";
@@ -409,7 +463,12 @@ struct Channel : pn::Object {
     std::vector<Binding> bindings;  // of trackers, by InteractionTracker.SetBindingMode
     std::shared_ptr<Event> done;    // hears of each commit
     std::vector<u32> sheet;  // a window's picture while it is drawn; only the part that is drawn means something
-    std::map<u64, std::vector<Picture>> shown;  // what each window has, from the bottom up
+    struct Shown {
+        std::vector<Picture> all;  // from the bottom up
+        i32 around = 0;            // the window begins so much further right and below
+    };
+    std::map<u64, Shown> shown;  // what each window has
+    bool filters = false;        // there was one
     const u64 id = [] {
         static std::atomic<u32> last{0};
         return u64{current_pid()} << 32 | ++last;
@@ -684,6 +743,7 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 }
             }
             resources[id] = r;
+            filters |= filter_type(r->type) != 0;
             if (r->type == kTracker) {
                 r->floats[tracker::Scale] = r->floats[tracker::Smallest] = r->floats[tracker::Largest] = 1, r->ints[tracker::Rounds] = 1;
                 counted.push_back(r);
@@ -724,6 +784,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 r->buffers[p[2]].assign(gp<u8>(at + 16), gp<u8>(at + 16) + p[3]);
                 if (r->type == kMatrix || r->type == kMatrix3)
                     for (u32 i = 1; i <= 16; ++i) r->floats.erase(i), r->moving.erase(i);
+                if (const u32 t = filter_type(r->type)) {
+                    auto inside = [&](auto& one) { return element_of(t, one.first) == p[2]; };
+                    std::erase_if(r->floats, inside), std::erase_if(r->moving, inside);
+                }
                 if (u32 b[3]; r->type == kBinding && r->vector(0, b)) {  // {tracker, tracker, axes}: one resource for all of them
                     auto one = get(b[0]), other = get(b[1]);
                     std::erase_if(bindings, [&](auto& q) { return (q.one == one && q.other == other) || (q.one == other && q.other == one); });
@@ -833,6 +897,7 @@ struct Canvas {
     bool moves = false;
     std::vector<Picture> all;
     std::vector<std::vector<u32>> under;  // what is below each group that is being put together
+    std::vector<Rect> parts;              // and the part that is drawn, for those with a filter
     bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
@@ -925,14 +990,23 @@ Rect place_of(const Picture& p, const Rect& c) {
 // Where the window is not as it was, when it has these pictures instead of those.
 Rect difference(const std::vector<Picture>& was, const std::vector<Picture>& now) {
     Rect out;
+    // What is different in a group with a filter can make all of it different.
+    auto add = [&](const std::vector<Picture>& in, size_t i, Rect at) {
+        i32 inside = 0;
+        for (size_t j = i + 1; j < in.size() && !at.empty(); ++j) {
+            if (in[j].kind == Picture::kBegin) ++inside;
+            if (in[j].kind == Picture::kEnd && --inside < 0) inside = 0, at = in[j].filter ? in[j].at : at;
+        }
+        out = unite(out, at);
+    };
     for (size_t i = 0; i < std::max(was.size(), now.size()); ++i) {
         const Picture *a = i < was.size() ? &was[i] : nullptr, *b = i < now.size() ? &now[i] : nullptr;
         if (a && b && a->same_but_for_pixels(*b)) {
-            if (const Rect c = b->frame ? b->frame->changed_since(a->stamp) : Rect{}; !c.empty()) out = unite(out, place_of(*b, c));
+            if (const Rect c = b->frame ? b->frame->changed_since(a->stamp) : Rect{}; !c.empty()) add(now, i, place_of(*b, c));
             continue;
         }
-        if (a) out = unite(out, a->at);
-        if (b) out = unite(out, b->at);
+        if (a) add(was, i, a->at);
+        if (b) add(now, i, b->at);
     }
     return out;
 }
@@ -1111,14 +1185,15 @@ void put(Canvas& cv, const Picture& p) {
 }
 
 // The same in a shape: what is outside of it stays as it was.
-void put_within(Canvas& cv, const Picture& p) {
+template <typename F>
+void put_within(Canvas& cv, const Picture& p, F&& put) {
     const Rect r = intersect(p.at, cv.part);
     if (r.empty()) return;
     std::vector<u32> before;
     if (p.cut->softly()) {  // at its edges it is a mixture with what was there
         const size_t n = size_t(r.width());
         for (i32 y = r.top; y < r.bottom; ++y) before.insert(before.end(), cv.px + size_t(y) * cv.w + r.left, cv.px + size_t(y) * cv.w + r.right);
-        put(cv, p);
+        put();
         for (i32 y = r.top; y < r.bottom; ++y) {
             i32 a = r.left, b = r.right;
             p.cut->inner(y, a, b);
@@ -1144,27 +1219,98 @@ void put_within(Canvas& cv, const Picture& p) {
         }
     };
     outside([&](u32* a, u32* b) { before.insert(before.end(), a, b); });
-    put(cv, p);
+    put();
     outside([&, at = before.data()](u32* a, u32* b) mutable { std::copy_n(at, b - a, a), at += b - a; });
+}
+
+void put_all(Canvas& cv, const std::vector<Picture>& all, size_t first = 0);
+
+// A filter can make colours that are brighter than their alpha allows.
+u32 over_bright(u32 s, u32 d) {
+    const u32 a = s >> 24, all = a + div255_round((d >> 24) * (255 - a));
+    u32 out = all << 24;
+    for (int c = 0; c < 24; c += 8) out |= std::min((s >> c & 0xFF) + div255_round((d >> c & 0xFF) * (255 - a)), all) << c;
+    return out;
+}
+
+// What is drawn in a rectangle, by itself.
+template <typename F>
+Image aside(Canvas& cv, const Rect& r, F&& draw) {
+    Image was = Image::of(r), is = Image::of(r);
+    if (r.empty()) return is;
+    const Rect part = std::exchange(cv.part, r);
+    const size_t n = size_t(r.width());
+    auto row = [&](i32 y) { return cv.px + size_t(y) * cv.w + r.left; };
+    for (i32 y = r.top; y < r.bottom; ++y) std::copy_n(row(y), n, was.row(y)), std::fill_n(row(y), n, 0);
+    draw();
+    for (i32 y = r.top; y < r.bottom; ++y) std::copy_n(row(y), n, is.row(y)), std::copy_n(was.row(y), n, row(y));
+    cv.part = part;
+    return is;
+}
+Image filtered(Canvas& cv, const Filtered& f, const Image& group) {
+    std::vector<Image> in;
+    for (const auto& i : f.in) {
+        if (i.other) in.push_back(filtered(cv, *i.other, group));
+        else if (!i.pictures.empty()) in.push_back(aside(cv, i.at, [&] { put_all(cv, i.pictures); }));
+        else in.push_back(group);
+    }
+    return f.filter.run(std::move(in), f.x, f.y, {0, 0, cv.w, cv.h});
 }
 
 // The pictures of a group are put on nothing, and what they come to on what was there before.
 void group(Canvas& cv, const Picture& p) {
-    const Rect r = intersect(p.at, cv.part);
+    if (p.kind == Picture::kBegin && p.filter) cv.parts.push_back(std::exchange(cv.part, p.at));
+    const Rect r = p.filter ? cv.part : intersect(p.at, cv.part);
     const size_t n = r.empty() ? 0 : size_t(r.width());
     if (p.kind == Picture::kBegin) cv.under.emplace_back(n * (n ? size_t(r.height()) : 0));
     std::vector<u32>& under = cv.under.back();
     const u32 k = static_cast<u32>(std::lround(p.opacity * 256));
+    Image made;
+    if (p.filter) made = Image::of(r);
     for (i32 y = r.top; n && y < r.bottom; ++y) {
         u32 *const row = cv.px + size_t(y) * cv.w + r.left, *const saved = under.data() + size_t(y - r.top) * n;
         if (p.kind == Picture::kBegin) {
             std::copy_n(row, n, saved), std::fill_n(row, n, 0);
+        } else if (p.filter) {
+            std::copy_n(row, n, made.row(y)), std::copy_n(saved, n, row);
         } else {
             for (size_t x = 0; x < n; ++x) row[x] = scaled(row[x], k);
             over_row(saved, row, i32(n)), std::copy_n(saved, n, row);
         }
     }
-    if (p.kind == Picture::kEnd) cv.under.pop_back();
+    if (p.kind == Picture::kBegin) return;
+    cv.under.pop_back();
+    if (!p.filter) return;
+    cv.part = cv.parts.back(), cv.parts.pop_back();
+    made = filtered(cv, *p.filter, made);
+    auto put = [&] {
+        const Rect q = intersect(intersect(p.at, cv.part), made.at);
+        for (i32 y = q.top; y < q.bottom && q.right > q.left; ++y) {
+            const u32* const s = made.row(y) + (q.left - made.at.left);
+            u32* const d = cv.px + size_t(y) * cv.w + q.left;
+            for (i32 x = 0; x < q.width(); ++x) d[x] = over_bright(scaled(s[x], k), d[x]);
+        }
+    };
+    p.cut ? put_within(cv, p, put) : put();
+}
+
+void put_all(Canvas& cv, const std::vector<Picture>& all, size_t first) {
+    for (size_t i = first; i < all.size(); ++i) {
+        const Picture& p = all[i];
+        if (p.kind == Picture::kShown) {
+            p.cut ? put_within(cv, p, [&] { put(cv, p); }) : put(cv, p);
+            continue;
+        }
+        if (p.kind == Picture::kBegin && p.filter) {  // all of it is needed, or nothing
+            size_t end = i;
+            while (all[end].kind != Picture::kEnd || all[end].filter != p.filter) ++end;
+            if (intersect(all[end].at, cv.part).empty()) {
+                i = end;
+                continue;
+            }
+        }
+        group(cv, p);
+    }
 }
 
 // w and h: the size of what is transformed.
@@ -1400,6 +1546,91 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
 
 constexpr Box kAll{-1e6f, -1e6f, 1e6f, 1e6f};
 
+// A filter as it is now. group: where the pictures of its visual are.
+std::shared_ptr<Filtered> filter_of(Canvas& cv, const Resource& r, const Matrix& m, const Rect& group, int depth = 0) {
+    auto out = std::make_shared<Filtered>();
+    Filter& f = out->filter;
+    f.type = filter_type(r.type);
+    if (!f.type || depth > 16) return nullptr;
+    out->x = m.x, out->y = m.y;
+    auto numbers = [&](u32 buffer, u32 first, std::initializer_list<float> otherwise) {  // and each one that is set by itself
+        std::vector<float> v = otherwise;
+        if (auto b = r.buffers.find(buffer); b != r.buffers.end()) std::memcpy(v.data(), b->second.data(), std::min(b->second.size(), v.size() * 4));
+        for (u32 i = 0; i < v.size(); ++i) f.n.push_back(cv.of(r, first + i, v[i]));
+    };
+    auto number = [&](u32 k, float otherwise) { f.n.push_back(cv.of(r, k, otherwise)); };
+    auto whole = [&](u32 k, i32 otherwise = 0) { f.n.push_back(float(static_cast<i32>(r.whole(k, otherwise)))); };
+    switch (f.type) {
+    case Filter::kAffine: 
+        numbers(6, 8, {1, 0, 0, 1, 0, 0}), whole(4);
+        if (const float det = m.a * m.d - m.b * m.c; det != 0) {  // in the units of its visual
+            const Matrix own{m.a, m.b, m.c, m.d, 0, 0}, back{m.d / det, -m.b / det, -m.c / det, m.a / det, 0, 0};
+            const Matrix all = back.then({f.n[0], f.n[1], f.n[2], f.n[3], f.n[4], f.n[5]}).then(own);
+            f.n[0] = all.a, f.n[1] = all.b, f.n[2] = all.c, f.n[3] = all.d, f.n[4] = all.x, f.n[5] = all.y;
+        }
+        break;
+    case Filter::kArithmetic: numbers(4, 6, {1, 0, 0, 0}), whole(5); break;
+    case Filter::kBlend: case Filter::kComposite: whole(4); break;
+    case Filter::kBrightness: numbers(4, 6, {1, 1}), numbers(5, 8, {0, 0}); break;
+    case Filter::kColours: numbers(4, 7, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0}), whole(5, 1), whole(6); break;
+    case Filter::kBlur: number(4, 3), whole(6); break;
+    case Filter::kHue: number(4, 0); break;
+    case Filter::kLinear:
+        for (u32 i = 4; i < 16; i += 3) number(i, 0), number(i + 1, 1), whole(i + 2);
+        whole(16);
+        break;
+    case Filter::kSaturation: number(4, .5f); break;
+    case Filter::kShadow: number(4, 3), numbers(5, 6, {0, 0, 0, 1}); break;
+    case Filter::kTable:
+        for (u32 i = 0; i < 4; ++i) {
+            auto& t = f.tables[i] = {0, 1};
+            if (auto b = r.buffers.find(4 + i); b != r.buffers.end()) {
+                t.resize(b->second.size() / 4);
+                std::memcpy(t.data(), b->second.data(), t.size() * 4);
+            }
+            for (u32 k = 0; k < t.size(); ++k)  // only those that move count; Windows forgets what one is set to
+                if (const u32 one = 13 + i * 16 + k * 64; r.moving.contains(one)) t[k] = cv.of(r, one, t[k]);
+        }
+        for (u32 i = 8; i <= 12; ++i) whole(i);
+        break;
+    case Filter::kTurbulence:
+        numbers(4, ~0u - 1, {0, 0}), numbers(5, ~0u - 1, {.01f, .01f}), numbers(6, ~0u - 1, {0, 0});
+        whole(7, 1), whole(8), whole(9);
+        break;
+    }
+    for (float& v : f.n)
+        if (!std::isfinite(v)) v = 0;
+    u32 count = f.type == Filter::kArithmetic || f.type == Filter::kBlend || f.type == Filter::kComposite ? 2 : 1;
+    if (f.type == Filter::kComposite)
+        while (count < 64 && r.ints.contains(input::There | count)) ++count;
+    std::vector<Rect> places;
+    for (u32 i = 0; i < count; ++i) {
+        Filtered::Input& in = out->in.emplace_back();
+        in.at = group;
+        if (auto of = r.ref(input::Of | i); of && filter_type(of->type)) {
+            if (!(in.other = filter_of(cv, *of, m, group, depth + 1))) return nullptr;
+            in.at = in.other->at;
+        } else if (of) {
+            auto s = as<Surface>(of->object);
+            auto frame = s ? s->get() : nullptr;
+            if (!frame) return nullptr;
+            i32 part[4]{};
+            if (!r.vector(input::Part | i, part) || part[2] <= part[0] || part[3] <= part[1])
+                part[0] = part[1] = 0, part[2] = frame->width, part[3] = frame->height;
+            std::swap(cv.all, in.pictures);
+            picture(cv, {.frame = frame, .from = {float(part[0]), float(part[1]), float(part[2]), float(part[3])},
+                         .to = {0, 0, float(part[2] - part[0]), float(part[3] - part[1])}, .m = m, .clip = {0, 0, float(cv.w), float(cv.h)}});
+            std::swap(cv.all, in.pictures);
+            if (in.pictures.empty()) return nullptr;
+            in.at = in.pictures[0].at;
+        }
+        places.push_back(in.at);
+    }
+    f.across = std::hypot(m.a, m.b), f.down = std::hypot(m.c, m.d);
+    out->at = intersect(f.bounds(places, m.x, m.y), {0, 0, cv.w, cv.h});
+    return out->at.empty() ? nullptr : out;
+}
+
 // w and h: the size of the parent. each: a parent said that each of its pictures has the opacity by itself, and this is it.
 void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float h, Box clip, int depth, std::optional<float> each = {}) {
     if (depth > 64 || !v.whole(vis::Visible, 1)) return;
@@ -1433,10 +1664,17 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     // An effect comes before the clip and the transform. What is in the visual is a flat picture for it.
     auto e = v.ref(vis::Effect);
     if (e && e->type == kEffectGroup) opacity *= std::min(cv.of(*e, effect::Opacity, 1), 1.f), e = e->ref(effect::Transform);
-    if (e) m = space_of(*e, cv, w, h).flat().then(m);
+    const bool filter = e && filter_type(e->type);
+    if (e && !filter) m = space_of(*e, cv, w, h).flat().then(m);
     if (opacity <= 0 || clip.empty()) return leave();
+    const Box shown = clip;
+    const auto within_this = cv.cut;
+    if (filter) {  // all of what is in there counts, and it begins with a pixel
+        clip = {0, 0, float(cv.w), float(cv.h)}, cv.cut = nullptr;
+        m.x = std::floor(m.x + .5f), m.y = std::floor(m.y + .5f);
+    }
     const i64 mode = static_cast<i32>(v.whole(vis::OpacityMode, -1));
-    each = mode == 1 || (mode != 0 && each) ? std::optional(opacity) : std::nullopt;
+    each = !filter && (mode == 1 || (mode != 0 && each)) ? std::optional(opacity) : std::nullopt;
     const float own = each.value_or(1);
     const size_t first = cv.all.size();
     if (v.type == kSprite) {
@@ -1447,7 +1685,21 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root) visual(cv, *s->root, m, w, h, clip, depth + 1, each);
     for (auto& k : v.children)
         if (k) visual(cv, *k, m, w, h, clip, depth + 1, each);
-    if (!each) fade(cv, first, opacity);
+    if (filter) {
+        Rect group;
+        for (size_t i = first; i < cv.all.size(); ++i) group = unite(group, cv.all[i].at);
+        cv.cut = nullptr;
+        auto f = filter_of(cv, *e, m, group);
+        const Rect at = f ? intersect(f->at, pixels(cv, shown)) : Rect{};
+        if (at.empty()) {
+            cv.all.resize(first);
+        } else {
+            cv.all.insert(cv.all.begin() + ptrdiff_t(first), Picture{.kind = Picture::kBegin, .at = group, .filter = f});
+            cv.all.push_back({.kind = Picture::kEnd, .clip = shown, .opacity = opacity, .cut = within_this, .at = at, .filter = f});
+        }
+    } else if (!each) {
+        fade(cv, first, opacity);
+    }
     leave();
 }
 
@@ -1485,9 +1737,19 @@ bool Channel::draw() {
         if (!w) continue;
         i32 cx = w->client().width(), cy = w->client().height();
         if (cx <= 0 || cy <= 0 || cx > 8192 || cy > 8192) continue;
-        if (sheet.size() < size_t(cx) * size_t(cy)) sheet.resize(size_t(cx) * size_t(cy));
-        Canvas cv{sheet.data(), cx, cy, display_clock()};
-        if (root) visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 0);
+        // What is around the window can be seen in it through a filter.
+        i32 around = 0;
+        if (filters)
+            for (auto& [_, r] : resources)
+                if (const u32 t = filter_type(r->type); t == Filter::kBlur || t == Filter::kShadow)
+                    around += std::clamp(i32(std::ceil(r->number(4, 3, display_clock(), moves) * 3)), 0, 256);
+        around = (std::min(around, 256) + 15) & ~15;
+        const i32 wide = cx + 2 * around, high = cy + 2 * around;
+        const Rect inside{around, around, around + cx, around + cy};
+        if (sheet.size() < size_t(wide) * size_t(high)) sheet.resize(size_t(wide) * size_t(high));
+        Canvas cv{sheet.data(), wide, high, display_clock()};
+        if (root) visual(cv, *root, {1, 0, 0, 1, float(around), float(around)}, float(cx), float(cy),
+                         {float(inside.left), float(inside.top), float(inside.right), float(inside.bottom)}, 0);
         moves |= cv.moves;
         const auto [before, first] = shown.try_emplace(hwnd);
         // Do not let an empty sibling channel (e.g. an unsupported backdrop effect) wipe another channel's overlay.
@@ -1500,7 +1762,8 @@ bool Channel::draw() {
             w->over_h = cy;
         }
         w->top()->overlays = true;
-        cv.part = all || first || w->over_by != id ? Rect{0, 0, cx, cy} : difference(before->second, cv.all);
+        cv.part = all || first || w->over_by != id || before->second.around != around ? inside : difference(before->second.all, cv.all);
+        cv.part = intersect(cv.part, inside);
         w->over_by = id;
         // Drawn aside first: only what is different from before goes to the screen.
         size_t first_put = 0;
@@ -1517,7 +1780,7 @@ bool Channel::draw() {
                         const u32 solid = f.opaque ? 0xFF000000 : 0;
                         for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
                             const u32* s = cv.read(f, y + dy, cv.part.left + dx, w);
-                            u32* d = cv.px + size_t(y) * cx + cv.part.left;
+                            u32* d = cv.px + size_t(y) * cv.w + cv.part.left;
                             if (solid) over_row(d, s, w, solid);
                             else std::memcpy(d, s, size_t(w) * 4);
                         }
@@ -1528,15 +1791,17 @@ bool Channel::draw() {
             }
         }
         if (first_put == 0)
-            for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
-        for (size_t i = first_put; i < cv.all.size(); ++i) {
-            cv.all[i].kind != Picture::kShown ? group(cv, cv.all[i]) : cv.all[i].cut ? put_within(cv, cv.all[i]) : put(cv, cv.all[i]);
-            cv.all[i].frame = nullptr;
+            for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cv.w + cv.part.left, cv.part.width(), 0);
+        put_all(cv, cv.all, first_put);
+        for (Picture& p : cv.all) {
+            p.frame = nullptr;
+            if (p.filter && p.kind == Picture::kEnd) p.filter->drawn();
         }
-        before->second = std::move(cv.all);
+        before->second = {std::move(cv.all), around};
+        cv.part = {cv.part.left - around, cv.part.top - around, cv.part.right - around, cv.part.bottom - around};
         Rect r{cx, cy, 0, 0};
         for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
-            const u32* now = sheet.data() + size_t(y) * cx;
+            const u32* now = sheet.data() + size_t(y + around) * size_t(wide) + around;
             u32* was = w->over + size_t(y) * cx;
             i32 a = cv.part.left, b = cv.part.right;
             if (!all) {
