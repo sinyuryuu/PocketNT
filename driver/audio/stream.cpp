@@ -28,7 +28,8 @@ bool Format::parse(const WAVEFORMATEX* f) {
     return channels >= 1 && channels <= 16 && f->nBlockAlign == align && rate >= 1000 && rate <= 768000;
 }
 
-constexpr float kLoudest = 16;  // times full scale, which no mix of sounds comes near
+// Times full scale. Above what 16-bit samples reach when they are taken for float, as a program may play them at a low volume.
+constexpr float kLoudest = 65536;
 
 static float sample(const BYTE* p, WORD bits, bool real) {
     switch (bits) {
