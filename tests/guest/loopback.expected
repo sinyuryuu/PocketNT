@@ -5,5 +5,9 @@ loopback render rejected: ok
 loopback stereo: ok
 loopback tone: ok
 click-free ramp: ok
+quiet piece: played
+piece louder than full scale: played
+piece of leftover memory: silent
+quiet piece after it: played
 exit code 0
 [exit 0]
