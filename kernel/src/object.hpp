@@ -70,6 +70,7 @@ struct Waiter {
     // Not a thread that waits but a wait packet: the thread that watches those looks after it when it has ended (nt/iocp.cpp).
     bool packet = false;
     std::weak_ptr<Object> packet_of;  // it gets nothing any longer when that is gone
+    std::atomic<u32>* seq = nullptr;  // where the thread waits if it is for messages, too: counted up instead of `cv`
     void join();  // takes its place among those who wait, or ends at once. wait_mutex() held.
     // Whether the wait can end now. If so, it has what it waited for.
     bool take();
