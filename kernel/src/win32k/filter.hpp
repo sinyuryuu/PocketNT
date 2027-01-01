@@ -47,4 +47,44 @@ struct Filter {
     Image run(std::vector<Image>&& in, float x, float y, const Rect& within) const;
 };
 
+// An effect brush of Windows.UI.Composition: effects of Direct2D, one made of another. dcomp.dll sends them as a list, which is
+// cut into parts where one needs what is around a pixel (a blur): a part is done for the whole picture before the next one.
+struct Effect {
+    enum Type : u32 {
+        kFlood, kOpacity, kSaturation, kHue, kGrayscale, kInvert, kExposure, kContrast, kSepia, kTemperature, kTint, kLuminance, kGamma, kLinear,
+        kColours, kCrossFade, kMask, kArithmetic, kComposite, kBlend, kBlur, kAffine, kBorder
+    };
+    struct Ref {
+        enum : u32 { kNode = 1, kSource, kPart };
+        u32 what, which;
+        bool operator==(const Ref&) const = default;
+    };
+    struct Node {
+        Type type;
+        std::vector<Ref> in;
+        std::vector<float> n;     // its properties one after the other, whole numbers too
+        std::vector<u32> places;  // where each one begins
+        bool operator==(const Node&) const = default;
+    };
+    // A property that the program has given a name, to change it later: the numbers are those of a colour, a matrix...
+    struct Named {
+        u32 node, property, type, how;
+        bool operator==(const Named&) const = default;
+    };
+    u32 sources = 0;
+    std::vector<std::vector<u32>> parts;
+    std::vector<Node> nodes;
+    std::vector<Named> names;
+    bool operator==(const Effect&) const = default;
+
+    bool read(std::span<const u8> list);
+    void set(u32 name, std::span<const float> value);
+    // How far from a pixel there is something that it depends on; and whether a source is needed as a whole, and as large as the brush
+    // has it, however large that is in the window.
+    float reach() const;
+    bool whole(u32 source) const;
+    // The picture at a rectangle. across and down: how much it is stretched.
+    Image run(const std::vector<Image>& from, const Rect& at, float across, float down) const;
+};
+
 }  // namespace pn::win32k
