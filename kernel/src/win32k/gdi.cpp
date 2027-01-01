@@ -339,6 +339,7 @@ NTSYS(NtGdiHfontCreate) {
     f->underline = *gp<u8>(lf + 0x15);
     f->strikeout = *gp<u8>(lf + 0x16);
     f->charset = *gp<u8>(lf + 0x17);
+    f->quality = *gp<u8>(lf + 0x1a);
     const char16_t* face = gp<char16_t>(lf + 0x1c);
     size_t n = 0;
     while (n < 32 && face[n]) ++n;

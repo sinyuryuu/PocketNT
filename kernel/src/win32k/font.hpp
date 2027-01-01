@@ -81,6 +81,14 @@ public:
     bool table(u32 tag, u32& offset, u32& length) const;
     // Runs of characters the font has: {first, count}.
     std::vector<std::pair<u32, u32>> coverage() const;
+    // How wide the font itself says that a glyph is at a size (hdmx), -1 if it does not.
+    i32 advance_at(u16 g, i32 em) const;
+    // The size for a LOGFONT's height other than 0, and how far glyphs go up and down at it.
+    struct Size {
+        i32 em, ascent, descent;
+        i64 scale;  // for what goes in proportion: pixels per font unit, times 65536 and rounded as Windows does
+    };
+    Size size_for(i32 height) const;
 
     const u8* bytes() const { return base_; }
     size_t size() const { return size_; }
@@ -124,6 +132,7 @@ struct FontInstance {
     i32 weight = 400;
     bool italic = false, underline = false, strikeout = false, bold_synth = false;
     bool fixed_pitch = false;
+    bool own_widths = true;  // those that the font has for the size count
     u8 charset = 1;
     std::u16string face;
     float turn[4] = {1, 0, 0, 1};  // where a pixel right and a pixel down go: other than this for text that is turned
@@ -141,7 +150,7 @@ struct FontInstance {
 // The instance for a LOGFONT (height as LOGFONT.lfHeight: negative = em height, positive =
 // cell height, 0 = default).
 std::shared_ptr<FontInstance> font_instance(const std::u16string& face, i32 height, i32 weight, bool italic,
-                                            bool underline, bool strikeout, u8 charset);
+                                            bool underline, bool strikeout, u8 charset, bool own_widths = true);
 
 // The same with its glyphs turned; their advance stays that along the line.
 std::shared_ptr<FontInstance> turned_font(const std::shared_ptr<FontInstance>& f, const float turn[4]);

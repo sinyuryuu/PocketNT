@@ -247,6 +247,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
+| `fontsizes` | Which size a font gets for a height, its metrics, and its widths, with and without the font's own tables for them (VDMX, hdmx) |
 | `owners` | Whose the folders of Windows are, and what users may do there |
 | `useracl` | A file a program creates in the user's own folder: its owner and DACL are the user, SYSTEM and Administrators, and no one else |
 | `folders` | The folders every Windows has are there: the common files, the public ones, the user's |

@@ -197,10 +197,14 @@ std::shared_ptr<FontInstance> dc_font(Dc& d, float scale) {
         if (face == u"System") h = dp(-12);
         face = installed_language().ui_font;
     }
-    auto i = font_instance(face, h, f->weight, f->italic, f->underline, f->strikeout, f->charset);
+    // The widths that a font has for a size are for text that is neither turned nor scaled, and not for CLEARTYPE_NATURAL_QUALITY.
+    float turn[4], kx, ky;
+    world_scale(d, kx, ky);
+    const bool own = f->quality != 6 && kx == 1 && ky == 1 && !text_turn(d, turn);
+    auto i = font_instance(face, h, f->weight, f->italic, f->underline, f->strikeout, f->charset, own);
     if (!i || scale == 1) return i;
     h = static_cast<i32>(std::lround((h ? h : -i->em) * scale));
-    return font_instance(face, h ? h : -1, f->weight, f->italic, f->underline, f->strikeout, f->charset);
+    return font_instance(face, h ? h : -1, f->weight, f->italic, f->underline, f->strikeout, f->charset, own);
 }
 
 i32 text_width(FontInstance& f, const char16_t* s, size_t n, bool glyphs) {
