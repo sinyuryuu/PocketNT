@@ -324,6 +324,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `style` | The visual style is there when the user is logged on before it is loaded |
 | `themedparts` | A part of a themed frame looks as it does in the whole one: a group box that leaves its text out, a button, the page of a tab |
 | `protect` | Data protected as the first thing in a session, when `lsass.exe` is only starting |
+| `notifyformat` | Whether a window gets the notifications of its controls as ANSI or as Unicode, and the text of a tree view in an ANSI program, as of Delphi |
 | `dpi` | What programs are told on a screen with 192 DPI, also those that free user32 and load it again |
 | `look` | What windows and controls look like; pictures stretched and scrolled; regions of polygons |
 | `datagrams` | Datagrams that come at once wait until the program reads them; asking for a socket's events again and again slows nothing down |

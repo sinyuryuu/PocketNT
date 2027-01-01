@@ -1,0 +1,15 @@
+ANSI class, ANSI window: DefWindowProc A 1, W 1, again 0
+ANSI class, Unicode window: DefWindowProc A 2, W 2, again 0
+Unicode class, ANSI window: DefWindowProc A 1, W 1, again 0
+Unicode class, Unicode window: DefWindowProc A 2, W 2, again 0
+ANSI window, now with a Unicode procedure: DefWindowProc A 1, W 1, again 0
+Unicode window, now with an ANSI procedure: DefWindowProc A 2, W 2, again 0
+ANSI button: DefWindowProc A 1, W 1, again 0
+Unicode button: DefWindowProc A 2, W 2, again 0
+ANSI window for messages: DefWindowProc A 1, W 1, again 0
+ANSI dialog: DefWindowProc A 1, W 1, again 0
+Unicode dialog: DefWindowProc A 2, W 2, again 0
+tree in an ANSI window: asks for ANSI 1, for Unicode 0: 'the ANSI text'
+own class of the tree, as Delphi makes it: asks for ANSI 1, for Unicode 0: 'the ANSI text'
+tree in a Unicode window: asks for ANSI 0, for Unicode 1: 'the Unicode text'
+[exit 0]

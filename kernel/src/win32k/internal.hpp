@@ -111,7 +111,8 @@ constexpr u64 Size = 0x100;
 namespace wnd {
 constexpr u64 h = 0x00;
 constexpr u64 pSelf = 0x08;
-constexpr u64 state = 0x10;       // u32 flags; byte 0x10: 2 scroll bar down, 4 scroll bar across, 0x40 caption active; byte 0x12: 1 dialog, 4 server-side proc, 8 ANSI proc
+constexpr u64 state = 0x10;       // u32 flags; byte 0x10: 2 scroll bar down, 4 scroll bar across, 0x40 caption active; byte 0x12: 1 dialog, 4 server-side proc, 8 ANSI proc;
+                                  // byte 0x13: 0x20 made with CreateWindowExA, for which WM_NOTIFYFORMAT has controls send ANSI notifications
 constexpr u64 ExStyle = 0x18;
 constexpr u64 style = 0x1c;
 constexpr u64 hModule = 0x20;
