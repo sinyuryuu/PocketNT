@@ -187,14 +187,14 @@ float blended(u32 mode, float d, float s) {
         return s <= .5f ? d - (1 - 2 * s) * d * (1 - d) : d + (2 * s - 1) * (g - d);
     }
     case 13: return hard(d, s);
-    case 14: return s <= 0 ? 0 : s <= .5f ? burn(d, 2 * s) : dodge(d, 2 * s - 1);
+    case 14: return s <= 0 ? 0 : s >= 1 ? 1 : s <= .5f ? burn(d, 2 * s) : dodge(d, 2 * s - 1);
     case 15: return std::clamp(d + 2 * s - 1, 0.f, 1.f);
     case 16: return s <= .5f ? std::min(d, 2 * s) : std::max(d, 2 * s - 1);
-    case 17: return d + s >= 1 ? 1 : 0;
+    case 17: return (s <= .5f ? burn(d, 2 * s) : dodge(d, 2 * s - 1)) >= .5f ? 1 : 0;
     case 18: return std::fabs(d - s);
     case 19: return d + s - 2 * d * s;
     case 24: return std::max(d - s, 0.f);
-    case 25: return s <= 0 ? 1 : std::min(d / s, 1.f);
+    case 25: return d <= 0 ? 0 : s <= 0 ? 1 : std::min(d / s, 1.f);
     default: return s;
     }
 }
