@@ -164,7 +164,7 @@ int main(int argc, char** argv) {
     fs_init(root);  // first: what serves a desktop reads the keyboard's layout from Windows' files, too
     // The desktop this program shares with others. Serving a socket, this does not return.
     win32k::session_init(g_config.screen_w, g_config.screen_h, session_socket, kernel_args);
-    if (on_linux()) linux_allow_peers();  // not earlier: the first program goes on in a process of its own
+    linux_allow_peers();  // on phones, too: some kernels have Yama. Not earlier: the first program goes on in a process of its own
     // Before any thread exists and before the seccomp filter: the zygote that starts children.
     spawn_init(kernel_args);
     disc_init(root);

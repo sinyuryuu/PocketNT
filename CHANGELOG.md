@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.3
+
+A repair of what 0.6.2 broke.
+
+- **VS Code, Claude, Antigravity and other programs made with Electron** closed by themselves some seconds after their start ([#1333](https://github.com/everettjf/PocketNT/issues/1333), [#1335](https://github.com/everettjf/PocketNT/issues/1335)).
+- **Windows in Spanish** had the taskbar, Start and the menus the wrong way round, as for Arabic ([#1337](https://github.com/everettjf/PocketNT/issues/1337), [#1349](https://github.com/everettjf/PocketNT/issues/1349)).
+- **No taskbar and no desktop icons** on phones whose Linux does not let one program look into another ([#1284](https://github.com/everettjf/PocketNT/issues/1284)).
+- **Games on phones with 8 GB of memory or less** see as much graphics memory as with 0.6.1, in case that is why some became slower. We could not repeat it on our phones, so please tell us whether it helps ([#1353](https://github.com/everettjf/PocketNT/issues/1353), [#1332](https://github.com/everettjf/PocketNT/issues/1332)).
+- **Check marks in menus** keep their shape where menus are laid out from the right. By MosheL, [#1291](https://github.com/everettjf/PocketNT/pull/1291).
+- **The volume mixer** finds the speakers. By sinyuryuu, [#1313](https://github.com/everettjf/PocketNT/pull/1313).
+- **Mac**: pictures of more than 3 million pixels can be pasted into Windows programs. By sinyuryuu, [#1294](https://github.com/everettjf/PocketNT/pull/1294).
+
 ## 0.6.2
 
 **Programs that closed by themselves, or did not start**

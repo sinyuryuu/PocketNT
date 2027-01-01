@@ -252,8 +252,11 @@ static NSString* const kLatest = @"https://github.com/everettjf/PocketNT/release
 - (void)givePicture:(NSPasteboard*)b {
     NSData* d = [b dataForType:NSPasteboardTypePNG] ?: [b dataForType:NSPasteboardTypeTIFF];
     NSBitmapImageRep* from = d ? [NSBitmapImageRep imageRepWithData:d] : nil;
-    const NSInteger w = from.pixelsWide, h = from.pixelsHigh;
-    if (w <= 0 || h <= 0 || w * h > 4 << 20) return;
+    if (from.pixelsWide <= 0 || from.pixelsHigh <= 0) return;
+    // The kernel takes 12 MB, and 4096 pixels each way (valid_dib in kernel/src/win32k/clipboard.cpp). What has more, as the screenshot
+    // of a whole screen, is made smaller, as pictures are on the other way.
+    const double most = 3 << 20, W = (double)from.pixelsWide, H = (double)from.pixelsHigh, by = MAX(MAX(1, sqrt(W * H / most)), MAX(W, H) / 4096);
+    const NSInteger w = MAX(1, (NSInteger)(W / by)), h = MAX(1, (NSInteger)(H / by));
     NSBitmapImageRep* to = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES
         isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w * 4 bitsPerPixel:32];
     [NSGraphicsContext saveGraphicsState];

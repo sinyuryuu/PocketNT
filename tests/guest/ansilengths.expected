@@ -1,0 +1,14 @@
+ClassA, empty: 0 0
+  GetWindowTextLength 1 1, SendMessage 1 1, SendMessageTimeout 1, CallWindowProc 1 1
+ClassW, empty: 0 0
+  GetWindowTextLength 1 1, SendMessage 1 1, SendMessageTimeout 1, CallWindowProc 1 1
+Edit, empty: 0 0
+  GetWindowTextLength 1 1, SendMessage 1 1, SendMessageTimeout 1, CallWindowProc 1 1
+Static, empty: 0 0
+  GetWindowTextLength 1 1, SendMessage 1 1, SendMessageTimeout 1, CallWindowProc 1 1
+Button, empty: 0 0
+  GetWindowTextLength 1 1, SendMessage 1 1, SendMessageTimeout 1, CallWindowProc 1 1
+an item of a list 1 1, of a combo box 1 1, the chosen one 1 1
+one that is not there: -1 -1
+a window that says 5 and gives 2: 2, asked 1 for the length and 1 for the text
+[exit 0]

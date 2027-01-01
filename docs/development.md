@@ -308,6 +308,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |
 | `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |
 | `automation` | UI Automation reads the windows of another program |
+| `ansilengths` | How long a text is for ANSI and Unicode callers: bytes or characters, of windows, edit controls and lists; needs Windows in Chinese, Japanese or Korean to tell them apart |
 | `focus` | The focus and the keys go to a child window of another thread, as WebView2's page is |
 | `hotkeys` | Hot keys and the shell hook |
 | `hung` | Programs that no longer answer do not stop the taskbar, nor who asks for their windows without waiting |

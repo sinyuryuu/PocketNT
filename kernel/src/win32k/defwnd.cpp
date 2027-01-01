@@ -452,14 +452,20 @@ namespace {
 struct MessageText {
     HeapBlock buf, names[2];
     u64 out = 0, room = 0;  // where text the window gives goes, and how many characters fit
-    bool to_ansi = false;
+    bool to_ansi = false, count = false;
     u64 lp;
 
     MessageText(Call& c, Window* w, u32 msg, u64 wp, u64 lp0, bool from_ansi, bool wants_ansi) : lp(lp0) {
-        if (from_ansi == wants_ansi || !lp0 || lp0 == ~0ull || w->server_proc) return;
+        if (from_ansi == wants_ansi || w->server_proc) return;
+        count = msg == 0x0E || msg == 0x149 || msg == 0x18A;  // WM_GETTEXTLENGTH, CB_GETLBTEXTLEN, LB_GETTEXTLEN
+        to_ansi = from_ansi;
+        if (!count && (!lp0 || lp0 == ~0ull)) return;
         u32 style = w->style();
         bool list = msg >= 0x180 && msg <= 0x1B7, combo = msg >= 0x140 && msg <= 0x163;
-        if ((style & 0x30) && ((list && !(style & 0x40)) || (combo && !(style & 0x200)))) return;  // data, not text
+        if ((style & 0x30) && ((list && !(style & 0x40)) || (combo && !(style & 0x200)))) {  // data, not text
+            count = false;
+            return;
+        }
         switch (msg) {
         case 0x0C: case 0x1A: case 0xC2:                              // WM_SETTEXT, WM_SETTINGCHANGE, EM_REPLACESEL
         case 0x143: case 0x145: case 0x14A: case 0x14C: case 0x14D: case 0x158:  // CB_ with a string
@@ -493,7 +499,6 @@ struct MessageText {
             std::memset(gp<void>(buf.p), 0, room * 2 + 2);
             if (msg == 0xC4) *gp<u16>(buf.p) = static_cast<u16>(room);
             out = lp0;
-            to_ansi = from_ansi;
         }
         lp = buf.p;
     }
@@ -519,6 +524,21 @@ struct MessageText {
     static u64 text_length(Call& c, Window* w, u32 msg, u64 wp) {
         i32 n = static_cast<i32>(send_message(c, w, msg, wp, 0));
         return n < 0 ? 0 : static_cast<u64>(n) * 2 + 1;  // a character is two bytes at most
+    }
+    // What the window gives for its text is in its own kind of characters. The length for the caller is that of the text itself:
+    // a character of Chinese, Japanese or Korean is two bytes. `ask` sends the window a message.
+    template <class Ask>
+    u64 finish(u64 r, u32 msg, u64 wp, Ask ask) {
+        if (!count) return finish(r, msg);
+        if (static_cast<i32>(r) <= 0 || static_cast<i32>(r) > 0x100000) return r;
+        HeapBlock text;
+        text.alloc(r * 2 + 4);
+        std::memset(gp<void>(text.p), 0, r * 2 + 4);
+        const u64 n = msg == 0x0E ? ask(0x0D, r + 1, text.p) : ask(msg - 1, wp, text.p);  // the message before asks for the text
+        if (static_cast<i32>(n) <= 0) return 0;
+        const u64 got = std::min<u64>(n, r);
+        return to_ansi ? cp_from_utf16(g_config.acp, std::u16string(gp<char16_t>(text.p), got)).size()
+                       : cp_to_utf16(g_config.acp, std::string(gp<char>(text.p), got)).size();
     }
     u64 finish(u64 r, u32 msg) {
         if (!out || static_cast<i64>(r) <= 0 || static_cast<i32>(r) < 0) {
@@ -620,7 +640,8 @@ NTSYS(NtUserMessageCall) {
         bool proc_ansi = ansi;
         if (!unwrap_proc(proc, proc_ansi)) return 0;
         MessageText text(c, w, msg, wp, lp, ansi, proc_ansi);
-        return text.finish(call_client_proc(c, w, proc, proc_ansi, msg, wp, text.lp), msg);
+        return text.finish(call_client_proc(c, w, proc, proc_ansi, msg, wp, text.lp), msg, wp,
+                           [&](u32 m, u64 a, u64 b) { return call_client_proc(c, w, proc, proc_ansi, m, a, b); });
     }
     bool sends = type == 0x2B1 || type == 0x2B2 || type == 0x2B3 || type == 0x2B7 || type == 0x2B8;
     MessageText text(c, w, sends ? msg : 0, wp, lp, ansi, (w->f<u8>(wnd::state + 2) & 8) != 0);
@@ -629,10 +650,11 @@ NTSYS(NtUserMessageCall) {
     case 0x29E:  // FNID_DEFWINDOWPROC
         return def_window_proc(c, w, msg, wp, lp, ansi);
     case 0x2B1: case 0x2B2:  // send
-        return text.finish(send_message(c, w, msg, wp, lp), msg);
+        return text.finish(send_message(c, w, msg, wp, lp), msg, wp, [&](u32 m, u64 a, u64 b) { return send_message(c, w, m, a, b); });
     case 0x2B3: {
         bool ok = true;
-        u64 r = text.finish(send_message(c, w, msg, wp, lp, timeout, &ok, unless_hung), msg);
+        u64 r = text.finish(send_message(c, w, msg, wp, lp, timeout, &ok, unless_hung), msg, wp,
+                            [&](u32 m, u64 a, u64 b) { return ok ? send_message(c, w, m, a, b, timeout, &ok, unless_hung) : 0; });
         if (result_info) {
             *gp<u64>(result_info + 8) = ok;
             *gp<u64>(result_info + 0x10) = r;

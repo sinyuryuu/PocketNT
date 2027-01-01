@@ -107,7 +107,9 @@ u64 memory_aside() {
             if (h.flags & 1) most = std::max(most, h.size);  // VK_MEMORY_HEAP_DEVICE_LOCAL_BIT
         if (most) return most & ~u64{0xFFFFF};
     }
-    return std::min<u64>(host_memory().total / 4, 4ull << 30) & ~u64{0xFFFFF};
+    // Games choose their textures by it, and fill it. Where the phone has 8 GB or less, Android and Windows need the rest.
+    const u64 total = host_memory().total;
+    return (total <= 9ull << 30 ? std::min<u64>(total / 8, 1ull << 30) : std::min<u64>(total / 4, 4ull << 30)) & ~u64{0xFFFFF};
 }
 
 void put(u64 at, std::u16string_view v) {

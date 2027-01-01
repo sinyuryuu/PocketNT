@@ -347,7 +347,11 @@ On 2027-01-01 all 230 open issues, the open pull requests and the chats were rea
 
 What came of it: all of these but the following, and the pull requests that arrived meanwhile, 27 in all. Moved on, because we could not find the cause yet: the session that one program ends ([#1050](https://github.com/everettjf/PocketNT/issues/1050), [#1039](https://github.com/everettjf/PocketNT/issues/1039)), memory ([#517](https://github.com/everettjf/PocketNT/issues/517), [#975](https://github.com/everettjf/PocketNT/issues/975)), WPS's settings, and the window in portrait, which keeps its size on our phones ([#1170](https://github.com/everettjf/PocketNT/issues/1170)). On a Huawei phone it still has to be confirmed.
 
-## 0.6.3: Microsoft 365, and the camera
+## 0.6.3: A repair that could not wait (done)
+
+0.6.2 ended programs made with Electron, such as VS Code, and had Windows in Spanish the wrong way round. The plan for 0.6.3 has become that of 0.6.5, and so on.
+
+## 0.6.5: Microsoft 365, and the camera
 
 - **Microsoft 365** installs, opens and signs in ([#935](https://github.com/everettjf/PocketNT/issues/935), [#1033](https://github.com/everettjf/PocketNT/issues/1033)), with Microsoft's own sign-in and the user's own account.
 - **The camera** ([#282](https://github.com/everettjf/PocketNT/issues/282), [#965](https://github.com/everettjf/PocketNT/issues/965), [#1064](https://github.com/everettjf/PocketNT/issues/1064)): through Media Foundation for newer programs, and DirectShow for older ones such as QQ ([#980](https://github.com/everettjf/PocketNT/issues/980)).
@@ -356,7 +360,7 @@ What came of it: all of these but the following, and the pull requests that arri
 
 **Done when** a document can be written in Word after signing in, and two programs show the camera's picture.
 
-## 0.6.5: Storage, and touch
+## 0.6.6: Storage, and touch
 
 - **USB drives and the SD card** as drive letters ([#453](https://github.com/everettjf/PocketNT/issues/453), [#795](https://github.com/everettjf/PocketNT/issues/795), [#1186](https://github.com/everettjf/PocketNT/issues/1186)), and network drives ([#446](https://github.com/everettjf/PocketNT/issues/446), [#929](https://github.com/everettjf/PocketNT/issues/929), [#1008](https://github.com/everettjf/PocketNT/issues/1008)). Other USB devices, as adb and fastboot need them, are a larger step and not promised for this version.
 - Touches that reach programs as touches ([#698](https://github.com/everettjf/PocketNT/issues/698), [#529](https://github.com/everettjf/PocketNT/issues/529)).
@@ -364,7 +368,7 @@ What came of it: all of these but the following, and the pull requests that arri
 
 **Done when** a USB drive can be opened in File Explorer, and a file be copied to it and back.
 
-## 0.6.6: Games, Vulkan and Steam
+## 0.6.7: Games, Vulkan and Steam
 
 - **Steam** stays open and starts games ([#529](https://github.com/everettjf/PocketNT/issues/529)). People ask for it more than for anything else.
 - **Vulkan for Windows programs** in real games ([#717](https://github.com/everettjf/PocketNT/issues/717), [#1038](https://github.com/everettjf/PocketNT/issues/1038)).
@@ -376,7 +380,7 @@ What came of it: all of these but the following, and the pull requests that arri
 
 **Done when** one free game from Steam can be installed and played.
 
-## 0.6.7: Programs that end
+## 0.6.8: Programs that end
 
 One program after the other, those first that several people reported, ARM64 versions before x64 ones, and x64 before 32-bit.
 
@@ -386,7 +390,7 @@ One program after the other, those first that several people reported, ARM64 ver
 - **Edge's** sign-in and updates ([#681](https://github.com/everettjf/PocketNT/issues/681), [#992](https://github.com/everettjf/PocketNT/issues/992)), and the uninstaller of Office 2007 ([#1206](https://github.com/everettjf/PocketNT/issues/1206)).
 - **Slow tablets**: less memory and work for the desktop ([#409](https://github.com/everettjf/PocketNT/issues/409), [#1065](https://github.com/everettjf/PocketNT/issues/1065), [#1207](https://github.com/everettjf/PocketNT/issues/1207)).
 
-## 0.6.8: Direct3D 12
+## 0.6.9: Direct3D 12
 
 The first pieces: a device, and the samples of a triangle and a texture ([#235](https://github.com/everettjf/PocketNT/issues/235), [#455](https://github.com/everettjf/PocketNT/issues/455)). How far it gets is open.
 

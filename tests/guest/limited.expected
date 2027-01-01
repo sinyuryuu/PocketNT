@@ -13,4 +13,5 @@ bare: elevated 1, administrator 1, integrity 3000, one of the privileges, may de
 a level for normal users: 1
 safer: elevated 0, administrator 0, integrity 3000, one of the privileges, may debug: 0
 nobody: 1, a token 1, S-1-5-7, level 2; afterwards 0, error 1008
+a token for a child: started 1, given 1, mine 0; waits for it 1 (error 0), ended 1
 [exit 0]

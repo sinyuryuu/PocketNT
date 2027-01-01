@@ -232,10 +232,15 @@ struct Tracker {
                 p.fill(Rect{cx - dp(1), cy - dp(3), cx + dp(3), cy + dp(3)}, ink, view);
                 p.fill(Rect{cx - dp(2), cy - dp(2), cx + dp(4), cy + dp(2)}, ink, view);
             } else if (!intersect(r, view).empty() && r.top >= view.top && r.bottom <= view.bottom) {
+                // The mark is the same either way; only where it sits follows the layout.
+                const bool flipped = p.flip;
+                p.flip = false;
+                if (flipped) cx = p.axis - 1 - cx;
                 for (i32 k = 0; k < dp(2); ++k) {
                     p.line(cx - dp(4), cy + k, cx - dp(1), cy + dp(3) + k, ink);
                     p.line(cx - dp(1), cy + dp(3) + k, cx + dp(5), cy - dp(3) + k, ink);
                 }
+                p.flip = flipped;
             }
         } else if (auto b = picture_of(y)) {
             i32 bx = middle - b->width / 2, by = (r.top + r.bottom - b->height) / 2;

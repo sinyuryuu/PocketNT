@@ -591,8 +591,9 @@ NTSYS(NtQueryInformationThread) {
 }
 
 void impersonate_as(Thread& th, std::shared_ptr<Object> token) {
-    // Some look at TEB.IsImpersonating instead of asking for the token.
-    if (std::lock_guard lk(wait_mutex()); th.teb && AddressSpace::get().readable(th.teb, 0x17A0)) {
+    // Some look at TEB.IsImpersonating instead of asking for the token. A thread of another process has its TEB there: at the same
+    // address here is one of ours, and Chromium gives a token to each child it starts.
+    if (std::lock_guard lk(wait_mutex()); !th.remote && th.teb && AddressSpace::get().readable(th.teb, 0x17A0)) {
         *gp<u32>(th.teb + 0x179C) = token != nullptr;
         if (g_wow) *gp<u32>(th.teb + kWowTeb + 0xF9C) = token != nullptr;
     }
