@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <utility>
 
 #include "ke.hpp"
 #include "thread.hpp"
@@ -56,7 +57,7 @@ std::condition_variable& async_cv() {
 static Waiter *g_waiters = nullptr, *g_oldest = nullptr;  // guarded by wait_mutex(); the newest first
 
 void Waiter::leave() {
-    if (u32 index; shared) ke::leave(shared, index);
+    if (NTSTATUS none; shared) ke::leave(shared, none);
     if (!listed) return;
     listed = false;
     (prev ? prev->next : g_waiters) = next;
@@ -70,15 +71,13 @@ bool Waiter::take() {
     ke::Guard g(shared != nullptr);
     if (shared && ke::ended(shared)) return give_up();
     if (!take_signaled(*objects, all, thread, result)) return false;
-    if (u32 index; shared) ke::leave(shared, index);
+    if (NTSTATUS none; shared) ke::leave(shared, none);
     return taken = true;
 }
 
 bool Waiter::give_up() {
     if (taken || !shared) return taken;
-    u32 index;
-    if (!ke::leave(shared, index)) return false;
-    result = static_cast<NTSTATUS>(index);
+    if (!ke::leave(shared, result)) return false;
     return taken = true;
 }
 
@@ -161,14 +160,19 @@ bool take_signaled(const std::vector<std::shared_ptr<Object>>& objects, bool all
     if (all) {
         for (auto& o : objects)
             if (!ready(o.get())) return false;
-        for (auto& o : objects) o->consume(thread);
-        result = st::SUCCESS;
+        bool abandoned = false;
+        for (auto& o : objects) {
+            abandoned |= o->abandoned_before();
+            o->consume(thread);
+        }
+        result = abandoned ? st::ABANDONED : st::SUCCESS;
         return true;
     }
     for (size_t i = 0; i < objects.size(); ++i) {
         if (!ready(objects[i].get())) continue;
+        const bool abandoned = objects[i]->abandoned_before();
         objects[i]->consume(thread);
-        result = static_cast<NTSTATUS>(i);
+        result = static_cast<NTSTATUS>(i) | (abandoned ? st::ABANDONED : 0);
         return true;
     }
     return false;
@@ -272,6 +276,10 @@ bool Semaphore::add(int32_t n, int32_t* before) {
     return true;
 }
 
+// The mutants of this process alone that a thread has: when it ends, they are free.
+static std::mutex g_owned_mutex;
+static std::vector<Mutant*> g_owned;
+
 u64 Mutant::owner_now() const { return cell ? cell->owner : owner; }
 u32 Mutant::depth() const { return cell ? cell->recursion : recursion; }
 
@@ -287,7 +295,40 @@ void Mutant::consume(Thread* t) {
         cell->recursion++;
     } else {
         owner = tid;
-        ++recursion;
+        if (!recursion++ && tid) {
+            std::lock_guard lk(g_owned_mutex);
+            g_owned.push_back(this);
+        }
+    }
+}
+
+static void disown(Mutant* m) {
+    std::lock_guard lk(g_owned_mutex);
+    std::erase(g_owned, m);
+}
+
+Mutant::~Mutant() { disown(this); }
+
+bool Mutant::abandoned_before() { return std::exchange(cell ? cell->abandoned : abandoned, false); }
+
+void abandon_mutants(u64 tid) {
+    ke::thread_ended(tid);
+    std::vector<std::shared_ptr<Object>> had;  // the last reference may be this one: it goes without the lock
+    {
+        std::lock_guard lk(g_owned_mutex);
+        for (Mutant* m : g_owned)
+            if (auto o = m->weak_from_this().lock(); o && m->owner == tid) had.push_back(std::move(o));
+    }
+    if (had.empty()) return;
+    std::lock_guard lk(wait_mutex());
+    for (auto& o : had) {
+        auto* m = static_cast<Mutant*>(o.get());
+        disown(m);
+        if (m->cell || m->owner != tid) continue;  // other processes have it, too: that is done already
+        m->owner = 0;
+        m->recursion = 0;
+        m->abandoned = true;
+        wake_object(*m);
     }
 }
 
@@ -298,6 +339,7 @@ bool Mutant::drop(u64 tid, i32* before) {
     u32& r = cell ? cell->recursion : recursion;
     if (--r == 0) {
         (cell ? cell->owner : owner) = 0;
+        disown(this);
         signal_changed(*this);
     }
     return true;
