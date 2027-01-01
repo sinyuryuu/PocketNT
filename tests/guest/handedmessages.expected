@@ -1,0 +1,7 @@
+semaphore: 0 times back to who signaled it, 0 waits with another end
+event: 0 times back to who signaled it, 0 waits with another end
+mutex: 0 times back to who signaled it, 0 waits with another end
+a pulse reaches 3 of 3
+one after the other: 1 2 3
+a message: 1, nothing: 258, signaled after that: 0
+[exit 0]

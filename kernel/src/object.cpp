@@ -111,17 +111,20 @@ void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_cl
     woken = true;  // it is about to look, whatever ended the wait
 }
 
+static void bump(std::atomic<u32>& seq) {
+    seq.fetch_add(1);
+    syscall(SYS_futex, reinterpret_cast<u32*>(&seq), FUTEX_WAKE, 0x7FFFFFFF, nullptr, nullptr, 0);
+}
+
 static void wake(Waiter& w) {
     if (w.packet) return async_cv().notify_all();
+    if (w.seq) return bump(*w.seq);
     if (w.woken) return;
     w.woken = true;
     w.cv.notify_one();
 }
 
-static void bump_one(ObjectWakeup& w) {
-    w.seq->fetch_add(1);
-    syscall(SYS_futex, reinterpret_cast<u32*>(w.seq), FUTEX_WAKE, 0x7FFFFFFF, nullptr, nullptr, 0);
-}
+static void bump_one(ObjectWakeup& w) { bump(*w.seq); }
 
 static void bump_wakeups() {
     for (ObjectWakeup* w : g_wakeups) bump_one(*w);

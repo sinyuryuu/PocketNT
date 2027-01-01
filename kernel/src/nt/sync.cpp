@@ -365,6 +365,26 @@ static std::shared_ptr<Object> wait_object(u64 h, NTSTATUS& s) {
     return o;
 }
 
+// Whether a wait ends now, and with what. It may give the lock up then.
+static std::optional<NTSTATUS> look(Call& c, std::unique_lock<std::mutex>& lk, Waiter& waiter, bool alertable) {
+    Thread* me = c.th;
+    if (me && ends_in_call(*me)) return st::THREAD_IS_TERMINATING;
+    if (alertable && me && !me->apcs.empty()) {
+        if (waiter.give_up()) return waiter.result;
+        waiter.leave();
+        lk.unlock();
+        if (deliver_apc(c.uc, st::USER_APC)) c.replaced = true;
+        return st::USER_APC;
+    }
+    if (alertable && me && me->alerted) {
+        if (waiter.give_up()) return waiter.result;
+        me->alerted = false;
+        return st::ALERTED;
+    }
+    if (waiter.take()) return waiter.result;
+    return std::nullopt;
+}
+
 static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable,
                              u64 timeout_ptr, bool poll = false) {
     Clock::time_point deadline;
@@ -381,20 +401,7 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
     waiter.all = all;
     waiter.thread = me;
     for (;;) {
-        if (me && ends_in_call(*me)) return st::THREAD_IS_TERMINATING;
-        if (alertable && me && !me->apcs.empty()) {
-            if (waiter.give_up()) return waiter.result;
-            waiter.leave();
-            lk.unlock();
-            if (deliver_apc(c.uc, st::USER_APC)) c.replaced = true;
-            return st::USER_APC;
-        }
-        if (alertable && me && me->alerted) {
-            if (waiter.give_up()) return waiter.result;
-            me->alerted = false;
-            return st::ALERTED;
-        }
-        if (waiter.take()) return waiter.result;
+        if (auto end = look(c, lk, waiter, alertable)) return *end;
         if (timed) {
             if (Clock::now() >= deadline) return waiter.give_up() ? waiter.result : st::TIMEOUT;
             waiter.wait(lk, &deadline);
@@ -403,6 +410,30 @@ static NTSTATUS wait_objects(Call& c, const std::vector<std::shared_ptr<Object>>
         }
         if (waiter.taken) return waiter.result;
     }
+}
+
+MessageWait::MessageWait(Call& c, const std::vector<std::shared_ptr<Object>>& objects, std::atomic<u32>* seq) {
+    waiter.objects = &objects;
+    waiter.takes = true;
+    waiter.thread = c.th;
+    waiter.seq = seq;
+}
+
+MessageWait::~MessageWait() {
+    std::lock_guard lk(wait_mutex());
+    waiter.leave();
+}
+
+NTSTATUS MessageWait::poll(Call& c, bool alertable) {
+    std::unique_lock lk(wait_mutex());
+    if (auto end = look(c, lk, waiter, alertable)) return *end;
+    if (!waiter.listed) waiter.join();
+    return waiter.taken ? waiter.result : st::TIMEOUT;
+}
+
+NTSTATUS MessageWait::end(NTSTATUS other) {
+    std::lock_guard lk(wait_mutex());
+    return waiter.give_up() ? waiter.result : other;
 }
 
 bool resolve_wait_objects(const u64* hs, u32 n, std::vector<std::shared_ptr<Object>>& out) {
