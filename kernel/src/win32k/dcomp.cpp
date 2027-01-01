@@ -144,9 +144,13 @@ struct Resource {
     std::map<u32, std::vector<Ref>> lists;
     std::map<u32, Moving> moving;            // animated floats
     std::vector<Ref> children;               // from the bottom up
+    std::weak_ptr<Resource> parent;          // whose child this is: nobody else's then
     std::shared_ptr<const u8> section;       // of the type kSection
     u64 section_size = 0;
 
+    void free_children() {
+        for (auto& k : children) k->parent.reset();
+    }
     Ref ref(u32 k) const {
         auto it = refs.find(k);
         return it == refs.end() ? nullptr : it->second;
@@ -479,12 +483,13 @@ void Channel::lead(Resource& r) {
 }
 
 // Runs a batch of commands and tells how many there were. A command is its number, the resource it
-// is about, and arguments; most have one size.
+// is about, and arguments; most have one size. The first one that fails is the last one.
 u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
     constexpr u8 kSize[24] = {24, 8, 16, 24, 8, 16, 24, 24, 12, 16, 12, 24, 16, 24, 16, 16, 16, 16, 16, 16, 20, 72, 16, 12};
     u32 n = 0;
+    const u32* p = nullptr;
     while (at + 8 <= end && nt_success(s)) {
-        const u32* p = gp<u32>(at);
+        p = gp<u32>(at);
         u32 op = p[0], id = p[1], size = op < 24 ? kSize[op] : 0;
         if (g_verbose >= 2) {
             std::string words;
@@ -502,11 +507,21 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
         if (!op) {  // one that is too large for the batch: {0, -, where it is:8, size}
             n += run(*gp<u64>(at + 8), *gp<u64>(at + 8) + p[4], s);
         } else if (op == 2 || op == 3) {
+            if (!id || get(id)) {
+                s = id ? st::ACCESS_DENIED : st::INVALID_PARAMETER;
+                break;
+            }
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
             if (op == 3) {
                 HandleEntry e;
-                if (nt_success(handles().entry(*gp<u64>(at + 8), e))) r->object = e.obj;
+                const bool found = handles().entry(*gp<u64>(at + 8), e);
+                const bool fits = r->type == kVisual ? as<Shared>(e.obj) || as<Target>(e.obj) : !as<Shared>(e.obj);
+                if (!found || !fits) {
+                    s = !found ? st::INVALID_HANDLE : r->type == kVisual ? st::OBJECT_TYPE_MISMATCH : st::INVALID_PARAMETER;
+                    break;
+                }
+                r->object = e.obj;
                 r->place = p[5] & 1;
                 if (auto shared = as<Shared>(r->object)) {
                     auto& t = shared->taken[r->place];
@@ -530,7 +545,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 if (shared && !r->place) shared->taken[0].reset();  // the place is free after the commit
                 if (shared || as<Target>(r->object)) leaving.push_back(r);
             }
-            resources.erase(id);
+            if (auto r = get(id)) r->free_children();
+            if (!resources.erase(id)) s = st::ACCESS_DENIED;
+        } else if (op == 18 && !get(p[3])) {
+            s = st::INVALID_PARAMETER;
         } else if (auto r = get(id)) {
             const bool visual = r->type == kVisual || r->type == kSprite;
             switch (op) {
@@ -545,9 +563,15 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 if (const u32 i = p[2] - tracker::Least; r->type == kTracker && i < 6 && i % 3) r->numbers(p[2] - i % 3)[i % 3 - 1] = r->floats[p[2]];
                 r->moving.erase(p[2]);
                 break;
-            case 13: {
+            case 13: {  // what it stands for, or nothing any more
                 HandleEntry e;
-                if (nt_success(handles().entry(*gp<u64>(at + 16), e))) r->object = e.obj;
+                const u64 h = *gp<u64>(at + 16);
+                const bool found = !h || handles().entry(h, e);
+                if (!found || (h && r->type == kSurfaceRef && !as<Surface>(e.obj))) {
+                    s = found ? st::OBJECT_TYPE_MISMATCH : st::INVALID_HANDLE;
+                    break;
+                }
+                r->object = e.obj;
                 break;
             }
             case 15:
@@ -569,14 +593,19 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                     s = st::UNSUCCESSFUL;
                     break;
                 }
+                if (p[3] && !get(p[3])) {
+                    s = st::INVALID_PARAMETER;
+                    break;
+                }
                 r->refs[p[2]] = get(p[3]);
                 if (visual && p[2] == vis::Transform) r->buffers.erase(vis::Matrix);
                 if (visual && p[2] == vis::Clip) r->buffers.erase(vis::ClipRect);
                 break;
             case 17: {
-                auto& l = r->lists[p[2]];
-                l.clear();
+                std::vector<Resource::Ref> l;
                 for (u32 i = 0; i < p[3]; ++i) l.push_back(get(p[4 + i]));
+                if (std::ranges::find(l, nullptr) != l.end()) s = st::INVALID_PARAMETER;
+                else r->lists[p[2]] = std::move(l);
                 break;
             }
             case 18: r->moving[p[2]] = {get(p[3]), display_clock()}; break;
@@ -586,23 +615,37 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                     break;
                 }
                 auto k = get(p[2]), by = get(p[4]);
-                if (!k || k == r) break;
                 auto& l = r->children;
-                std::erase(l, k);
                 auto it = std::find(l.begin(), l.end(), by);
-                if (!by || it == l.end()) l.insert(p[3] ? l.begin() : l.end(), k);
+                if (!k || !k->parent.expired() || (p[4] && it == l.end())) {
+                    s = st::INVALID_PARAMETER;
+                    break;
+                }
+                k->parent = r;
+                if (k == r) break;  // that is no error
+                if (!by) l.insert(p[3] ? l.begin() : l.end(), k);
                 else l.insert(p[3] ? it + 1 : it, k);
                 break;
             }
             case 23:  // a child, or all of them
-                if (p[2]) std::erase(r->children, get(p[2]));
-                else r->children.clear();
+                if (auto k = get(p[2]); k && k->parent.lock() == r) {
+                    std::erase(r->children, k);
+                    k->parent.reset();
+                } else if (p[2]) {
+                    s = st::INVALID_PARAMETER;
+                } else {
+                    r->free_children();
+                    r->children.clear();
+                }
                 break;
             default: PN_TRACE("[dcomp] command %u of %u (type %u) is not used", op, id, r->type);
             }
+        } else {
+            s = st::ACCESS_DENIED;
         }
         at += size + more;
     }
+    if (p && !nt_success(s)) PN_INFO("[dcomp] command %u of %u fails: %08x", p[0], p[1], u32(s));
     return n;
 }
 
