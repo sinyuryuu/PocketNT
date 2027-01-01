@@ -206,7 +206,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `modes` | Screens of another size: the list, and going there and back through GDI, DirectDraw, Direct3D 9 (32 and 16 bits) and DXGI |
 | `clock` | The performance counter and the precise times, against each other and across threads. `clock.exe x` also measures what asking costs |
 | `timer` | The frequency that the processor says is the one that Windows says, whichever core a program runs on, and locks hold that many threads fight for, as ntdll counts on that frequency there |
-| `sound` | Playing by WASAPI, waveOut, DirectSound and Media Foundation, and what comes out |
+| `sound` | Playing by WASAPI, waveOut, DirectSound and Media Foundation, and what comes out; what a program is told that hands over nothing, or with flags that are not for playing |
 | `wavenames` | A wave device says which audio endpoint it is, as `waveOutMessage` and `waveInMessage` ask |
 | `loopback` | Low-latency WASAPI buffers, loopback capture of what plays, smooth start/stop ramps, and no sound from memory that a program never wrote |
 | `speech` | Windows speaks a text aloud |

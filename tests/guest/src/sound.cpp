@@ -12,7 +12,18 @@
 #include <mfidl.h>
 #include <math.h>
 #include <stdio.h>
+#include <initializer_list>
 #include <xaudio2.h>
+
+// mingw has no definition of it.
+MIDL_INTERFACE("C02216F6-8C67-4B5B-9D00-D008E73E0064")
+IAudioMeterInformation : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE GetPeakValue(float* peak) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetMeteringChannelCount(UINT* count) = 0;
+    virtual HRESULT STDMETHODCALLTYPE GetChannelsPeakValues(UINT32 count, float* peaks) = 0;
+    virtual HRESULT STDMETHODCALLTYPE QueryHardwareSupport(DWORD* mask) = 0;
+};
+__CRT_UUID_DECL(IAudioMeterInformation, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64)
 
 #define CK(x) do { HRESULT h_ = (x); if (FAILED(h_)) { printf("%s: %08lx\n", #x, h_); return; } } while (0)
 
@@ -67,6 +78,56 @@ static void wasapi() {
     clock->GetFrequency(&rate);
     clock->GetPosition(&at, nullptr);
     printf("position: %.1f s\n", double(at) / double(rate));
+}
+
+// What a program is told that hands over nothing, or with flags that are not for playing, and what is played with the others.
+static void render_answers() {
+    IAudioClient* c;
+    IAudioRenderClient* r;
+    WAVEFORMATEX* f;
+    CK(device(eRender)->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&c));
+    CK(c->GetMixFormat(&f));
+    CK(c->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 2000000, 0, f, nullptr));
+    CK(c->GetService(__uuidof(IAudioRenderClient), (void**)&r));
+    BYTE *none_at = (BYTE*)c, *p;
+    UINT32 pad = 0;
+    HRESULT hr = r->GetBuffer(0, &none_at);
+    printf("a buffer of no frames: %08lx, %s\n", hr, none_at ? "somewhere" : "nowhere");
+    for (DWORD flags : std::initializer_list<DWORD>{AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY, AUDCLNT_BUFFERFLAGS_TIMESTAMP_ERROR, 0x100}) {
+        CK(r->GetBuffer(100, &p));
+        hr = r->ReleaseBuffer(100, flags);
+        c->GetCurrentPadding(&pad);
+        printf("released with flag %lx: %08lx, %u frames to play", flags, hr, pad);
+        printf("; another buffer: %08lx", r->GetBuffer(100, &p));
+        printf("; released as silence: %08lx\n", r->ReleaseBuffer(100, AUDCLNT_BUFFERFLAGS_SILENT));
+        c->Reset();
+    }
+    printf("released without a buffer: %08lx, no frames %08lx\n", r->ReleaseBuffer(100, 0x100), r->ReleaseBuffer(0, 0x100));
+    IAudioSessionControl* control;
+    IAudioMeterInformation* meter;
+    CK(c->GetService(__uuidof(IAudioSessionControl), (void**)&control));
+    CK(control->QueryInterface(__uuidof(IAudioMeterInformation), (void**)&meter));
+    for (DWORD flags : std::initializer_list<DWORD>{AUDCLNT_BUFFERFLAGS_SILENT, 0x80000000, 0x80000000 | AUDCLNT_BUFFERFLAGS_SILENT}) {
+        float peak = 0;
+        const UINT32 n = f->nSamplesPerSec / 10;
+        CK(r->GetBuffer(n, &p));
+        for (UINT32 i = 0; i < n * f->nChannels; ++i) ((float*)p)[i] = 0.0005f;
+        CK(r->ReleaseBuffer(n, flags));
+        CK(c->Start());
+        for (int i = 0; i < 80; ++i) {
+            float now = 0;
+            Sleep(1);
+            meter->GetPeakValue(&now);
+            peak = fmaxf(peak, now);
+        }
+        c->Stop();
+        c->Reset();
+        printf("released with flag %lx: %s\n", flags, peak > 0.0001f ? "played" : "silent");
+    }
+    meter->Release();
+    control->Release();
+    r->Release();
+    c->Release();
 }
 
 static void wave_out() {
@@ -236,6 +297,7 @@ int main() {
     WriteFile(f, tone, sizeof tone, &n, nullptr);
     CloseHandle(f);
     wasapi();
+    render_answers();
     wave_out();
     DWORD t = GetTickCount();
     BOOL ok = PlaySoundW(L"C:\\t\\tone.wav", nullptr, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
