@@ -265,7 +265,8 @@ NTSYS(NtGdiGetFontFileInfo) {
     u32 id = c.arg32(0) - 1;
     if (id >= all.size() || c.arg32(1)) return 87;  // ERROR_INVALID_PARAMETER
     const std::u16string path = all[id]->path.starts_with(kFontInMemory) ? u"" : host_to_dos(all[id]->path);  // one in memory has no name
-    u64 need = 16 + path.size() * 2 + 2;
+    // Windows asks for room for \??\, too, which it does not give. The folder of the fonts works out the path's length from it, and was empty.
+    const u64 need = 16 + (path.size() + 1 + (path.empty() ? 0 : 4)) * 2;
     if (c.arg(4)) *gp<u64>(c.arg(4)) = need;
     if (!c.arg(2) || c.arg(3) < need) return 122;  // ERROR_INSUFFICIENT_BUFFER
     *gp<u64>(c.arg(2)) = all[id]->written;  // DirectWrite finds no file with another time

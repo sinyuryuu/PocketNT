@@ -1,0 +1,7 @@
+added from memory: 1
+Arial: 1, file is there, 8 bytes more than it takes
+  one byte less: 0, error 122, asks for the same
+Marletx: 1, file without a path, 0 bytes more than it takes
+  one byte less: 0, error 122, asks for the same
+exit code 0
+[exit 0]

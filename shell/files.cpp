@@ -492,7 +492,7 @@ int settings(const wchar_t *uri) {
         {L"network", L"control.exe", L"ncpa.cpl"}, {L"sound", L"control.exe", L"mmsys.cpl"}, {L"apps-volume", L"control.exe", L"mmsys.cpl"},
         {L"dateandtime", L"control.exe", L"timedate.cpl"}, {L"region", L"control.exe", L"intl.cpl"},
         {L"mouse", L"control.exe", L"main.cpl"}, {L"about", L"control.exe", L"sysdm.cpl"}, {L"power", L"control.exe", L"powercfg.cpl"},
-        {L"easeofaccess", L"control.exe", L"/name Microsoft.EaseOfAccessCenter"}, {L"fonts", L"control.exe", L"fonts"},
+        {L"easeofaccess", L"control.exe", L"/name Microsoft.EaseOfAccessCenter"}, {L"fonts", L"explorer.exe", L"shell:Fonts"},  // "control fonts" opens this page
     };
     const wchar_t *page = StrChrW(uri, L':');
     page = page ? page + 1 : L"";

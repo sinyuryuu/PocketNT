@@ -473,7 +473,6 @@ Apart from what the next versions are about:
   leaves them out. Local Users and Groups and `net user`
   need services that are not started.
 - .NET programs start slowly in the first minutes after Windows was installed, until the libraries of .NET are compiled.
-- The folder `C:\Windows\Fonts` shows no fonts, though programs have them all.
 - 32-bit PowerShell prints an error at its end after commands such as `Get-CimInstance`. Their results are right.
 - Debuggers are new. While one looks at an event, only the thread that it is from stands still; on Windows all threads of the program do. It is not told of
   DLLs that another process maps into the program, and only a debugger can start threads in another process.
