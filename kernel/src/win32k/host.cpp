@@ -1052,9 +1052,20 @@ void write_bmp(const std::string& path) {
     if (ok) ::rename(tmp.c_str(), path.c_str());
 }
 
+// For the display. Half of a surrogate pair, where a program has cut a text within an emoji, becomes U+FFFD, as Windows does it: with the
+// half itself this is no UTF-8, and a display may take none of the line.
+std::string outside_text(std::u16string s) {
+    for (size_t i = 0; i < s.size(); ++i) {
+        if ((s[i] & 0xF800) != 0xD800) continue;
+        if (s[i] < 0xDC00 && i + 1 < s.size() && (s[i + 1] & 0xFC00) == 0xDC00) ++i;
+        else s[i] = 0xFFFD;
+    }
+    return cp_from_utf16(65001, s);
+}
+
 std::string escape(const std::u16string& s) {
     std::string out;
-    for (char ch : cp_from_utf16(65001, s)) {
+    for (char ch : outside_text(s)) {
         if (ch == '\r') continue;
         if (ch == '\n') out += "\\n";
         else if (ch == '\\') out += "\\\\";
@@ -1097,7 +1108,7 @@ struct Outside {
                 if (program.starts_with(u"\\??\\")) program.erase(0, 4);
                 for (char16_t& ch : title)
                     if (ch < 0x20) ch = u' ';
-                out.push_back(numbers('l', {static_cast<i32>(w->hwnd), k.minimized}) + "\t" + cp_from_utf16(65001, program) + "\t" + cp_from_utf16(65001, title));
+                out.push_back(numbers('l', {static_cast<i32>(w->hwnd), k.minimized}) + "\t" + outside_text(program) + "\t" + outside_text(title));
             }
             now.emplace(w->hwnd, std::move(k));
         }

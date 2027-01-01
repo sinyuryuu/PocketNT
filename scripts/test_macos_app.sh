@@ -104,6 +104,11 @@ restart() {  # from Start: the app stays, with a new session
     start && tell "run pntshell.exe|restart" && until_line '^< x 1' 20 && sleep 8 && [ "$(grep -c '^< h 1' "$work/out")" = 2 ] || return
     notepad && tell quit && ends 20
 }
+half() {  # text with half of an emoji, where a program has cut it
+    printf 'Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::SetText("half " + [char]0xD83D + " end")\r\n' >"$work/half.ps1"
+    start && tell copy none && tell front && tell "run powershell.exe|-Sta|-ExecutionPolicy|Bypass|-File|Z:${work//\//\\}\\half.ps1" && until_line '^< p half' 20 &&
+        tell paste && until_line '^clipboard half � end$' 3 && tell quit && ends 20
+}
 opens() {  # a file of the Mac
     printf '@echo opened> C:\\opened.txt\r\n' >"$work/a b.cmd"
     start && tell "run pntshell.exe|open|Z:${work//\//\\}\\a b.cmd" && sleep 4 && tell quit && ends 20 && [ "$(now_in 'type C:\opened.txt')" = opened ]
@@ -135,7 +140,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi dropped size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi half dropped size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else
