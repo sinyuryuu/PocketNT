@@ -214,8 +214,9 @@ static NSCursor* cursor_of(int shape) {
 - (void)mouseUp:(NSEvent*)e { [self button:1 down:false of:e]; }
 - (void)rightMouseDown:(NSEvent*)e { [self button:2 down:true of:e]; }
 - (void)rightMouseUp:(NSEvent*)e { [self button:2 down:false of:e]; }
-- (void)otherMouseDown:(NSEvent*)e { if (e.buttonNumber == 2) [self button:4 down:true of:e]; }
-- (void)otherMouseUp:(NSEvent*)e { if (e.buttonNumber == 2) [self button:4 down:false of:e]; }
+// The middle one, and those at the side, which lead back and forward.
+- (void)otherMouseDown:(NSEvent*)e { if (e.buttonNumber >= 2 && e.buttonNumber <= 4) [self button:1 << e.buttonNumber down:true of:e]; }
+- (void)otherMouseUp:(NSEvent*)e { if (e.buttonNumber >= 2 && e.buttonNumber <= 4) [self button:1 << e.buttonNumber down:false of:e]; }
 - (void)scrollWheel:(NSEvent*)e {
     // A notch of a wheel is 120 for Windows. A touchpad says how many points the page is to move, of which a notch is about 48.
     const double unit = e.hasPreciseScrollingDeltas ? 2.5 : 120, by[2] = {e.scrollingDeltaY * unit, -e.scrollingDeltaX * unit};

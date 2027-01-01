@@ -1,0 +1,39 @@
+child: 20c, button 1, keys 0, at 0,0; state 0 0
+child: command 1, device 8000, keys 0, from the child
+parent: command 1, device 8000, keys 0, from the child
+WM_XBUTTONUP by hand: 0
+parent: 20c, button 1, keys 0, at 0,0; state 0 0
+parent: command 1, device 8000, keys 0, from the parent
+WM_XBUTTONUP by hand: 0
+child: 20c, button 2, keys 0, at 0,0; state 0 0
+child: command 2, device 8000, keys 0, from the child
+parent: command 2, device 8000, keys 0, from the child
+WM_XBUTTONUP by hand: 0
+parent: 20c, button 2, keys 0, at 0,0; state 0 0
+parent: command 2, device 8000, keys 0, from the parent
+WM_XBUTTONUP by hand: 0
+parent: ac, button 1, part 2
+parent: command 1, device 8000, keys 0, from the parent
+WM_NCXBUTTONUP by hand: 0
+buttons: 5
+child: 20b, button 1, keys 20, at 20,30; state 1 0
+child: 20c, button 1, keys 0, at 20,30; state 0 0
+child: command 1, device 8000, keys 0, from the child
+parent: command 1, device 8000, keys 0, from the child
+hook: 20b, button 2
+child: 20b, button 2, keys 40, at 20,30; state 0 1
+hook: 20c, button 2
+child: 20c, button 2, keys 0, at 20,30; state 0 0
+child: command 2, device 8000, keys 0, from the child
+parent: command 2, device 8000, keys 0, from the child
+hook: 20b, button 2
+child: 20d, button 2, keys 40, at 20,30; state 0 1
+hook: 20c, button 2
+child: 20c, button 2, keys 0, at 20,30; state 0 0
+child: command 2, device 8000, keys 0, from the child
+parent: command 2, device 8000, keys 0, from the child
+parent: ab, button 1, part 2
+parent: ac, button 1, part 2
+parent: command 1, device 8000, keys 0, from the parent
+exit code 0
+[exit 0]

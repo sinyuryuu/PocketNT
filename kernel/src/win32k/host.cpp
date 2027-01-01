@@ -133,7 +133,7 @@ std::string hex(const std::vector<u32>& pixels) {
 //   g <1|2> <x> <y>             what a finger that moves does there: 1 scroll, 2 drag
 //   q <shape>                   the pointer (IDC_*), 0 for none, 1 for a program's own, which looks as the last r says
 //   r <x> <y> <unit> <w> <h> <hex>   a program's own pointer, BGRA: where it points, and how wide a usual one is now
-//   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle
+//   c <x> <y> <buttons>         where the pointer is, in screen pixels; buttons: 1 left, 2 right, 4 middle, 8 and 16 at the side
 //   e | m                       a view's window is gone | was minimized
 // and, for the desktop:
 //   l <hwnd> <1 if minimized><TAB>program<TAB>title   a window, new or changed;  - <hwnd>   it is gone

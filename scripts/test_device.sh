@@ -277,6 +277,7 @@ if command -v zig >/dev/null; then
     guest regiondc -lgdi32 -luser32
     guest scrollpaint -lgdi32 -luser32
     guest rawinput -luser32
+    guest sidebuttons -luser32
     guest keypoll -ldinput8 -ldxguid -luser32
     guest gamepad -lsetupapi -lcfgmgr32 -lhid -ldinput8 -ldxguid -lxinput1_4 -luser32
     guest waitable -ld3d11 -ldxgi -ldxguid -luser32
