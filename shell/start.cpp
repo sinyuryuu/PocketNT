@@ -309,7 +309,7 @@ static bool tapped_beside() {
     return !PtInRect(&r, at) && (at.x != g_pointer.x || at.y != g_pointer.y) && GetTickCount() - last.dwTime < 1000;
 }
 
-static void hide() {
+void hide() {
     if (!g_shown) return;
     g_shown = false;
     g_down = false;

@@ -302,6 +302,7 @@ struct Queue {
     sdeque<Msg> events;  // window events for this thread's hooks (events.cpp)
     u64 menu_owner = 0, move_size = 0;  // GUITHREADINFO
     bool paint_pending = false;
+    bool arranges = false;  // the taskbar's thread, until all is in its place on a screen that has changed
     // TrackMouseEvent
     u64 track_hwnd = 0, hover_due = 0;
     u32 track_flags = 0, hover_time = 400;
@@ -375,6 +376,7 @@ Rect& work_area();  // of the screen: what the taskbar leaves
 Rect beside_maximized(Window* w, int side);
 Rect button_rect(Window* w, u32 hit);           // a caption button by its hit test code; empty if there is none
 void track_button(Call& c, Window* w, u32 hit);     // follows a press on one until the mouse comes up
+bool fills_screen(Window* w);
 bool fit_screen(Window* w, Rect& r);  // whether r, for a window that can be sized, had to be made to fit
 void redraw_title(Window* w);
 void draw_glass(Painter& p, Window* w);         // the frame as extended into the client area

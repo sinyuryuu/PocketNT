@@ -384,7 +384,7 @@ static std::shared_ptr<Bitmap> shrink(Bitmap& from, const Rect& part, i32 cx, i3
     out->width = cx;
     out->height = cy;
     out->bpp = 32;
-    out->pixels.resize(size_t(cx) * cy);
+    out->pixels = Pixels(size_t(cx) * cy);
     std::vector<u64> sum(size_t(cx) * 4);
     for (i32 y = 0; y < cy; ++y) {
         std::fill(sum.begin(), sum.end(), 0);
@@ -1038,7 +1038,7 @@ NTSYS(NtGdiCreateCompatibleBitmap) {
     b->width = w;
     b->height = h;
     b->bpp = (d && d->memory && d->surface && d->surface->bpp == 1) ? 1 : 32;
-    b->pixels.assign(size_t(w) * h, 0);
+    b->pixels = Pixels(size_t(w) * h);
     return gdi_insert(b);
 }
 

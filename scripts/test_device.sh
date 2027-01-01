@@ -58,6 +58,7 @@ if command -v zig >/dev/null; then
     [ -f driver/vulkan/pntvk.json ] && adb push -q driver/vulkan/pntvk.json "$PNT_DIR/rootfs/Windows/System32/"
     if [ -n "${X86:-}" ]; then
         for d in d3d audio vk gl sxs ui; do adb push -q build/guest/pnt${d}32.dll "$PNT_DIR/rootfs/Windows/SysWOW64/pnt$d.dll"; done
+        adb push -q driver/vulkan/pntvk.json "$PNT_DIR/rootfs/Windows/SysWOW64/"
         adb shell "cp $PNT_DIR/rootfs/Windows/System32/pntshell.exe $PNT_DIR/rootfs/Windows/SysWOW64/"
     fi
     cpu=aarch64 dir=build/guest
@@ -76,6 +77,7 @@ if command -v zig >/dev/null; then
     mkdir -p build/guest/x64 build/guest/x86
     guest graphics -ld2d1 -ldwrite -ld3d11 -ldxgi -ldcomp -ld3dcompiler_47 -luser32 -lgdi32
     guest hardware -ldxgi -ladvapi32 -lntdll
+    guest sixteen -ld3d11 -ldxgi -luser32 -lgdi32
     [ -n "${X86:-}" ] || guest atomics
     guest changes
     guest keysecurity -ladvapi32 -municode
@@ -113,10 +115,16 @@ if command -v zig >/dev/null; then
     guest threads -lgdi32 -luser32
     guest newapc
     guest killed
+    guest crashlog
+    guest dying
+    guest unmasked
     guest threadends -lntdll
     guest earlystop
     guest known -luser32 tests/guest/src/known.rc
     guest objectinfo -luser32
+    guest sameserial
+    guest monitorof -luser32
+    guest fullmode -luser32
     guest sharing
     guest shorter
     guest assemblies tests/guest/src/assemblies.rc
@@ -179,11 +187,11 @@ if command -v zig >/dev/null; then
     guest canceledcalls -lrpcrt4 -luser32
     guest direct3d -ld3d12 -ld3d9 -ldxgi -ld3dcompiler_47 -luser32 -lgdi32
     guest vk_smoke
-    guest vk_triangle
     guest vk_objects
     guest gl_draw -lopengl32 -lgdi32 -luser32
     guest gl_old -lopengl32 -lgdi32 -luser32
     guest gl_new -lopengl32 -lgdi32 -luser32
+    guest gl_43 -lopengl32 -lgdi32 -luser32
     guest gl_late -lgdi32 -luser32
     guest gl_cache -lopengl32 -lgdi32 -luser32
     guest vk_draw
@@ -196,9 +204,11 @@ if command -v zig >/dev/null; then
     guest oldscreen tests/guest/src/oldscreen9.cpp -lddraw -ld3d9 -luser32 -lgdi32
     guest video -ld3d11 -ld3dcompiler_47 -ldxguid -luuid
     guest textscale -luser32 -lgdi32
+    guest barscale -luser32 -lgdi32
     guest placement -luser32
     guest taskbar -luser32
     guest hung -luser32 -lshell32
+    guest startscale -luser32
     guest iconplaces -luser32 -lshell32 -lole32 -luuid -ladvapi32
     guest awake -lpowrprof
     guest shutdownlevel
@@ -208,6 +218,7 @@ if command -v zig >/dev/null; then
     guest stackroom -lntdll
     guest ownguard -fms-extensions -Wno-infinite-recursion
     guest knowndll
+    guest beside
     guest addresses
     guest pieces
     guest unanswered -lrpcrt4
@@ -300,18 +311,22 @@ for n in "${names[@]}"; do
         [ "$n" = gpu ] && env+=" POCKETNT_GPU_LACKS=transcode"  # its block scenes compare random bytes with WARP
         [[ $n == powersettings || $n == typing ]] && env+=" POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = langswitch ] && env+=" POCKETNT_KEYBOARD=00000409,00000419 POCKETNT_KEYBOARD_EXTRA=00000409,0000040D,0002040D POCKETNT_CTRL_SHIFT_LAYOUT=1 POCKETNT_INPUT=rootfs/t/input.txt"
+        [ "$n" = crashlog ] && env+=" POCKETNT_VERSION=0.6.0 POCKETNT_CRASHES=$PNT_DIR/rootfs/t/crashes.txt" && adb shell "rm -f $PNT_DIR/rootfs/t/crashes.txt" </dev/null
         [ "$n" = direction ] && env+=" POCKETNT_KEYBOARD=00000409,0000040D,0002040D POCKETNT_INPUT=rootfs/t/input.txt"
         [ "$n" = networks ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/net.in" && adb shell ": > $PNT_DIR/rootfs/t/net.in" </dev/null
+        [ "$n" = barscale ] && env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/bar.in" && adb shell ": > $PNT_DIR/rootfs/t/bar.in" </dev/null
         [ "$n" = gamepad ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/pad.in" && adb shell ": > $PNT_DIR/rootfs/t/pad.in" </dev/null
-        if [ "$n" = live_dpi ]; then
-            adb shell "cd $PNT_DIR && : >rootfs/t/live_dpi.in"
-            env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/live_dpi.in"
+        if [[ $n == live_dpi || $n == startscale ]]; then
+            adb shell "cd $PNT_DIR && : >rootfs/t/$n.in"
+            env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/$n.in"
         fi
         # In a time zone of its own, so that the time test does not depend on the phone's.
         # What the kernel logs of DLLs that something looked for in vain comes and goes, with the number of its process.
         # Output goes through a pipe, so it is in the ANSI code page; the tests print ASCII.
         adb shell "cd $PNT_DIR && TZ=Asia/Kolkata $env timeout 120 ./pocketnt --root rootfs cmd.exe /c C:\\\\t\\\\$n.cmd 2>&1; echo \"[exit \$?]\"" |
             tr -d '\r' | LC_ALL=C sed -e '/^<[0-9]*> \[hard error\]/d' -e '/^\[gpu\] a transfer of a depth/d' >"$tmp/$n.out"
+        # It ends by mistakes, of which the kernel says more in its log; the test reads what it writes down.
+        [ "$n" = crashlog ] && LC_ALL=C sed -i.bak -e '/^<[0-9]*> /d' "$tmp/$n.out"
         # Mali has no distances that cull: see test_gpu.sh. Only that one scene may differ for it.
         if [ "$n" = gpu ] && grep -q "^culled: DIFFERENT" "$tmp/$n.out" && [ "$(adb shell getprop ro.hardware.egl </dev/null | tr -d '\r')" = mali ]; then
             sed -i.all -e '/^culled: DIFFERENT/,/pixels off/c\

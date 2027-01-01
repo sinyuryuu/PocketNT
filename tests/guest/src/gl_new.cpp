@@ -328,6 +328,12 @@ int main() {
     int formats = 0;
     const bool told = numbers && numbers(dc, 0, 0, 1, &how_many, &formats);
     printf("formats: %d, some, and no more than Windows lists with its own: %d\n", told, formats > 0 && formats <= DescribePixelFormat(dc, 1, 0, nullptr));
+    int asked = 0, usable = 0;
+    const int opengl = 0x2010;  // WGL_SUPPORT_OPENGL_ARB
+    const int listed = DescribePixelFormat(dc, 1, 0, nullptr);
+    for (int i = 1, yes; i <= listed; ++i) asked += numbers && numbers(dc, i, 0, 1, &opengl, &yes), usable += yes == 1;
+    printf("each of them can be asked about: %d, those of the driver are usable: %d, and one more is an error: %d\n", asked == listed, usable == formats,
+           numbers && !numbers(dc, listed + 1, 0, 1, &opengl, &asked));
     GLuint array, buffer, f;
     glGenVertexArrays(1, &array), glBindVertexArray(array), glGenBuffers(1, &buffer), glBindBuffer(GL_ARRAY_BUFFER, buffer), glEnableVertexAttribArray(0);
     glGenFramebuffers(1, &f);

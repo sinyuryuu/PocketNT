@@ -46,6 +46,9 @@ struct Shared {
         std::atomic<uint32_t> peak[2];
     } level[2];                        // of everything that plays, and of the microphone
     std::atomic<uint32_t> silent;      // the sound process was waited for, and did not come
+    // What this phone turned out to need, in frames. Kept while Windows runs, so that nothing is late for the same reason twice.
+    std::atomic<uint32_t> cushion;     // more than usual between a program and the sound process
+    std::atomic<uint32_t> device;      // in the device's own buffer
     Stream streams[kStreams];
 };
 constexpr uint64_t kHeader = 16384;
@@ -78,6 +81,7 @@ struct Status {
     uint64_t written, read;  // frames
     uint32_t running, latency;
     float peak[2];
+    uint32_t cushion, reserved;
 };
 struct Master {
     float gain;

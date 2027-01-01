@@ -51,6 +51,7 @@ struct Header {
     u64 timestamp_frequency;
     u8 formats[192];         // Features of each DXGI format
     u32 wireframe;           // it draws only the edges of triangles if told so
+    u32 loads;               // shaders can read what they write to whatever its format
     volatile u32 answers, answer;  // Remote: how many arenas were asked for and answered, and the number of the last one or 0
     // Frames that go to the display without a copy that the processor can read (DirectPresentCmd).
     volatile u32 direct_present;   // the GPU process can do it

@@ -4,6 +4,7 @@
 #include <linux/filter.h>
 #include <linux/seccomp.h>
 #include <pthread.h>
+#include <signal.h>
 #include <sys/mman.h>
 #include <sys/uio.h>
 #include <sys/prctl.h>
@@ -16,6 +17,7 @@
 #include <vector>
 #include <unordered_map>
 
+#include "crash.hpp"
 #include "boot.hpp"
 #include "cpu.hpp"
 #include "console.hpp"
@@ -28,6 +30,14 @@
 #include "syscall.hpp"
 #include "vm.hpp"
 #include "win32k/session.hpp"
+
+// there are some troubles to include linux/signal.h
+// for only one this define
+#ifdef __linux__
+#ifndef SS_AUTODISARM
+#define SS_AUTODISARM (1U << 31)
+#endif
+#endif
 
 namespace pn {
 
@@ -100,10 +110,39 @@ static bool pass_over(ucontext_t* uc, u64 addr) {
     return true;
 }
 
+extern "C" char __executable_start;
+
+// Where this thread is in the kernel's own code, as offsets for llvm-symbolizer.
+// Runs in a signal handler, on a thread that may hold any lock: it takes none and allocates nothing.
+static void own_stack(ucontext_t* uc, char (&out)[26 * 18]) {
+    int n = 0;
+    auto add = [&](u64 a) {
+        a = (a & 0xFFFFFFFFFFull) - (reinterpret_cast<u64>(&__executable_start) & 0xFFFFFFFFFFull);
+        n += std::snprintf(out + n, sizeof out - n, " %llx", static_cast<unsigned long long>(a));
+    };
+    add(uc_pc(uc));
+#ifdef __aarch64__
+    add(uc->uc_mcontext.regs[30]);
+#endif
+    u64 fp = uc_frame(uc);
+    for (int i = 0; i < 24 && fp && !(fp & 7); ++i) {
+        u64 frame[2];
+        iovec to{frame, sizeof frame}, from{reinterpret_cast<void*>(fp), sizeof frame};
+        if (process_vm_readv(getpid(), &to, 1, &from, 1, 0) != static_cast<ssize_t>(sizeof frame)) break;
+        add(frame[1]);
+        if (frame[0] <= fp) break;
+        fp = frame[0];
+    }
+}
+
 static void dump_and_die(const char* what, siginfo_t* si, ucontext_t* uc) {
     logf("[crash] %s in %s code: addr=%llx pc=%llx", what, host_pc(uc_pc(uc)) ? "kernel" : "Windows", (unsigned long long)si->si_addr,
          (unsigned long long)uc_pc(uc));
     dump_registers(uc);
+    char at[26 * 18], b[600];
+    own_stack(uc, at);
+    std::snprintf(b, sizeof b, "%s, address %llx%s, at%s", what, (unsigned long long)si->si_addr, t_self && t_self->in_call.load() ? ", in a service" : "", at);
+    crash_kernel(b);
     _exit(128 + si->si_signo);
 }
 
@@ -304,31 +343,11 @@ NTSYS(NtCallbackReturn) {
     jump_back(co->back);
 }
 
-extern "C" char __executable_start;
 
-// Where this thread is in the kernel's own code, as offsets for llvm-symbolizer. Sent by a
-// thread that waits too long for a lock this one holds.
-// Runs in a signal handler, on a thread that may hold any lock: it takes none and allocates nothing.
+// Sent by a thread that waits too long for a lock this one holds.
 void log_own_stack(ucontext_t* uc) {
     char out[26 * 18];
-    int n = 0;
-    auto add = [&](u64 a) {
-        a = (a & 0xFFFFFFFFFFull) - (reinterpret_cast<u64>(&__executable_start) & 0xFFFFFFFFFFull);
-        n += std::snprintf(out + n, sizeof out - n, " %llx", static_cast<unsigned long long>(a));
-    };
-    add(uc_pc(uc));
-#ifdef __aarch64__
-    add(uc->uc_mcontext.regs[30]);
-#endif
-    u64 fp = uc_frame(uc);
-    for (int i = 0; i < 24 && fp && !(fp & 7); ++i) {
-        u64 frame[2];
-        iovec to{frame, sizeof frame}, from{reinterpret_cast<void*>(fp), sizeof frame};
-        if (process_vm_readv(getpid(), &to, 1, &from, 1, 0) != static_cast<ssize_t>(sizeof frame)) break;
-        add(frame[1]);
-        if (frame[0] <= fp) break;
-        fp = frame[0];
-    }
+    own_stack(uc, out);
     logf("[session] thread %d is at%s", gettid(), out);
 }
 

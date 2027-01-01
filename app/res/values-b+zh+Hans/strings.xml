@@ -139,6 +139,7 @@
     <string name="display_restart_about">新的显示缩放将在重新启动 Windows 后生效。</string>
     <string name="bar_mouse">鼠标</string>
     <string name="bar_capture">鼠标和触控板只给 Windows 用</string>
+    <string name="bar_keys">实体键盘只给 Windows 用</string>
     <string name="capture_on">现在触控板的三指、四指手势和屏幕边缘都归 Windows。点一下屏幕，或点任务栏上的菜单按钮，就能拿回指针。</string>
     <string name="capture_off">鼠标重新和 Android 共用。</string>
     <string name="bar_own_window">独立窗口</string>

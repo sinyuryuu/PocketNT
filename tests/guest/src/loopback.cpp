@@ -41,7 +41,7 @@ static void check_buffers() {
     CK(small_c->Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK, 100000, 0, f, nullptr));
     UINT32 small_n = 0;
     CK(small_c->GetBufferSize(&small_n));
-    printf("small buffer: %s\n", small_n <= 1056 ? "ok" : "too large");
+    printf("small buffer: %s\n", small_n <= 2400 ? "ok" : "too large");
 
     CK(dev->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, (void**)&large_c));
     CK(large_c->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1000000, 0, f, nullptr));

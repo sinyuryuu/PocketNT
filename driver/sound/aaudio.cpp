@@ -3,7 +3,6 @@
 #include <stdio.h>
 
 #include <algorithm>
-#include <atomic>
 
 #include "device.hpp"
 
@@ -11,9 +10,9 @@ namespace {
 
 using namespace sound;
 
-// Remembered adaptive burst count for output: starts at 2 hardware bursts for low latency,
-// and grows only if Android reports XRuns on this device.
-std::atomic<int32_t> g_out_bursts{2};
+// The buffer between this process and the device: 20 ms to begin with. It grows when Android says that something came too late,
+// and what it has grown to is kept for the streams to come (Shared::device).
+constexpr int32_t kLeast = kPeriod * 2, kMost = kPeriod * 6;
 
 struct StreamState {
     uint32_t since_tick = 0;
@@ -43,15 +42,10 @@ aaudio_data_callback_result_t play_callback(AAudioStream* s, void* user, void* d
         if (xruns > st.last_xruns) {
             st.last_xruns = xruns;
             const int32_t cur = AAudioStream_getBufferSizeInFrames(s);
-            const int32_t max_buf = std::min(st.capacity, std::max(st.burst * 8, static_cast<int32_t>(kPeriod * 4)));
-            const int32_t next = std::min(max_buf, cur + st.burst);
+            const int32_t next = std::min({st.capacity, std::max(kMost, st.burst * 4), cur + std::max(cur / 2, st.burst)});
             if (next > cur) {
                 const int32_t got = AAudioStream_setBufferSizeInFrames(s, next);
-                if (got > 0) {
-                    g_shared->latency = static_cast<uint32_t>(got);
-                    const int32_t bursts = std::clamp((got + st.burst - 1) / st.burst, 2, 8);
-                    g_out_bursts.store(bursts, std::memory_order_relaxed);
-                }
+                if (got > 0) g_shared->latency = g_shared->device = static_cast<uint32_t>(got);
             }
             st.xrun_cooldown = kRate / 5;  // wait 200 ms before bumping again
         }
@@ -112,8 +106,8 @@ std::unique_ptr<Open> try_stream(bool recording, bool low_latency) {
         const int32_t cap = std::max(burst, AAudioStream_getBufferCapacityInFrames(s));
         open->st.burst = burst;
         open->st.capacity = cap;
-        // Start with 2 bursts (or the adapted count after prior XRuns) before priming starts.
-        const int32_t want = std::min(cap, burst * std::max(2, g_out_bursts.load(std::memory_order_relaxed)));
+        const int32_t learned = static_cast<int32_t>(g_shared->device.load(std::memory_order_relaxed));
+        const int32_t want = std::min(cap, std::max({kLeast, burst * 2, learned}));
         AAudioStream_setBufferSizeInFrames(s, want);
         open->st.last_xruns = AAudioStream_getXRunCount(s);
         g_shared->latency = static_cast<uint32_t>(std::max(0, AAudioStream_getBufferSizeInFrames(s)));

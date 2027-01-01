@@ -1217,7 +1217,7 @@ void WINAPI format_support(Handle h, UINT f, UINT* caps) {
     if (f == 21 || f == 22 || f == 46 || f == 47) r &= ~8u;  // half of a depth buffer: only to read
     if (x & Blendable) r |= 4;
     if (x & Vertex) r |= 0x100;
-    if (x & Storage) r |= 0x200;
+    if (x & Storage) r |= 0x200 | (dev(h).client->header().loads ? 0x20000 : 0);
     if (x & (Vertex | Sampled) && !(x & NoBuffers)) r |= 0x400;
     *caps = r ? r : 0x80000000;
 }
@@ -1659,7 +1659,7 @@ HRESULT WINAPI caps(Handle, const CapsArgs* a) {
     if (a->type == 132) *static_cast<UINT*>(a->data) = 1;
     if (a->type == 145) *static_cast<UINT*>(a->data) = 1;    // MEMORY_ARCHITECTURE: one memory for both
     if (a->type == 153) *static_cast<UINT*>(a->data) = 40;   // GPUVA_CAPS: address bits of a resource
-    if (a->type == 129) *static_cast<UINT*>(a->data) = 0x2;  // SHADER: compute shaders
+    if (a->type == 129) *static_cast<UINT*>(a->data) = 0x2 | (Client::get()->header().loads ? 0x20 : 0);  // SHADER: compute shaders; typed loads of every format
     return S_OK;
 }
 

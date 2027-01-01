@@ -82,6 +82,10 @@ stays as it is. PocketNT shows the keyboard name after each switch.
 itself, and the pointer is the one of the virtual mouse. Choose it again to go back. Games that keep the mouse in their window need this; a
 finger can still tap outside of it.
 
+*Keyboard with keys for Windows only* is there too while such a keyboard is connected. Its letters then go to Windows at once, and never to Android's
+input method. Without it, an input method that makes characters of several letters gets them first, with Backspace, Esc and the arrows, and a tap of
+Shift switches it. **Ctrl+Alt+Space** brings the keyboard of the screen, or sends it away.
+
 ## Game controllers
 
 A controller that is connected to the phone, by Bluetooth or USB, is an Xbox 360 controller to Windows: games find it by themselves, also

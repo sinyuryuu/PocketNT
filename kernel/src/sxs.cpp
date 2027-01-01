@@ -98,6 +98,15 @@ std::string manifest_of(u64 base) {
     return std::string(reinterpret_cast<const char*>(image + rd(root + at)), rd(root + at + 4));
 }
 
+std::string whole_file(const std::string& host);
+
+// The one in it, or else the file next to it that has its name and ".manifest", as Blender 4.5 for ARM64 comes with.
+std::string manifest_of(const std::u16string& program, u64 base) {
+    if (std::string own = manifest_of(base); !own.empty()) return own;
+    ResolvedPath rp;
+    return nt_success(resolve_nt_path(program + u".manifest", rp)) && rp.exists ? whole_file(rp.host) : std::string();
+}
+
 // The values of `attribute` in every element <name ...> of a manifest. The element may have a namespace's prefix, as
 // in manifests that mt.exe merged: <ms_compatibility:supportedOS ...> is the same to Windows.
 std::vector<std::string> attributes(const std::string& xml, const std::string& name, const std::string& attribute) {
@@ -290,11 +299,11 @@ void read_manifest(const std::string& xml, const std::u16string& directory, cons
 }
 
 // What the program's manifest and the private assemblies it names say, and those that they name.
-Assemblies private_assemblies(const std::u16string& program, u64 base) {
+Assemblies private_assemblies(const std::u16string& program, const std::string& xml) {
     Assemblies out;
     std::u16string dir = program.substr(0, program.rfind(u'\\') + 1);
     auto dos = [](const std::u16string& in) { return in.compare(0, 4, u"\\??\\") == 0 ? in.substr(4) : in; };
-    read_manifest(manifest_of(base), dos(dir), dos(program), out);
+    read_manifest(xml, dos(dir), dos(program), out);
     std::set<std::string> seen;
     for (size_t i = 0; i < out.needs.size() && i < 1000; ++i) {
         const std::string name = out.needs[i];
@@ -368,9 +377,8 @@ void add_shared_dlls(std::vector<Private>& out, u64 base) {
 struct Setting {
     std::u16string space, name, value;
 };
-std::vector<Setting> settings(u64 base) {
+std::vector<Setting> settings(const std::string& xml) {
     std::vector<Setting> out;
-    const std::string xml = manifest_of(base);
     auto text = [&](const std::string& name) {
         for (size_t at = 0; (at = xml.find(name, at)) != std::string::npos; at += name.size()) {
             const char before = at ? xml[at - 1] : 0, after = at + name.size() < xml.size() ? xml[at + name.size()] : 0;
@@ -398,9 +406,8 @@ struct Known {
     std::vector<Guid> systems;
     u64 tested = 0;
 };
-Known known_systems(u64 base) {
+Known known_systems(const std::string& xml) {
     Known out;
-    const std::string xml = manifest_of(base);
     for (const std::string& id : attributes(xml, "supportedOS", "Id")) {
         if (Guid g; parse_guid(id, g)) out.systems.push_back(g);
     }
@@ -416,7 +423,8 @@ Known known_systems(u64 base) {
 
 std::vector<u8> default_activation_context(const std::u16string& program, u64 base) {
     Blob o;
-    Assemblies said_by = private_assemblies(program, base);
+    const std::string xml = manifest_of(program, base);
+    Assemblies said_by = private_assemblies(program, xml);
     std::vector<Private>& dlls = said_by.dlls;
     add_shared_dlls(dlls, base);
     std::sort(dlls.begin(), dlls.end(), [](auto& a, auto& b) { return hash_x65599(a.dll) < hash_x65599(b.dll); });
@@ -479,7 +487,7 @@ std::vector<u8> default_activation_context(const std::u16string& program, u64 ba
     u32 redirect_end = static_cast<u32>(o.b.size());
 
     // Section 10: settings.
-    const std::vector<Setting> said = settings(base);
+    const std::vector<Setting> said = settings(xml);
     count = static_cast<u32>(said.size());
     u32 set = o.reserve(0x2C), set_list = o.reserve(count * 0x18);
     for (u32 i = 0; i < count; ++i) {
@@ -494,7 +502,7 @@ std::vector<u8> default_activation_context(const std::u16string& program, u64 ba
     u32 set_end = static_cast<u32>(o.b.size());
 
     // Section 11: {count; {GUID, type, the version tested} each}.
-    const Known known = known_systems(base);
+    const Known known = known_systems(xml);
     count = static_cast<u32>(known.systems.size()) + (known.tested != 0);
     u32 compat = o.reserve(8 + count * 0x20);
     o.put(compat, {count, 0});

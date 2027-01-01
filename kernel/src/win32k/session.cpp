@@ -419,6 +419,7 @@ static void place_session() {
         g_session_base = at;
         if (try_map_session()) return;
         why = errno;
+        fprintf(stderr, "no session at %llx: %s\n", static_cast<unsigned long long>(at), strerror(why));
         say_whats_there();
     }
     fatal("cannot map the session: %s", strerror(why));

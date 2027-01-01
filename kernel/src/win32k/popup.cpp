@@ -709,6 +709,14 @@ void deliver(Tracker& t, u64 root) {
 
 }  // namespace
 
+bool menu_ground(Painter& p, const Menu& m, const Rect& r, u32& ink, u32& gray, u32& hot) {
+    if (!brush_of(m)) return false;
+    const Look& look = look_of(m, false);
+    paint_back(p, m, look, r);
+    ink = look.ink, gray = look.gray, hot = look.hot;
+    return true;
+}
+
 u64 track_popup(Call& c, u64 hmenu, u32 flags, i32 x, i32 y, Window* owner, const Rect* exclude) {
     if (!menu_of(hmenu) || !owner) return 0;
     Queue& q = queue_of(w32(c).tid);

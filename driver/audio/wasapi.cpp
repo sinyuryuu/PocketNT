@@ -122,8 +122,8 @@ struct Client final : Object<IAudioClient3> {
             return AUDCLNT_E_UNSUPPORTED_FORMAT;
         if (!stream.open(recording, parsed, want_loopback)) return AUDCLNT_E_ENDPOINT_CREATE_FAILED;
         loopback = want_loopback;
-        // Two periods at least (plus resampler margin when changing rate); at most what the ring holds.
-        const REFERENCE_TIME least = parsed.rate == sound::kRate ? 200000 : 220000;
+        // Three periods at least, and more where that has turned out to be too little; at most what the ring holds.
+        const REFERENCE_TIME least = 300000 + REFERENCE_TIME(stream.cushion()) * 10000000 / sound::kRate;
         duration = std::clamp<REFERENCE_TIME>(duration, least, 20000000);
         frames = static_cast<UINT32>((duration * parsed.rate + 9999999) / 10000000);
         this->flags = flags;

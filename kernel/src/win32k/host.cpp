@@ -54,7 +54,9 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 
+#include "../crash.hpp"
 #include "../../../driver/common/sound.hpp"
 #include "../boot.hpp"
 #include "../fs.hpp"
@@ -1861,6 +1863,7 @@ void host_main(int liveness, int liveness_write, int w, int h, const std::string
         compose_loop(false);
     }
     if (const char* in = std::getenv("POCKETNT_INPUT")) std::thread(follow_input_file, std::string(in)).detach();
+    std::thread(watch_memory).detach();
     std::thread([liveness, launcher = getppid()] {
         char b;
         while (::read(liveness, &b, 1) < 0 && errno == EINTR) {}

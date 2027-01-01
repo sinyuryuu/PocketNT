@@ -8,7 +8,7 @@ struct Bar { HMENU menu; HDC dc; DWORD flags; };
 struct Item { DRAWITEMSTRUCT what; Bar bar; int position; DWORD sizes[8], widths[4], widest; };
 static_assert(sizeof(Item) == (sizeof(void *) == 4 ? 116 : 144));
 
-static bool g_paints;
+static bool g_paints, g_leaves;
 static int g_bars, g_items;
 static wchar_t g_text[100];
 static RECT g_bar, g_first;
@@ -23,7 +23,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         g_bar = info.rcBar;
         OffsetRect(&g_bar, -r.left, -r.top);
         HBRUSH dark = CreateSolidBrush(RGB(0x20, 0x21, 0x22));
-        FillRect(b->dc, &g_bar, dark);
+        RECT part = g_bar;
+        if (g_leaves) part.right -= 60;  // where it has buttons of its own
+        FillRect(b->dc, &part, dark);
         DeleteObject(dark);
         return 0;
     }
@@ -47,14 +49,14 @@ static void pump() {
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
 }
 
-static void look(const char *what, HWND w) {
+static void look(const char *what, HWND w, int from_right = 5) {
     HDC dc = GetWindowDC(w);
     MENUBARINFO info{sizeof info};
     RECT r, first{};
     GetMenuBarInfo(w, OBJID_MENU, 0, &info);
     GetMenuItemRect(w, GetMenu(w), 0, &first);
     GetWindowRect(w, &r);
-    const COLORREF ground = GetPixel(dc, info.rcBar.right - r.left - 5, info.rcBar.top - r.top + 5), item = GetPixel(dc, first.left - r.left + 2, first.top - r.top + 2);
+    const COLORREF ground = GetPixel(dc, info.rcBar.right - r.left - from_right, info.rcBar.top - r.top + 5), item = GetPixel(dc, first.left - r.left + 2, first.top - r.top + 2);
     ReleaseDC(w, dc);
     printf("%s: asked %d, items %d, ground %06lx, item %06lx\n", what, g_bars > 0, g_items > 1, ground, item);
     g_bars = g_items = 0;
@@ -87,6 +89,16 @@ int main() {
     DrawMenuBar(w);
     pump();
     look("drawn again", w);
+    g_leaves = true;
+    DrawMenuBar(w);
+    pump();
+    look("all but a part", w, 70);
+    HDC dc = GetWindowDC(w);
+    int left = 0;
+    for (int x = g_bar.right - 60; x < g_bar.right; ++x) left += GetPixel(dc, x, g_bar.top) != GetPixel(dc, x, g_bar.top + 1);
+    ReleaseDC(w, dc);
+    printf("points left over in that part: %d\n", left);
+    g_leaves = false;
     g_paints = false;
     DrawMenuBar(w);
     pump();
@@ -98,4 +110,11 @@ int main() {
     DrawMenuBar(w);
     pump();
     look("light again", w);
+    MENUINFO info{sizeof info};
+    info.fMask = MIM_BACKGROUND;
+    info.hbrBack = CreateSolidBrush(RGB(0x11, 0x22, 0x33));
+    SetMenuInfo(menu, &info);
+    DrawMenuBar(w);
+    pump();
+    look("a brush of its own", w);
 }

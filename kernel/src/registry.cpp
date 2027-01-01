@@ -19,6 +19,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <climits>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -601,7 +602,8 @@ void compact_journal(const std::string& path, const std::u16string& user_sid) {
     auto num = [&](size_t at) { return rd<u32>(in.data(), static_cast<u32>(at)); };
     // Compact earlier so child processes do not replay thousands of stale journal records on startup.
     const bool with_later = num(0) == kCompacted && num(16) == 4 && num(20) == 2;  // 1 up to 0.2.12
-    if (with_later && got < 2ull * num(4) + (64u << 10)) return;
+    // Every process reads what has been added since, so of a large one (Office, Visual Studio) it may not be as much again.
+    if (with_later && got < num(4) + std::min<u64>(num(4), 16u << 20) + (64u << 10)) return;
     if (!with_later && got < (64u << 10)) return;
 
     struct Record {
@@ -1810,8 +1812,7 @@ static void load_display_keys() {
     g_replaying = prev;
 }
 
-// Registers PocketNT's Vulkan ICD manifest under HKLM\SOFTWARE\Khronos\Vulkan\Drivers
-// when both the host pntvk daemon and the Windows ICD files are present.
+// Where Windows' Vulkan library looks for drivers: ours, when it is there.
 static void load_vulkan_keys() {
     if (g_vulkan_keys_loaded || !g_root) return;
     g_vulkan_keys_loaded = true;
@@ -1826,8 +1827,12 @@ static void load_vulkan_keys() {
         if (RegNode* sw = reg_child(*machine, u"SOFTWARE")) {
             RegNode& drv64 = ensure(ensure(ensure(*sw, u"Khronos", true), u"Vulkan", true), u"Drivers", true);
             set_dword(drv64, u"C:\\Windows\\System32\\pntvk.json", 0);
-            // WOW6432Node is intentionally not registered until 32-bit x86 pntvk32.dll is stable,
-            // so 32-bit apps probing Vulkan fall back cleanly to Direct3D/OpenGL instead of crashing.
+            ResolvedPath j32, d32;
+            if (nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\SysWOW64\\pntvk.json", j32)) && j32.exists &&
+                nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\SysWOW64\\pntvk.dll", d32)) && d32.exists) {
+                RegNode& wow = ensure(*sw, u"WOW6432Node", false);
+                set_dword(ensure(ensure(ensure(wow, u"Khronos", true), u"Vulkan", true), u"Drivers", true), u"C:\\Windows\\SysWOW64\\pntvk.json", 0);
+            }
         }
     }
     g_replaying = prev;

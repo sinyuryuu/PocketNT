@@ -33,10 +33,10 @@ zig c++ -target $cpu-windows-gnu -std=c++20 -O2 -s -fno-exceptions -fno-rtti -fm
     -o ${dir}pntaudio$to.dll driver/audio/*.cpp driver/audio/pntaudio.def -lole32 -luser32
 rm -f ${dir}pntaudio$to.lib ${dir}pntaudio$to.pdb
 echo "[driver] ${dir}pntaudio$to.dll"
-# pntvk.dll, the Vulkan ICD forwarding calls to Android's pntvk daemon.
+# pntvk.dll, the Vulkan driver, which carries calls to the program with the host's (pntvk).
 zig c++ -target $cpu-windows-gnu -std=c++20 -O2 -s -fno-exceptions -fno-rtti -shared \
     -Wall -Wno-unused-parameter -Wno-missing-field-initializers -Wno-cast-function-type \
-    -o ${dir}pntvk$to.dll driver/vulkan/icd_dll.cpp driver/vulkan/icd_client.cpp driver/vulkan/pntvk.def -lgdi32 -luser32 -lkernel32
+    -o ${dir}pntvk$to.dll driver/vulkan/guest.cpp driver/vulkan/pntvk.def -lgdi32 -luser32 -lkernel32
 rm -f ${dir}pntvk$to.lib ${dir}pntvk$to.pdb
 echo "[driver] ${dir}pntvk$to.dll"
 # pntgl.dll, the driver that Windows' opengl32.dll loads for OpenGL after 1.1.

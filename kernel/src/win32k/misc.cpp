@@ -474,6 +474,21 @@ NTSYS(NtUserWindowFromPoint) {
 }
 NTSYS(NtUserWindowFromPhysicalPoint) { return sys_NtUserWindowFromPoint(c); }
 
+// Between a window's own coordinates and the screen's, (window, POINT*), changed where it is. They only differ for programs whose
+// window Windows enlarges for them, and here it does not. Explorer's ribbon places its menus with the first.
+static u64 same_point(Call& c) { return window(c.arg(0)) && c.arg(1); }
+NTSYS(NtUserLogicalToPerMonitorDPIPhysicalPoint) { return same_point(c); }
+NTSYS(NtUserPerMonitorDPIPhysicalToLogicalPoint) { return same_point(c); }
+NTSYS(NtUserLogicalToPhysicalPoint) { return same_point(c); }
+NTSYS(NtUserPhysicalToLogicalPoint) { return same_point(c); }
+
+// (window, monitor, without the taskbar, RECT*): the monitor as the window sees it. The ribbon keeps its menus within it.
+NTSYS(NtUserGetOwnerTransformedMonitorRect) {
+    if (!c.arg(3)) return 0;
+    *gp<Rect>(c.arg(3)) = c.arg32(2) ? work_area() : desktop()->rect();
+    return 1;
+}
+
 // NtUserChildWindowFromPointEx(parent, POINT client, flags): CWP_SKIPINVISIBLE 1, DISABLED 2, TRANSPARENT 4
 NTSYS(NtUserChildWindowFromPointEx) {
     Window* w = window(c.arg(0));
@@ -791,7 +806,7 @@ NTSYS(NtUserEnumDisplayDevices) {
     u32 cb = *gp<u32>(out);
     put_text(out + 4, monitor ? u"\\\\.\\DISPLAY1\\Monitor0" : u"\\\\.\\DISPLAY1", 32);
     std::u16string adapter = u"PocketNT Display";
-    std::u16string device_id = u"ROOT\\DISPLAY";
+    std::u16string device_id = u"ROOT\\BASICRENDER";
     std::u16string device_key;
     if (!monitor && gpu_enabled()) {
         if (const std::u16string name = host_gpu_name(); !name.empty()) adapter = name;

@@ -44,7 +44,7 @@ const char* const kParts[] = {
     // .NET Framework as ARM64 code, its assemblies, PowerShell, the management classes and the sounds.
     "Windows/Microsoft.NET/FrameworkArm64", "Windows/Microsoft.NET/assembly/GAC_MSIL",
     "Windows/Microsoft.NET/assembly/GAC_Arm64", "Windows/assembly/GAC_MSIL", "Windows/assembly/GAC_Arm64",
-    "Windows/assembly/GAC_64", "Windows/System32/WindowsPowerShell", "Windows/System32/wbem", "Windows/Media",
+    "Windows/assembly/GAC_64", "Windows/System32/WindowsPowerShell", "Windows/System32/wbem", "Windows/System32/Dism", "Windows/Media",
     // The same for x64 programs, which it runs with other files.
     "Windows/Microsoft.NET/Framework64", "Windows/Microsoft.NET/assembly/GAC_64",
     // Windows' own files are signed by lists of them, and here is where to look one up.

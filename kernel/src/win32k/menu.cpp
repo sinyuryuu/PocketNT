@@ -196,7 +196,9 @@ Rect menu_bar_rect(Window* w) {
 
 void menu_bar_paint(Painter& p, Window* w, const Rect& bar) {
     Menu* m = menu_of(w->menu);
-    p.fill(bar, 0xFFFFFF);
+    u32 ink = 0, gray = 0x6D6D6D, hot = 0;
+    const bool own = m && menu_ground(p, *m, bar, ink, gray, hot);
+    if (!own) p.fill(bar, 0xFFFFFF);
     if (!m) return;
     i32 ox = w->rect().left, oy = w->rect().top;
     lay_out(m, bar.left - ox, bar.top - oy, bar.right - ox);
@@ -204,13 +206,15 @@ void menu_bar_paint(Painter& p, Window* w, const Rect& bar) {
         const MenuItem& x = m->items[i];
         if (x.separator()) continue;
         Rect r = offset(x.rc, ox, oy);
-        if (m->hot == static_cast<i32>(i)) {
+        if (own && m->hot == static_cast<i32>(i)) {
+            p.fill(r, hot, bar);
+        } else if (m->hot == static_cast<i32>(i)) {
             p.fill(r, 0x99D1FF, bar);
             p.fill(Rect{r.left + 1, r.top + 1, r.right - 1, r.bottom - 1}, 0xCCE8FF, bar);
         }
         int mark;
         std::u16string s = item_label(x, &mark);
-        u32 px = (x.state & MFS_GRAYED) || !w->nc_active ? 0x6D6D6D : 0;
+        u32 px = (x.state & MFS_GRAYED) || !w->nc_active ? gray : ink;
         p.text(intersect(r, bar), r.left + dp(7), r.top + dp(2), s, px);
         if (m->hot >= 0 && mark >= 0) {  // underlined while the menu is in use
             const Rect u = p.letter(s, mark, false);
@@ -253,10 +257,16 @@ void menu_bar_by_program(Call& c, Window* w) {
     d->region = {offset(bar, -ox, -oy)};
     d->has_region = true;
     d->layout = ~0ull;
-    // Its rightmost point is of the ground: whether that changes tells whether the program painted.
+    // Points along its top: whether one of them changes tells whether the program painted. A program can leave out a part for buttons of its own.
     constexpr u32 kMark = 0xFEFFFE;
-    const Rect mark{bar.right - 1, bar.top, bar.right, bar.top + 1};
-    { Painter p(w); p.fill(mark, kMark); }
+    constexpr int kMarks = 8;
+    u32 under[kMarks];
+    auto mark = [&](int i) { const i32 x = bar.right - 1 - bar.width() * i / kMarks; return Rect{x, bar.top, x + 1, bar.top + 1}; };
+    {
+        Painter p(w);
+        for (int i = 0; i < kMarks; ++i) under[i] = p.at(mark(i).left, bar.top);
+        for (int i = 0; i < kMarks; ++i) p.fill(mark(i), kMark);
+    }
     w->bar_asked = true;
     HeapBlock b(sizeof(Item));
     auto told = [&](u32 msg, const void* what, size_t n) {
@@ -269,7 +279,13 @@ void menu_bar_by_program(Call& c, Window* w) {
     const Bar all{menu, hdc, 0xA00, 0};
     bool there = told(0x91 /*WM_UAHDRAWMENU*/, &all, sizeof all), own = false;
     if (there) {
-        { Painter p(w); own = p.at(mark.left, mark.top) != kMark; }
+        {
+            Painter p(w);
+            for (int i = 0; i < kMarks; ++i) {
+                if (p.at(mark(i).left, bar.top) != kMark) own = true;
+                else p.fill(mark(i), under[i]);
+            }
+        }
         for (size_t i = 0; there && own && i < m->items.size(); ++i) {
             const MenuItem& x = m->items[i];
             if (x.separator()) continue;

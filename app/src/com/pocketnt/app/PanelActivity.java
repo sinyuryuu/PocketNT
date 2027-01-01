@@ -258,6 +258,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             if (session.gamepads() != null) session.gamepads().release();
             return;
         }
+        Older.hideBars(getWindow());  // Android may have shown them again meanwhile
         keyboardColors();
         session.sendClipboard();
         if (link() != null) link().focus();
@@ -267,6 +268,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     // ---- A mouse or trackpad for Windows alone ----
 
     private TextView captureButton;
+    private TextView keysButton;  // the same for a keyboard with keys: its letters do not go to Android's input method first
     private boolean held;  // a game turns its view with the mouse, which would stop at the edge of the screen
 
     private boolean wantsCapture() {
@@ -283,6 +285,10 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             else panel.requestPointerCapture();
         } else if (!on && panel.hasPointerCapture()) panel.releasePointerCapture();
         if (captureButton == null) return;
+        final boolean keys = getSharedPreferences("app", MODE_PRIVATE).getBoolean("keys_windows", false);
+        panel.keysForWindows(keys);
+        keysButton.setVisibility(PanelView.hasKeyboard() ? View.VISIBLE : View.GONE);
+        keysButton.setText(keys ? "\u2713 " + getString(R.string.bar_keys) : getString(R.string.bar_keys));
         captureButton.setVisibility(hasMouse() ? View.VISIBLE : View.GONE);
         captureButton.setText(wantsCapture() ? "\u2713 " + getString(R.string.bar_capture) : getString(R.string.bar_capture));
     }
@@ -329,6 +335,11 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             getSharedPreferences("app", MODE_PRIVATE).edit().putBoolean("capture", on).apply();
             matchCapture();
             Toast.makeText(this, on ? R.string.capture_on : R.string.capture_off, Toast.LENGTH_LONG).show();
+        });
+        keysButton = barButton(R.string.bar_keys, R.drawable.ic_menu_keyboard, () -> {
+            final var settings = getSharedPreferences("app", MODE_PRIVATE);
+            settings.edit().putBoolean("keys_windows", !settings.getBoolean("keys_windows", false)).apply();
+            matchCapture();
         });
         matchCapture();
     }

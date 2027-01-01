@@ -40,6 +40,10 @@
 #include "win32k.hpp"
 #include "window.hpp"
 
+#ifndef __ANDROID__
+#define pthread_cond_timedwait_monotonic_np(clock, mutex, abstime) pthread_cond_clockwait(clock, mutex, CLOCK_MONOTONIC, abstime)
+#endif
+
 namespace pn::win32k {
 
 namespace {
@@ -406,7 +410,11 @@ NTSYS(NtGdiDdDDIQueryAdapterInfo) {
                     if (nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\System32\\pntvk.json", rp)) && rp.exists)
                         return answer_multi(u"C:\\Windows\\System32\\pntvk.json");
                 }
-                // VulkanDriverNameWow is intentionally omitted until 32-bit x86 pntvk32.dll is stable.
+                if (want == u"VULKANDRIVERNAMEWOW") {
+                    ResolvedPath rp;
+                    if (nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\SysWOW64\\pntvk.json", rp)) && rp.exists)
+                        return answer_multi(u"C:\\Windows\\SysWOW64\\pntvk.json");
+                }
             }
         }
         *gp<u32>(data + 0x218) = 0;
@@ -1420,7 +1428,8 @@ NTSYS(NtGdiDdDDICreateDCFromMemory) {
     u64 p = c.arg(0);
     if (!p || !*gp<u64>(p)) return st::INVALID_PARAMETER;
     u32 format = *gp<u32>(p + 8);
-    if (format != 21 && format != 22) {  // A8R8G8B8, X8R8G8B8
+    const bool deep = format == 21 || format == 22;  // A8R8G8B8, X8R8G8B8; the others are R5G6B5, X1R5G5B5 and A1R5G5B5
+    if (!deep && (format < 23 || format > 25)) {
         PN_INFO("[dxgk] a DC on format %u is not supported", format);
         return st::INVALID_PARAMETER;
     }
@@ -1429,7 +1438,14 @@ NTSYS(NtGdiDdDDICreateDCFromMemory) {
     b->height = gp<i32>(p + 0xC)[1];
     b->dib_bits = *gp<u64>(p);
     b->dib_stride = gp<u32>(p + 0xC)[2];
-    if (b->width <= 0 || b->height <= 0 || b->dib_stride < u32(b->width) * 4) return st::INVALID_PARAMETER;
+    if (b->width <= 0 || b->height <= 0 || b->dib_stride / (deep ? 4 : 2) < u32(b->width)) return st::INVALID_PARAMETER;
+    if (!deep) {
+        b->bpp = 16;
+        if (format == 23) b->masks[0] = 0xF800, b->masks[1] = 0x7E0;
+        b->keeps = format == 25;
+        b->shadow = true;
+        b->pixels = Pixels(size_t(b->width) * b->height);
+    }
     *gp<u64>(p + 0x30) = gdi_insert(b);
     *gp<u64>(p + 0x28) = new_dc(b, true)->handle;
     return st::SUCCESS;

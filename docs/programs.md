@@ -52,6 +52,10 @@ takes the version it knows. Nothing installed this way updates itself: install i
 | [mGBA](https://mgba.io/) | 0.11.0 | the 64-bit archive, from 0.3.0 on. Tried with a small program of our own, not with a game |
 | [DOSBox-X](https://dosbox-x.com/) | 2026.12.01 | the ARM64 zip. It asks for a folder first |
 | [Godot](https://godotengine.org/) | 4.8 | the ARM64 zip. Its project manager was tried |
+| [Blender](https://www.blender.org/) | 4.5.18 LTS | the ARM64 zip, from 0.6.0 on. Its scene can be seen and turned on the GPU, in the solid view and on a Pixel 10 Pro in the material preview. Rendering a picture was **not tried** |
+| [OBS Studio](https://obsproject.com/) | 33.1.0 | the ARM64 zip, from 0.6.0 on. Its window opens. Recording was **not tried** |
+| [PPSSPP](https://www.ppsspp.org/) | 2.0.2 | the ARM64 zip, from 0.6.0 on. Its menu opens. No game was tried |
+| [Audacity](https://www.audacityteam.org/) | 4.0.2 | the ARM64 7z. Its window opens |
 | [Zen](https://zen-browser.app/) | 1.28b | the ARM64 installer, as for Firefox: see [below](#installers) |
 | [PicView](https://picview.org/) | 5.3.1 | the ARM64 zip. Its window opens, **but the picture stays gray** |
 | [Google Chrome](https://www.google.com/chrome/) | the newest | *Get programs* in the menu, with one tap, or Chrome's own installer |

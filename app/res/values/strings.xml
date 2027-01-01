@@ -151,6 +151,7 @@
     <string name="display_restart_about">The new display scale will take effect once Windows restarts.</string>
     <string name="bar_mouse">Mouse</string>
     <string name="bar_capture">Mouse and trackpad for Windows only</string>
+    <string name="bar_keys">Keyboard with keys for Windows only</string>
     <string name="capture_on">Three and four fingers on the trackpad, and the edges of the screen, are for Windows now. Tap the screen, or the menu button of the taskbar, to get the pointer back.</string>
     <string name="capture_off">The mouse is shared with Android again.</string>
     <string name="bar_own_window">Window of its own</string>

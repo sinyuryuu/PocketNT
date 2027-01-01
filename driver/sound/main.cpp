@@ -60,11 +60,41 @@ struct MixState {
     uint32_t waited = 0;
     uint32_t stale = 0;
     uint64_t last_avail = 0;
+    uint32_t dry = 0;  // frames for which nothing has come, after something had
     uint32_t fade_in = 0;
     float last_l = 0, last_r = 0;
     float gain[2] = {1.0f, 1.0f};
 };
 MixState g_mix[kStreams];
+
+constexpr uint32_t kMostCushion = kPeriod * 4;
+
+// A stream begins with what earlier ones have taught.
+void begin(MixState& st) {
+    st.preroll = g_shared->cushion.load(std::memory_order_relaxed);
+    st.priming = st.preroll > 0;
+}
+
+// Nothing came for a moment, and then it went on: the program was late, and did not end its sound.
+void came_late(MixState& st) {
+    if (st.dry && st.dry < kRate / 5) {
+        const uint32_t now = g_shared->cushion.load(std::memory_order_relaxed);
+        g_shared->cushion.store(std::min(kMostCushion, now + kPeriod), std::memory_order_relaxed);
+        st.preroll = std::max(st.preroll, std::min(kMostCushion, now + kPeriod));
+    }
+    st.dry = 0;
+}
+
+void ran_dry(MixState& st, uint32_t missing) {
+    st.active = false;
+    st.last_l = st.last_r = 0;
+    st.fade_in = kRamp;
+    st.dry = std::max(1u, missing);
+    st.priming = true;
+    st.waited = 0;
+    st.stale = 0;
+    st.last_avail = 0;
+}
 float g_master_gain = 1.0f;
 
 void fade_tail(Frame* out, uint32_t n, float l, float r) {
@@ -113,6 +143,7 @@ void mix(Frame* out, uint32_t n) {
             if (st.active) fade_tail(out, n, st.last_l, st.last_r);
             st = {};
             st.pid = pid;
+            begin(st);
             st.gain[0] = value(s.gain[0]);
             st.gain[1] = value(s.gain[1]);
             st.fade_in = kRamp;
@@ -121,6 +152,7 @@ void mix(Frame* out, uint32_t n) {
             if (st.active) fade_tail(out, n, st.last_l, st.last_r);
             st.active = false;
             st.priming = st.preroll > 0;
+            st.dry = 0;
             st.waited = 0;
             st.stale = 0;
             st.last_avail = 0;
@@ -133,6 +165,8 @@ void mix(Frame* out, uint32_t n) {
         const uint64_t avail = there > at ? there - at : 0;
         // A stream that fell behind rebuilds a small cushion before resuming; release once the client
         // stops adding frames for >1.5 periods (buffer full or short sound).
+        if (avail) came_late(st);
+        else if (st.dry) st.dry = std::min(st.dry + n, kRate);
         if (st.priming) {
             if (avail == 0) {
                 for (int c = 0; c < 2; ++c) s.peak[c] = 0;
@@ -155,14 +189,7 @@ void mix(Frame* out, uint32_t n) {
         if (avail == 0) {
             if (st.active) {
                 fade_tail(out, n, st.last_l, st.last_r);
-                st.active = false;
-                st.last_l = st.last_r = 0;
-                st.fade_in = kRamp;
-                st.preroll = std::min<uint32_t>(kPeriod * 3, st.preroll + kPeriod);
-                st.priming = true;
-                st.waited = 0;
-                st.stale = 0;
-                st.last_avail = 0;
+                ran_dry(st, n);
             }
             for (int c = 0; c < 2; ++c) s.peak[c] = 0;
             continue;
@@ -201,14 +228,7 @@ void mix(Frame* out, uint32_t n) {
         st.active = true;
         if (k < n) {
             fade_tail(out + k, n - k, last_l, last_r);
-            st.active = false;
-            st.last_l = st.last_r = 0;
-            st.fade_in = kRamp;
-            st.preroll = std::min<uint32_t>(kPeriod * 3, st.preroll + kPeriod);
-            st.priming = true;
-            st.waited = 0;
-            st.stale = 0;
-            st.last_avail = 0;
+            ran_dry(st, n - k);
         }
         for (int c = 0; c < 2; ++c) s.peak[c] = std::bit_cast<uint32_t>(peak[c]);
         uint64_t expected = at;

@@ -246,6 +246,7 @@ bool debug_breakpoint(ucontext_t* uc) {
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 #include "cpu.hpp"
 #include "debug.hpp"

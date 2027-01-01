@@ -1,5 +1,6 @@
 // Cursors and icons: user objects any process of the session can draw. The bitmaps a program
 // hands over belong to it, so their pixels are copied into the session.
+#include <algorithm>
 #include <cstring>
 
 #include "../log.hpp"
@@ -331,7 +332,7 @@ NTSYS(NtUserGetIconInfo) {
         // the height as it copies an icon.
         mask->height = color && !c.arg32(5) ? cy : 2 * cy;
         mask->bpp = 1;
-        mask->pixels.assign(size_t(cx) * mask->height, 0);
+        mask->pixels = Pixels(size_t(cx) * mask->height);
         for (size_t i = 0; i < f.mask.size(); ++i) {
             mask->pixels[i] = (f.mask[i] & 1) ? 0xFFFFFF : 0;
             if (!color) mask->pixels[i + f.mask.size()] = (f.mask[i] & 2) ? 0xFFFFFF : 0;
@@ -346,7 +347,8 @@ NTSYS(NtUserGetIconInfo) {
             b->width = cx;
             b->height = cy;
             b->bpp = 32;
-            b->pixels.assign(f.color.begin(), f.color.end());
+            b->pixels = Pixels(f.color.size());
+            std::copy(f.color.begin(), f.color.end(), b->pixels.data());
             *gp<u64>(p + 0x18) = gdi_insert(b);
         }
     }

@@ -178,7 +178,7 @@ NTSTATUS sound_ioctl(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len
             go_on(all, *open);
             auto peak = [&](int c) { return s.running ? std::bit_cast<float>(s.peak[c].load()) : 0; };
             u64 read = s.read;  // first: it never passes `written`
-            *gp<sound::Status>(out) = {s.written, read, s.running, all->latency, {peak(0), peak(1)}};
+            *gp<sound::Status>(out) = {s.written, read, s.running, all->latency, {peak(0), peak(1)}, all->cushion, 0};
             info = sizeof(sound::Status);
             return st::SUCCESS;
         }

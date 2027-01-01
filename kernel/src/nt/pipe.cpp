@@ -26,6 +26,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 #include "../file.hpp"
@@ -929,9 +930,11 @@ NTSTATUS wait_for_instance(u64 in, u32 in_len) {
             if (!address_taken(address)) continue;
             any = true;
             // Not one with somebody at the door already; there is no asking, so the client tries.
-            int s = bound_socket(SOCK_STREAM, address + "+");
-            if (s < 0 && errno == EADDRINUSE) return st::SUCCESS;
-            if (s >= 0) ::close(s);
+            for (int type : {SOCK_STREAM, SOCK_SEQPACKET}) {  // a pipe of messages listens under a name of its own
+                int s = bound_socket(type, address + "+");
+                if (s < 0 && errno == EADDRINUSE) return st::SUCCESS;
+                if (s >= 0) ::close(s);
+            }
         }
         if (!any) return st::OBJECT_NAME_NOT_FOUND;
         auto passed = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count() / 100;

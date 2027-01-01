@@ -1204,6 +1204,12 @@ static bool fit_view(Window* w, const Window* view, Rect& r) {
     return true;
 }
 
+// What the program draws is just the screen: a game in full screen. Its frame, if any, is outside on purpose.
+bool fills_screen(Window* w) {
+    const Rect c = w->client(), s = desktop()->rect();
+    return w->top_level() && !w->view_w && c.left == s.left && c.top == s.top && c.right == s.right && c.bottom == s.bottom;
+}
+
 // Programs open their windows as large as suits a monitor. On a phone, above all upright and with everything drawn large, the
 // buttons of such a window are off the screen, and its edges, too: one that can be sized gets a size and a place that fit, another one a
 // place, unless it is out of sight on purpose. True if they are others.
