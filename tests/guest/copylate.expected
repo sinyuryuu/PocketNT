@@ -1,0 +1,11 @@
+copied: asked for nothing, told of a change
+777 has: given late. The number is the same
+read: asked for 777, told of none
+777 has: given late. The number is the same
+read again: asked for nothing, told of none
+the window goes: asked for all, then WM_DESTROY, told of a change
+text 1, 777 0
+13 has: given late. The number is the same
+the thread ends: asked for nothing, told of a change
+777 0
+[exit 0]

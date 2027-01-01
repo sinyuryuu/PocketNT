@@ -425,6 +425,18 @@ struct PointerPicture {
     std::vector<u32> bgra;
 };
 bool pointer_picture(PointerPicture& out);  // of the pointer as it is now
+u32 pointer_version();  // another number when the pictures of Windows' own cursors have changed
+void reload_system_cursors();  // after the settings in Control Panel\\Cursors
+// One of Windows' own cursors, read from the file that is set for it or from user32 (curfile.cpp).
+struct CursorPicture {
+    i32 w = 0, h = 0, x = 0, y = 0;
+    bool color = false, alpha = false;
+    bool chosen = false;     // by the person, instead of the one that is there from the start
+    std::vector<u32> bgra;
+    std::vector<u8> mask;    // as in Frame
+};
+bool is_system_cursor(u32 id);
+bool load_system_cursor(u32 id, CursorPicture& out);
 u64 system_cursor(u32 id);      // the handle that LoadCursor gives for an IDC_* number
 i32 icon_pixels(u64 hicon, std::vector<u32>& bgra);  // its width and height, 0 if it has none
 
@@ -699,11 +711,14 @@ private:
     State* s_;
 };
 u32 clipboard_sequence();
+bool clipboard_ask();
+void clipboard_owner_goes(Call& c, Window* w);
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_gone(u32 pid);
+void clipboard_owner_gone();
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);
 void accels_gone(u32 pid);

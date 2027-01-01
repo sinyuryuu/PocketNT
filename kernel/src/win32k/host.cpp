@@ -166,6 +166,7 @@ struct Client {
     i32 touch_x = -1, touch_y = -1;
     u32 touch = 0, shape = 1;
     u64 cursor = 0;       // a program's own, as last looked at
+    u32 cursor_version = 0;
     std::string picture;  // and the line about it
     i32 seen_x = -1, seen_y = -1;  // the pointer, as last told: where it is and which buttons are down
     u32 seen_buttons = ~0u;
@@ -806,7 +807,11 @@ struct Outside {
             clip = clipboard_sequence();
             std::u16string s;
             if (auto image = clipboard_image(); !image.empty()) out.push_back(std::move(image));
-            else if (clipboard_text(s) && s.size() < 100000) out.push_back("p " + escape(s));
+            else if (clipboard_text(s)) {
+                if (s.size() < 100000) out.push_back("p " + escape(s));
+            } else if (!clipboard_ask()) {
+                clip = 0;  // once it is closed
+            }
         }
         i32 n = 0;
         std::map<u64, Known> now;
@@ -916,8 +921,9 @@ void look_at(Client& c, std::vector<std::string>& out) {
         out.push_back(numbers('g', {static_cast<i32>(c.touch), c.touch_x, c.touch_y}));
     }
     const u32 shape = pointer_shape();
-    if (shape == 1 && now.cursor != c.cursor) {
+    if (shape == 1 && (now.cursor != c.cursor || pointer_version() != c.cursor_version)) {
         c.cursor = now.cursor;
+        c.cursor_version = pointer_version();
         // Some load it again each time they set it: the same one is not sent again.
         if (PointerPicture p; pointer_picture(p))
             if (std::string line = numbers('r', {p.x, p.y, dp(32), p.w, p.h}) + " " + hex(p.bgra); line != c.picture) out.push_back(c.picture = std::move(line));
