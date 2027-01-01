@@ -105,6 +105,8 @@ size_t cp_char_len(u32 cp, const unsigned char* s, size_t avail) {
     return 1;
 }
 
+bool cp_double_byte(u32 cp) { return cp != 65001 && table(cp)->dbcs; }
+
 std::u16string cp_to_utf16(u32 cp, const std::string& bytes) {
     std::u16string out;
     if (cp == 65001) {

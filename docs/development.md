@@ -303,6 +303,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `menuvisuals` | What DirectComposition draws in a layered child without a bitmap is seen, as in the menus of Edge |
 | `memorydc` | A memory DC says that it is one, and GDI+ draws on all of its bitmap, the right way up and in its colours, also past the size of the screen |
 | `hiddendc` | The DC of a hidden window: nothing is drawn there, it takes no longer for a large window, and a program that keeps it draws once the window shows |
+| `doublebyte` | Characters of two bytes (Chinese, Japanese, Korean) in ANSI programs: `SM_DBCSENABLED`, `CharNextA`, `WM_CHAR`, and typing in a program as of Delphi |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |
 | `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |

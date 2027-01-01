@@ -4,6 +4,7 @@
 
 #include "../boot.hpp"
 #include "../log.hpp"
+#include "../nls.hpp"
 #include "../registry.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
@@ -71,6 +72,7 @@ i32 sys_metric(int i, u32 dpi) {
     case 62: return h + s(16);
     case 63: return 3;
     case 71: case 72: return s(15);
+    case 42: return cp_double_byte(g_config.acp);  // SM_DBCSENABLED
     case 74:  // SM_MIDEASTENABLED: editors use this to enable bidirectional controls
         for (u32 k = 0; k < layout_count(); ++k) {
             const u16 language = layout_at(k).lang & 0x3FF;
@@ -85,9 +87,10 @@ i32 sys_metric(int i) { return sys_metric(i, system_dpi()); }
 
 u32 sys_color(int i) { return i >= 0 && i < 31 ? kColors[i] : 0; }
 
-// user32 answers SM_MIDEASTENABLED from a flag, not from the table of metrics.
+// user32 answers SM_DBCSENABLED and SM_MIDEASTENABLED from flags, not from the table of metrics. By the first it also knows that a
+// character of Chinese, Japanese or Korean is two bytes for an ANSI program: in CharNextA, and as two WM_CHAR.
+constexpr u32 kDoubleByte = 2, kMidEast = 8;
 static void set_right_to_left(u64 psi) {
-    constexpr u32 kMidEast = 8;
     const i32 on = sys_metric(74);
     *gp<i32>(psi + srv::aiSysMet + 4 * 74) = on;
     *gp<u32>(psi) = (*gp<u32>(psi) & ~kMidEast) | (on ? kMidEast : 0);
@@ -120,6 +123,7 @@ void logfont(u64 p, i32 height, i32 weight, const char16_t* face) {
 
 void fill_server_metrics(u64 psi) {
     for (int i = 0; i < 0x60; ++i) *gp<i32>(psi + srv::aiSysMet + 4u * i) = sys_metric(i);
+    if (sys_metric(42)) *gp<u32>(psi) |= kDoubleByte;
     set_right_to_left(psi);
     for (u32 k = 0; k < srv::dpiSteps; ++k)
         for (auto& m : kDpiMetric)

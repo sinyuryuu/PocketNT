@@ -1,0 +1,11 @@
+SM_DBCSENABLED fits the code page: 1
+CharNextA: 1 1, CharPrevA: 1
+a typed character, ANSI program: a message for each byte 1
+a typed character, ANSI window in a Unicode program: 1
+a sent character, ANSI window: 1
+posted bytes, ANSI window: 1
+posted bytes, Unicode window: one character 1
+posted bytes, Unicode window in an ANSI program: 1
+sent bytes, Unicode window: 1
+typed into an edit control of a program that takes a byte at a time, as of Delphi: 1
+[exit 0]
