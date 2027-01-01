@@ -1215,6 +1215,20 @@ NTSYS(NtDCompositionSetChannelCommitCompletionEvent) {
     ch->done = ev;
     return s;
 }
+// NtDCompositionWaitForCompositorClock(how many, handles*, milliseconds): until the next picture, which is the number after the last
+// handle's, or one of the handles. A program that draws its own compositor (Windows App SDK) makes a picture each time.
+NTSYS(NtDCompositionWaitForCompositorClock) {
+    const u32 n = c.arg32(0), limit = c.arg32(2);
+    const u64 size = programs_own(c.arg(1)) ? 4 : 8;
+    if (n > 62 || (n && !c.arg(1))) return st::INVALID_PARAMETER;
+    u64 h[62];
+    for (u32 i = 0; i < n; ++i) h[i] = get_word(c.arg(1) + i * size);
+    std::vector<std::shared_ptr<pn::Object>> objects;
+    if (!resolve_wait_objects(h, n, objects)) return st::INVALID_HANDLE;
+    const u64 next = picture_time() - display_clock() % picture_time(), most = u64(limit) * 1'000'000;
+    const NTSTATUS s = wait_any(c, objects, -i64(std::min(next, most) / 100 + 1));
+    return s == st::TIMEOUT && next <= most ? NTSTATUS(n) : s;
+}
 NTSYS(NtDCompositionSynchronize) { return st::SUCCESS; }
 
 // NtDCompositionGetFrameStatistics({last frame, rate {Hz, 1}, now, frequency, next frame}* out, ...)
