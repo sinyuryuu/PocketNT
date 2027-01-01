@@ -1000,6 +1000,20 @@ static u64 timer_wait(Queue& q, u64 max_ms, u64 after = 0) {
     return due <= t ? 0 : std::min(due - t, max_ms);
 }
 
+// The end of a wait for messages, on a tick of the clock.
+struct WaitEnd {
+    explicit WaitEnd(u32 ms) : endless(ms == 0xFFFFFFFF), at(std::chrono::steady_clock::now() + std::chrono::milliseconds(endless ? 0 : ms)) {
+        if (ms) at = on_tick(at);
+    }
+    u64 left() const {  // in ns; 0: it is over
+        const i64 ns = endless ? kLongest : std::chrono::nanoseconds(at - std::chrono::steady_clock::now()).count();
+        return static_cast<u64>(std::clamp<i64>(ns, 0, kLongest));
+    }
+    static constexpr i64 kLongest = 1'000'000'000;
+    bool endless;
+    std::chrono::steady_clock::time_point at;
+};
+
 bool hung(const Queue& q) {
     const u64 looked = q.looked;  // read once, before the time: its thread may look again just now
     return now_ms() > looked + 5000;
@@ -1150,18 +1164,17 @@ NTSYS(NtUserWaitMessage) {
 NTSYS(NtUserRealWaitMessageEx) {
     Queue& q = queue_of(w32(c).tid);
     const u32 mask = c.arg32(0), ms = c.arg32(1);
-    const u64 end = ms == 0xFFFFFFFF ? ~0ull : now_ms() + ms;
+    const WaitEnd end(ms);
     for (;;) {
         u32 seen = q.ev.seq.load();
         receive_sent(c, q);
         if (queue_bits(q) & mask) break;
-        u64 t = now_ms();
-        if (t >= end) return 0;
-        q.looked = t;
-        u64 wait = std::min<u64>(end - t, 1000);
-        if (mask & QS_TIMER) wait = timer_wait(q, wait);
+        u64 wait = end.left();
+        if (!wait) return 0;
+        q.looked = now_ms();
+        if (mask & QS_TIMER) wait = std::min(wait, timer_wait(q, 1000) * 1000000);
         u32 depth = user_unlock_all();
-        if (wait) q.ev.wait(seen, wait);
+        if (wait) q.ev.wait_ns(seen, wait);
         user_relock(depth);
     }
     sync_cti(c, q);
@@ -1190,7 +1203,7 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
     std::vector<std::shared_ptr<Object>> objs;
     if (n && (!hs || !resolve_wait_objects(hs, n, objs))) return 0xFFFFFFFF;
     const bool wait_all = (flags & 1) != 0, alertable = (flags & 2) != 0;
-    u64 end = ms == 0xFFFFFFFF ? ~0ull : now_ms() + ms;
+    const WaitEnd end(ms);
     std::optional<ObjectWakeup> listen;
     std::optional<MessageWait> one;
     if (n && !wait_all) one.emplace(c, objs, &q.ev.seq);
@@ -1214,12 +1227,11 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
         // What is there stays new until somebody asks for messages: Lazarus' programs wait, and then ask by a second wait
         // whether there is something to fetch.
         if (input && !(wait_all && n)) return one ? one->end(n) : n;
-        u64 t = now_ms();
-        if (t >= end) return one ? one->end(258) : 258;
-        u64 wait = std::min<u64>(end - t, 1000);
-        if (mask & QS_TIMER) wait = timer_wait(q, wait, (flags & 4) ? 0 : q.timers_seen);
+        u64 wait = end.left();
+        if (!wait) return one ? one->end(258) : 258;
+        if (mask & QS_TIMER) wait = std::min(wait, timer_wait(q, 1000, (flags & 4) ? 0 : q.timers_seen) * 1000000);
         u32 depth = user_unlock_all();
-        if (wait) q.ev.wait(seen, wait);
+        if (wait) q.ev.wait_ns(seen, wait);
         user_relock(depth);
     }
 }

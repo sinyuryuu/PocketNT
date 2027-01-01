@@ -717,15 +717,19 @@ NTSYS(NtQueryPerformanceCounter) {
 NTSYS(NtSerializeBoot) { return st::SUCCESS; }  // tells the kernel that the system has started
 
 NTSYS(NtQueryTimerResolution) {
-    *gp<u32>(c.arg(0)) = 156250;
+    if (!c.arg(0) || !c.arg(1) || !c.arg(2)) return st::ACCESS_VIOLATION;
+    *gp<u32>(c.arg(0)) = kTick100ns;
     *gp<u32>(c.arg(1)) = 5000;
-    *gp<u32>(c.arg(2)) = 156250;
+    *gp<u32>(c.arg(2)) = clock_resolution();
     return st::SUCCESS;
 }
 
 NTSYS(NtSetTimerResolution) {
-    if (c.arg(2)) *gp<u32>(c.arg(2)) = c.arg32(0);
-    return st::SUCCESS;
+    // (DesiredResolution, SetResolution, CurrentResolution), in 100 ns
+    if (!c.arg(2)) return st::ACCESS_VIOLATION;
+    const bool had = ask_clock_resolution(c.flag(1) ? std::max<u32>(c.arg32(0), 1) : 0);
+    *gp<u32>(c.arg(2)) = clock_resolution();
+    return had ? st::SUCCESS : 0xC0000245;  // STATUS_TIMER_RESOLUTION_NOT_SET
 }
 
 // ---- locale -------------------------------------------------------------------------------

@@ -1079,7 +1079,7 @@ struct SoundProcess {
 
 // How often the time that programs read goes on. Each time wakes the phone's processor: every 4 ms only while there is
 // something to draw, as often as Windows does (64 times a second) while nothing happens, and less when nobody looks.
-constexpr u32 kTimeBusy = 4000, kTimeIdle = 15625, kTimeUnseen = 62500;
+constexpr u32 kTimeIdle = kTick100ns * 100, kTimeBusy = kTimeIdle / 4, kTimeUnseen = kTimeIdle * 4;
 std::atomic<u32> g_time_step{kTimeBusy};
 
 bool signalled(const char16_t* event) {

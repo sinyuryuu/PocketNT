@@ -254,8 +254,10 @@ void ShmEvent::notify_all() {
     futex(&seq, FUTEX_WAKE, 0x7FFFFFFF);
 }
 
-void ShmEvent::wait(u32 seen, u64 ms) {
-    timespec ts{static_cast<time_t>(ms / 1000), static_cast<long>(ms % 1000) * 1000000};
+void ShmEvent::wait(u32 seen, u64 ms) { wait_ns(seen, ms * 1000000); }
+
+void ShmEvent::wait_ns(u32 seen, u64 ns) {
+    timespec ts{static_cast<time_t>(ns / 1000000000), static_cast<long>(ns % 1000000000)};
     futex(&seq, FUTEX_WAIT, seen, &ts);
 }
 
