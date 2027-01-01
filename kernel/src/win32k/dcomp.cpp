@@ -47,7 +47,7 @@ enum : u32 {
     kSection = 156, kTranslate = 176, kVisual = 182,
     // Of Windows.UI.Composition, 26H2 only: the number there and 2000.
     kColourBrush = 2022, kTransform = 2030, kFormula = 2058, kTracker = 2088, kBinding = 2089, kNineGrid = 2111, kProperties = 2122,
-    kSprite = 2164, kSurfaceBrush = 2167,
+    kSprite = 2164, kSurfaceBrush = 2167, kBackdropBrush = 2009, kEffectList = 2028, kEffectBrush = 2055,
     // Transforms and groups of them. Those of three dimensions are effects.
     kMatrix = 2107, kSkew = 2159, kGroup = 2173, kMatrix3 = 2108, kTurn3 = 2135, kScale3 = 2139, kGroup3 = 2172, kMove3 = 2175,
 };
@@ -103,6 +103,9 @@ namespace brush { enum : u32 { Surface = 0, Part = 1, AlignX = 3, AlignY = 4, St
 enum : i64 { kNone, kFill, kUniform, kUniformToFill };
 constexpr i64 kInvert = 1;  // a visual's mode
 namespace colour { enum : u32 { Rgba = 0 }; }
+// An effect brush has a list of effects (filter.hpp) in a section, the values of the properties that have a name, and its pictures.
+namespace list { enum : u32 { Section = 0, Offset = 1, Size = 2 }; }
+namespace effects { enum : u32 { List = 0, Values = 1, Source = 0x80000000 }; }
 namespace nine { enum : u32 { Bottom = 0, Hollow = 2, Left = 3, Right = 5, Source = 7, Top = 8 }; }
 // A drawn surface (type 116 of 26H2): its textures, and where in a section the geometry is.
 namespace drawn { enum : u32 { Textures = 0, Section = 2, Offset = 3, Size = 4 }; }
@@ -325,6 +328,7 @@ struct Cut {
 // One of the pictures that a tree of visuals comes to: `from` of a frame at `to` (local coordinates) through m, or all of one colour.
 // Those between a Begin and its End are put together first, and then come to where they belong with the opacity of the End.
 struct Filtered;
+struct Brushed;
 struct Picture {
     enum Kind : u8 { kShown, kBegin, kEnd } kind = kShown;
     std::shared_ptr<const Frame> frame;  // only until it is drawn: what a window shows is not to keep a program's memory
@@ -341,16 +345,21 @@ struct Picture {
     bool opaque = false;
     Rect at;  // the pixels of the window it can cover
     std::shared_ptr<Filtered> filter;  // of a group: what is made of it at its end
+    std::shared_ptr<Brushed> brushed;  // instead of a frame: what an effect brush makes
+    Rect behind;                       // and what it needs of what is behind it
     static bool same(const Filtered* a, const Filtered* b);
+    static bool same(const Brushed* a, const Brushed* b);
     bool same_but_for_pixels(const Picture& o) const {
         return kind == o.kind && colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip &&
                opacity == o.opacity && smooth == o.smooth && beyond == o.beyond &&
-               Cut::same(cut.get(), o.cut.get()) && same(filter.get(), o.filter.get()) && opaque == o.opaque &&
+               Cut::same(cut.get(), o.cut.get()) && same(filter.get(), o.filter.get()) && same(brushed.get(), o.brushed.get()) &&
+               opaque == o.opaque &&
                stamp.width == o.stamp.width && stamp.height == o.stamp.height;
     }
 };
 
 // A filter in the window, and what it is made of: other ones, pictures, and if there are neither, what is in its group.
+void let_go(std::vector<Picture>& all);
 struct Filtered {
     struct Input {
         std::shared_ptr<Filtered> other;
@@ -364,21 +373,54 @@ struct Filtered {
     void drawn() {
         for (Input& i : in) {
             if (i.other) i.other->drawn();
-            for (Picture& p : i.pictures) p.frame = nullptr;
+            let_go(i.pictures);
         }
     }
 };
+// A picture of an effect brush, in pixels of its own: as large as those of the window, and the first one where the visual begins.
+struct Brushed {
+    struct Source {
+        bool behind = false;  // what is behind the visual
+        std::vector<Picture> pictures;
+        Rect at;
+    };
+    Effect effect;
+    std::vector<Source> from;
+    Rect at;
+    float across = 1, down = 1;
+    void drawn() {
+        for (Source& s : from) let_go(s.pictures);
+    }
+};
+void let_go(std::vector<Picture>& all) {
+    for (Picture& p : all) {
+        p.frame = nullptr;
+        if (p.filter && p.kind == Picture::kEnd) p.filter->drawn();
+        if (p.brushed) p.brushed->drawn();
+    }
+}
 bool same_place(const Rect& a, const Rect& b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
-bool Picture::same(const Filtered* a, const Filtered* b) {  // to the last pixel
+bool same_pictures(const std::vector<Picture>& a, const std::vector<Picture>& b) {  // to the last pixel
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Picture& was, const Picture& is) {
+        return was.same_but_for_pixels(is) && !(is.frame && !is.frame->changed_since(was.stamp).empty());
+    });
+}
+bool Picture::same(const Filtered* a, const Filtered* b) {
     if (!a || !b) return a == b;
     if (!(a->filter == b->filter && a->x == b->x && a->y == b->y && same_place(a->at, b->at) && a->in.size() == b->in.size())) return false;
     for (size_t i = 0; i < a->in.size(); ++i) {
         const auto &p = a->in[i], &q = b->in[i];
-        if (!(same_place(p.at, q.at) && p.pictures.size() == q.pictures.size() && same(p.other.get(), q.other.get()))) return false;
-        for (size_t j = 0; j < p.pictures.size(); ++j)
-            if (const Picture &was = p.pictures[j], &is = q.pictures[j];
-                !was.same_but_for_pixels(is) || (is.frame && !is.frame->changed_since(was.stamp).empty()))
-                return false;
+        if (!(same_place(p.at, q.at) && same_pictures(p.pictures, q.pictures) && same(p.other.get(), q.other.get()))) return false;
+    }
+    return true;
+}
+bool Picture::same(const Brushed* a, const Brushed* b) {
+    if (!a || !b) return a == b;
+    if (!(a->effect == b->effect && same_place(a->at, b->at) && a->across == b->across && a->down == b->down && a->from.size() == b->from.size()))
+        return false;
+    for (size_t i = 0; i < a->from.size(); ++i) {
+        const auto &p = a->from[i], &q = b->from[i];
+        if (!(p.behind == q.behind && same_place(p.at, q.at) && same_pictures(p.pictures, q.pictures))) return false;
     }
     return true;
 }
@@ -406,6 +448,7 @@ struct Channel : pn::Object {
     struct Shown {
         std::vector<Picture> all;  // from the bottom up
         i32 around = 0;            // the window begins so much further right and below
+        Image own = {};            // what it shows by itself, if an effect brush sees that
     };
     std::map<u64, Shown> shown;  // what each window has
     bool filters = false;        // there was one
@@ -422,6 +465,8 @@ std::mutex g_mu;  // guards the list, never held with another lock taken inside
 std::vector<std::weak_ptr<Channel>> g_channels;
 std::condition_variable g_wake;
 bool g_ticking = false, g_moving = false;
+std::atomic<bool> g_sees_windows{false};  // an effect brush shows something of what a window shows by itself
+thread_local bool t_drawing = false;
 std::vector<std::shared_ptr<Event>> g_done;  // hear of the next frame
 
 template <typename T>
@@ -763,11 +808,18 @@ struct Canvas {
     u64 now;
     bool moves = false;
     std::vector<Picture> all;
-    std::vector<std::vector<u32>> under;  // what is below each group that is being put together
+    struct Under {
+        Image was;
+        float opacity = 1;
+        bool alone = false;  // the group goes through a filter
+    };
+    std::vector<Under> under;  // what is below each group that is being put together
     std::vector<Rect> parts;              // and the part that is drawn, for those with a filter
     bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
+    Rect window = {0, 0, w, h};  // the canvas can go on around it
+    const Image* own = nullptr;  // what the window shows below its visuals
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
     std::vector<u32> share;  // and for a smooth one: how much of the next one there is in it, of 256
@@ -797,7 +849,7 @@ void picture(Canvas& cv, Picture p) {
     if (p.beyond) all = {all.l - .5f, all.t - .5f, all.r + .5f, all.b + .5f};
     p.at = pixels(cv, within(all, p.clip));
     if (p.at.empty()) return;
-    p.cut = cv.cut, p.smooth = cv.smooth && p.frame;
+    p.cut = cv.cut, p.smooth = cv.smooth && (p.frame || p.brushed);
     if (p.beyond) {
         const auto& [l, t, r, b] = p.to;
         p.cut = std::make_shared<const Cut>(Cut{seen_from({{l, t}, {r, t}, {r, b}, {l, b}}, p.m), cv.cut, true});
@@ -828,7 +880,7 @@ void fade(Canvas& cv, size_t first, float opacity) {
     });
     if (apart) return static_cast<void>(each([&](Picture& p, size_t) { return p.opacity = std::min(p.opacity, 1.f) * opacity, true; }));
     for (size_t i = first; i < cv.all.size(); ++i) at = unite(at, cv.all[i].at);
-    cv.all.insert(cv.all.begin() + ptrdiff_t(first), Picture{.kind = Picture::kBegin, .at = at});
+    cv.all.insert(cv.all.begin() + ptrdiff_t(first), Picture{.kind = Picture::kBegin, .opacity = opacity, .at = at});
     cv.all.push_back({.kind = Picture::kEnd, .opacity = opacity, .at = at});
 }
 
@@ -1102,6 +1154,15 @@ Image aside(Canvas& cv, const Rect& r, F&& draw) {
     cv.part = part;
     return is;
 }
+// Puts a picture that is made by a filter over what is there. k: its opacity, of 256.
+void lay(Canvas& cv, const Image& made, const Rect& where, u32 k) {
+    const Rect q = intersect(where, made.at);
+    for (i32 y = q.top; y < q.bottom && q.right > q.left; ++y) {
+        const u32* const s = made.row(y) + (q.left - made.at.left);
+        u32* const d = cv.px + size_t(y) * cv.w + q.left;
+        for (i32 x = 0; x < q.width(); ++x) d[x] = over_bright(scaled(s[x], k), d[x]);
+    }
+}
 Image filtered(Canvas& cv, const Filtered& f, const Image& group) {
     std::vector<Image> in;
     for (const auto& i : f.in) {
@@ -1117,13 +1178,13 @@ void group(Canvas& cv, const Picture& p) {
     if (p.kind == Picture::kBegin && p.filter) cv.parts.push_back(std::exchange(cv.part, p.at));
     const Rect r = p.filter ? cv.part : intersect(p.at, cv.part);
     const size_t n = r.empty() ? 0 : size_t(r.width());
-    if (p.kind == Picture::kBegin) cv.under.emplace_back(n * (n ? size_t(r.height()) : 0));
-    std::vector<u32>& under = cv.under.back();
+    if (p.kind == Picture::kBegin) cv.under.push_back({Image::of(r), p.opacity, p.filter != nullptr});
+    Image& under = cv.under.back().was;
     const u32 k = static_cast<u32>(std::lround(p.opacity * 256));
     Image made;
     if (p.filter) made = Image::of(r);
     for (i32 y = r.top; n && y < r.bottom; ++y) {
-        u32 *const row = cv.px + size_t(y) * cv.w + r.left, *const saved = under.data() + size_t(y - r.top) * n;
+        u32 *const row = cv.px + size_t(y) * cv.w + r.left, *const saved = under.row(y);
         if (p.kind == Picture::kBegin) {
             std::copy_n(row, n, saved), std::fill_n(row, n, 0);
         } else if (p.filter) {
@@ -1138,20 +1199,82 @@ void group(Canvas& cv, const Picture& p) {
     if (!p.filter) return;
     cv.part = cv.parts.back(), cv.parts.pop_back();
     made = filtered(cv, *p.filter, made);
-    auto put = [&] {
-        const Rect q = intersect(intersect(p.at, cv.part), made.at);
-        for (i32 y = q.top; y < q.bottom && q.right > q.left; ++y) {
-            const u32* const s = made.row(y) + (q.left - made.at.left);
-            u32* const d = cv.px + size_t(y) * cv.w + q.left;
-            for (i32 x = 0; x < q.width(); ++x) d[x] = over_bright(scaled(s[x], k), d[x]);
-        }
-    };
+    auto put = [&] { lay(cv, made, intersect(p.at, cv.part), k); };
     p.cut ? put_within(cv, p, put) : put();
+}
+
+// What is behind a visual, in the pixels of its brush: what is drawn in the window by now, with what the groups that it is in are in
+// front of, and below all of it what the window shows by itself. Outside of the window there is nothing.
+Image seen_behind(Canvas& cv, const Rect& at, const Matrix& m) {
+    Image out = Image::of(at);
+    if (m.a == 1 && !m.b && !m.c && m.d == 1 && cv.under.empty()) {  // as nearly always
+        const i32 dx = i32(std::floor(m.x + .5f)), dy = i32(std::floor(m.y + .5f));
+        const Rect r = intersect({at.left + dx, at.top + dy, at.right + dx, at.bottom + dy}, cv.window);
+        for (i32 y = r.top; y < r.bottom && r.right > r.left; ++y) {
+            const u32* const s = cv.px + size_t(y) * size_t(cv.w);
+            const u32* const o = cv.own ? cv.own->row(y) - cv.own->at.left : nullptr;
+            u32* const d = out.row(y - dy) - at.left - dx;
+            for (i32 x = r.left; x < r.right; ++x) d[x] = o && s[x] >> 24 != 255 ? over_one(s[x], o[x]) : s[x];
+        }
+        return out;
+    }
+    for (i32 j = at.top; j < at.bottom; ++j)
+        for (i32 i = at.left; i < at.right; ++i) {
+            const float u = float(i) + .5f, v = float(j) + .5f;
+            const i32 x = i32(std::floor(u * m.a + v * m.c + m.x)), y = i32(std::floor(u * m.b + v * m.d + m.y));
+            if (x < cv.window.left || x >= cv.window.right || y < cv.window.top || y >= cv.window.bottom) continue;  // nothing
+            u32 p = cv.px[size_t(y) * cv.w + x];
+            bool alone = false;
+            for (size_t k = cv.under.size(); k-- && !(alone = cv.under[k].alone);) {
+                const auto& [was, opacity, _] = cv.under[k];
+                if (x < was.at.left || x >= was.at.right || y < was.at.top || y >= was.at.bottom) continue;
+                p = over_one(scaled(p, u32(std::lround(opacity * 256))), was.row(y)[x - was.at.left]);
+            }
+            if (cv.own && !alone) p = over_one(p, cv.own->row(y)[x - cv.own->at.left]);
+            out.row(j)[i - at.left] = p;
+        }
+    return out;
+}
+
+// What an effect brush makes of its sources, where the visual is.
+void brushed(Canvas& cv, const Picture& p) {
+    Brushed& b = *p.brushed;
+    std::vector<Image> from;
+    for (const auto& s : b.from) {
+        if (s.behind) {
+            from.push_back(seen_behind(cv, s.at, p.m));
+            continue;
+        }
+        Image now = Image::of(s.at);
+        Canvas own{now.px.data(), s.at.width(), s.at.height(), cv.now};
+        own.part = {0, 0, own.w, own.h};
+        if (!s.at.empty()) put_all(own, s.pictures);
+        from.push_back(std::move(now));
+    }
+    Image made = b.effect.run(from, b.at, b.across, b.down);
+    if (made.at.empty()) return;
+    auto over = [](u32 c) { return std::max({c & 0xFF, c >> 8 & 0xFF, c >> 16 & 0xFF}) > c >> 24; };
+    const bool bright = std::any_of(made.px.begin(), made.px.end(), over);  // colours that there are not with that alpha
+    Picture now = p;
+    now.brushed = nullptr;
+    const auto [l, t, r, d] = made.at;
+    now.from = {p.to.l - float(l), p.to.t - float(t), p.to.r - float(l), p.to.b - float(t)};
+    now.frame = std::make_shared<const Frame>(Frame{.width = r - l, .height = d - t, .pixels = std::move(made.px)});
+    auto put_it = [&] {
+        if (!bright) return put(cv, now);
+        const Rect at = intersect(p.at, cv.part);
+        lay(cv, aside(cv, at, [&] { put(cv, now); }), at, 256);
+    };
+    p.cut ? put_within(cv, p, put_it) : put_it();
 }
 
 void put_all(Canvas& cv, const std::vector<Picture>& all, size_t first) {
     for (size_t i = first; i < all.size(); ++i) {
         const Picture& p = all[i];
+        if (p.kind == Picture::kShown && p.brushed) {
+            if (!intersect(p.at, cv.part).empty()) brushed(cv, p);
+            continue;
+        }
         if (p.kind == Picture::kShown) {
             p.cut ? put_within(cv, p, [&] { put(cv, p); }) : put(cv, p);
             continue;
@@ -1359,8 +1482,76 @@ void surface(Canvas& cv, const Resource& r, const Box& part, const Box& to, cons
     });
 }
 
+void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity, bool inverts);
+
+// The same with an effect brush.
+void paint_effect(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity) {
+    auto l = b.ref(effects::List), values = b.ref(effects::Values);
+    u32 n = 0;
+    const u8* p = l ? l->bytes(list::Section, list::Offset, list::Size, n) : nullptr;
+    auto out = std::make_shared<Brushed>();
+    Effect& e = out->effect;
+    if (!p || !m.flat() || !e.read({p, n})) return;
+    for (u32 i = 0; values && i < e.names.size(); ++i)
+        if (auto v = values->buffers.find(i); v != values->buffers.end()) {
+            std::vector<float> now(v->second.size() / 4);
+            std::memcpy(now.data(), v->second.data(), now.size() * 4);
+            const u32 type = e.names[i].type, count = type == 0x12 ? 1 : type == 0x23 ? 2 : type == 0x34 ? 3 : type == 0x68 ? 6 : 4;
+            e.set(i, std::span(now).first(std::min(now.size(), size_t(count))));
+        }
+    // In pixels as large as the window's, whatever turns them.
+    const float across = out->across = std::hypot(m.a, m.b), down = out->down = std::hypot(m.c, m.d);
+    if (!(across > 1e-4f && down > 1e-4f)) return;
+    const Matrix turned{m.a / across, m.b / across, m.c / down, m.d / down, m.x, m.y};
+    const float det = turned.a * turned.d - turned.b * turned.c;
+    if (!(std::fabs(det) > 1e-4f)) return;
+    const Matrix back{turned.d / det, -turned.b / det, -turned.c / det, turned.a / det, (m.y * turned.c - m.x * turned.d) / det,
+                      (m.x * turned.b - m.y * turned.a) / det};
+    auto around = [](const Box& q) { return Rect{i32(std::floor(q.l)), i32(std::floor(q.t)), i32(std::ceil(q.r)), i32(std::ceil(q.b))}; };
+    const float reach = e.reach() * std::max(across, down) + 2;
+    auto with = [&](Box q) { return Box{q.l - reach, q.t - reach, q.r + reach, q.b + reach}; };
+    const Box all{0, 0, w * across, h * down};
+    const Box seen = within(all, with(moved(clip, back)));  // no more of it than can be seen
+    if (seen.empty() || seen.r - seen.l > 16384 || seen.b - seen.t > 16384) return;
+    out->at = around(seen);
+    Rect behind;
+    for (u32 i = 0; i < e.sources; ++i) {
+        Brushed::Source& s = out->from.emplace_back();
+        s.at = out->at;
+        auto of = b.ref(effects::Source | i);
+        if (!of) continue;
+        if (of->type == kBackdropBrush) {
+            s.behind = true;
+            const Box q = moved({float(s.at.left), float(s.at.top), float(s.at.right), float(s.at.bottom)}, turned);
+            behind = intersect(around(q), cv.window);
+            continue;
+        }
+        const bool whole = e.whole(i);
+        if (whole) s.at = around({0, 0, w, h});
+        if (s.at.empty() || s.at.width() > 8192 || s.at.height() > 8192) return;
+        Canvas own{nullptr, s.at.width(), s.at.height(), cv.now};
+        own.smooth = cv.smooth;
+        Matrix to{whole ? 1 : across, 0, 0, whole ? 1 : down, float(-s.at.left), float(-s.at.top)};
+        paint(own, *of, w, h, to, {0, 0, float(own.w), float(own.h)}, 1, false);
+        cv.moves |= own.moves;
+        if (whole) {  // it goes on from where its picture ends
+            Rect there;
+            for (const Picture& k : own.all) there = unite(there, k.at);
+            s.at = there;
+            for (Picture& k : own.all) {
+                k.m.x -= float(there.left), k.m.y -= float(there.top);
+                k.clip = {0, 0, float(there.width()), float(there.height())};
+                k.at = {k.at.left - there.left, k.at.top - there.top, k.at.right - there.left, k.at.bottom - there.top};
+            }
+        }
+        s.pictures = std::move(own.all);
+    }
+    picture(cv, {.to = all, .m = turned, .clip = clip, .opacity = opacity, .brushed = out, .behind = behind});
+}
+
 // Paints a rectangle of that size with a brush. The clip is inside of it.
 void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity, bool inverts) {
+    if (b.type == kEffectBrush) return paint_effect(cv, b, w, h, m, clip, opacity);
     const auto cut = b.type == kNineGrid ? b.ref(nine::Source) : nullptr;  // another brush, whose picture this one cuts up
     const Resource& of = cut ? *cut : b;
     const auto s = of.type == kSurfaceBrush ? of.ref(brush::Surface) : nullptr;
@@ -1369,7 +1560,11 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     auto byte = [](float v) { return u32(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
     const u32 one = byte(q[3]) << 24 | byte(q[0] * q[3]) << 16 | byte(q[1] * q[3]) << 8 | byte(q[2] * q[3]);
     if (!s && inverts) return picture(cv, {.colour = one, .inverts = true, .to = clip, .clip = clip, .opacity = opacity});
-    auto draw = [&](const Box& from, const Box& to) {
+    auto draw = [&](Box from, Box to) {
+        if (const Box in = within(to, {0, 0, w, h}); !(in == to) && !in.empty()) {  // no more than the visual
+            const float x = (from.r - from.l) / (to.r - to.l), y = (from.b - from.t) / (to.b - to.t);
+            from = {from.l + (in.l - to.l) * x, from.t + (in.t - to.t) * y, from.r + (in.r - to.r) * x, from.b + (in.b - to.b) * y}, to = in;
+        }
         if (s) surface(cv, *s, from, to, m, clip, opacity);
         else picture(cv, {.colour = one, .to = to, .m = m, .clip = clip, .opacity = opacity});
     };
@@ -1416,7 +1611,7 @@ std::shared_ptr<Filtered> filter_of(Canvas& cv, const Resource& r, const Matrix&
     auto number = [&](u32 k, float otherwise) { f.n.push_back(cv.of(r, k, otherwise)); };
     auto whole = [&](u32 k, i32 otherwise = 0) { f.n.push_back(float(static_cast<i32>(r.whole(k, otherwise)))); };
     switch (f.type) {
-    case Filter::kAffine: 
+    case Filter::kAffine:
         numbers(6, 8, {1, 0, 0, 1, 0, 0}), whole(4);
         if (const float det = m.a * m.d - m.b * m.c; det != 0) {  // in the units of its visual
             const Matrix own{m.a, m.b, m.c, m.d, 0, 0}, back{m.d / det, -m.b / det, -m.c / det, m.a / det, 0, 0};
@@ -1533,7 +1728,9 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     const float own = each.value_or(1);
     const size_t first = cv.all.size();
     if (v.type == kSprite) {
-        const Box in = within(clip, moved({0, 0, w, h}, m));
+        Box in = moved({0, 0, w, h}, m);
+        if (cv.soft && !on_pixels(in)) in = {in.l - .5f, in.t - .5f, in.r + .5f, in.b + .5f};
+        in = within(clip, in);
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, own, v.whole(vis::Mode, 0) == kInvert);
     }
     if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, own);
@@ -1602,6 +1799,7 @@ bool Channel::draw() {
         const Rect inside{around, around, around + cx, around + cy};
         if (sheet.size() < size_t(wide) * size_t(high)) sheet.resize(size_t(wide) * size_t(high));
         Canvas cv{sheet.data(), wide, high, display_clock()};
+        cv.window = inside;
         visual(cv, *root, {1, 0, 0, 1, float(around), float(around)}, float(cx), float(cy),
                {float(inside.left), float(inside.top), float(inside.right), float(inside.bottom)}, 0);
         moves |= cv.moves;
@@ -1617,6 +1815,30 @@ bool Channel::draw() {
         }
         w->top()->overlays = true;
         cv.part = all || first || w->over_by != id || before->second.around != around ? inside : difference(before->second.all, cv.all);
+        Image own;
+        if (!(w->exstyle() & 0x200000) && std::any_of(cv.all.begin(), cv.all.end(), [](const Picture& p) { return !p.behind.empty(); })) {
+            const Window* top = w->top();
+            own = Image::of(inside), cv.own = &own, g_sees_windows = true;
+            const i32 dx = w->client().left - top->rect().left - around, dy = w->client().top - top->rect().top - around;
+            const Rect there = intersect(inside, {-dx, -dy, top->surf_w - dx, top->surf_h - dy});
+            for (i32 y = there.top; top->surf && y < there.bottom && there.right > there.left; ++y) {
+                const u32* const s = top->surf + size_t(y + dy) * size_t(top->surf_w) + size_t(there.left + dx);
+                u32* const d = own.row(y) + (there.left - inside.left);
+                for (i32 x = 0; x < there.width(); ++x) d[x] = s[x] | 0xFF000000;
+            }
+            if (own.px != before->second.own.px)
+                for (const Picture& p : cv.all) cv.part = p.behind.empty() ? cv.part : unite(cv.part, p.at);
+        }
+        // Where something is different that an effect brush is in front of, all of what it shows can be, and it needs all of what it sees.
+        for (bool more = true; more;) {
+            more = false;
+            for (const Picture& p : cv.all) {
+                if (p.behind.empty() || intersect(unite(p.behind, p.at), cv.part).empty()) continue;
+                const Rect now = unite(cv.part, unite(p.behind, p.at));
+                more |= !same_place(now, cv.part);
+                cv.part = now;
+            }
+        }
         cv.part = intersect(cv.part, inside);
         w->over_by = id;
         // Drawn aside first: only what is different from before goes to the screen.
@@ -1647,11 +1869,8 @@ bool Channel::draw() {
         if (first_put == 0)
             for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cv.w + cv.part.left, cv.part.width(), 0);
         put_all(cv, cv.all, first_put);
-        for (Picture& p : cv.all) {
-            p.frame = nullptr;
-            if (p.filter && p.kind == Picture::kEnd) p.filter->drawn();
-        }
-        before->second = {std::move(cv.all), around};
+        let_go(cv.all);
+        before->second = {std::move(cv.all), around, std::move(own)};
         cv.part = {cv.part.left - around, cv.part.top - around, cv.part.right - around, cv.part.bottom - around};
         Rect r{cx, cy, 0, 0};
         for (i32 y = cv.part.top; y < cv.part.bottom; ++y) {
@@ -1681,7 +1900,9 @@ void redraw(std::shared_ptr<Event> done = nullptr) {
             if (auto s = c.lock()) all.push_back(s);
     }
     bool moves = false;
+    t_drawing = true;
     for (auto& c : all) moves |= c->draw();
+    t_drawing = false;
     std::lock_guard lk(g_mu);
     g_moving = moves;
     if (done) g_done.push_back(std::move(done));
@@ -1733,6 +1954,9 @@ void redraw_soon() {
 
 }  // namespace
 
+void windows_changed() {
+    if (g_sees_windows && !t_drawing) redraw_soon();
+}
 std::shared_ptr<Frame> shown_frame(u64 surface) {
     auto s = object_as<Surface>(surface);
     return s ? s->get() : nullptr;
