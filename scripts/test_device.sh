@@ -83,7 +83,7 @@ if command -v zig >/dev/null; then
     [ -n "${X86:-}" ] || guest atomics
     guest changes
     guest keysecurity -ladvapi32 -municode
-    guest newkey -ladvapi32 -municode
+    guest newkey -ladvapi32
     guest keyrights -ladvapi32 -lntdll
     guest packageid -ladvapi32
     guest handover
