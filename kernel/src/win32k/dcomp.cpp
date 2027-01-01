@@ -46,6 +46,8 @@ enum : u32 {
     // Of Windows.UI.Composition, 26H2 only: the number there and 2000.
     kColourBrush = 2022, kTransform = 2030, kFormula = 2058, kTracker = 2088, kBinding = 2089, kNineGrid = 2111, kProperties = 2122,
     kSprite = 2164, kSurfaceBrush = 2167,
+    // Transforms and groups of them. Those of three dimensions are effects.
+    kMatrix = 2107, kSkew = 2159, kGroup = 2173, kMatrix3 = 2108, kTurn3 = 2135, kScale3 = 2139, kGroup3 = 2172, kMove3 = 2175,
 };
 // 26H2 has other numbers for some of the types, and the same for properties and commands.
 u32 known_type(u32 t) {
@@ -78,7 +80,11 @@ namespace vis { enum : u32 {
 // The anchor is a share of the visual's size; the scale and the angle are around the centre.
 namespace turn { enum : u32 { Anchor = 1, Centre = 2, Angle = 5, Axis = 7, Scale = 8, Matrix = 9 }; }
 // Insets are from the edges of what is clipped: four floats, and each by itself where an edge has its place.
-namespace clip { enum : u32 { Left = 5, Top = 6, Right = 7, Bottom = 8, Insets = 17, IsInset = 21 }; }
+// The two radii of each corner begin at the one of the top left; top right, bottom left and bottom right follow.
+namespace clip { enum : u32 { Left = 5, Top = 6, Right = 7, Bottom = 8, Radii = 9, Insets = 17, IsInset = 21 }; }
+// A matrix is a buffer, 2x3 or 4x4, and its elements from 1 on are numbers that take the place of what is in there.
+namespace matrix { enum : u32 { Buffer = 7, Buffer3 = 17 }; }
+namespace effect { enum : u32 { Opacity = 1, Transform = 3 }; }
 // What a sprite is painted with, and for a brush made of a surface: where in the surface its picture is, in whole numbers (2 is the
 // part of it that has changed). It is shown as large as it is, or as the sprite: exactly, inside of it or around it; what is left
 // over is shared out by the two alignments.
@@ -252,17 +258,54 @@ float Resource::number(u32 k, float otherwise, u64 now, bool& moves) const {
 
 struct Matrix {
     float a = 1, b = 0, c = 0, d = 1, x = 0, y = 0;
+    float p = 0, q = 0, r = 1;  // what the two come to is divided by p * x + q * y + r: how far away it is
+    bool flat() const { return p == 0 && q == 0 && r == 1; }
     // First this, then n.
     Matrix then(const Matrix& n) const {
-        return {a * n.a + b * n.c, a * n.b + b * n.d, c * n.a + d * n.c, c * n.b + d * n.d,
-                x * n.a + y * n.c + n.x, x * n.b + y * n.d + n.y};
+        if (flat() && n.flat())
+            return {a * n.a + b * n.c, a * n.b + b * n.d, c * n.a + d * n.c, c * n.b + d * n.d,
+                    x * n.a + y * n.c + n.x, x * n.b + y * n.d + n.y};
+        return {a * n.a + b * n.c + p * n.x, a * n.b + b * n.d + p * n.y, c * n.a + d * n.c + q * n.x, c * n.b + d * n.d + q * n.y,
+                x * n.a + y * n.c + r * n.x, x * n.b + y * n.d + r * n.y,
+                a * n.p + b * n.q + p * n.r, c * n.p + d * n.q + q * n.r, x * n.p + y * n.q + r * n.r};
     }
+    float det() const { return a * (d * r - q * y) - b * (c * r - q * x) + p * (c * y - d * x); }
     bool operator==(const Matrix&) const = default;
 };
 struct Box {
     float l, t, r, b;
     bool empty() const { return !(l < r && t < b); }
     bool operator==(const Box&) const = default;
+};
+
+// A clip that is no upright rectangle: a shape without dents, in the window's pixels, and the ones it is in.
+struct Cut {
+    struct Point {
+        float x, y;
+        bool operator==(const Point&) const = default;
+    };
+    std::vector<Point> points;
+    std::shared_ptr<const Cut> outer;
+    // The pixels of a row whose middle is inside: from l up to r.
+    void row(i32 y, i32& l, i32& r) const {
+        for (const Cut* c = this; c; c = c->outer.get()) {
+            float from = 1e9f, to = -1e9f;
+            const float at = float(y) + .5f;
+            for (size_t i = 0, n = c->points.size(); i < n; ++i) {
+                const Point &a = c->points[i], &b = c->points[(i + 1) % n];
+                if ((a.y <= at) == (b.y <= at)) continue;
+                const float x = a.x + (b.x - a.x) * (at - a.y) / (b.y - a.y);
+                from = std::min(from, x), to = std::max(to, x);
+            }
+            l = std::max(l, i32(std::ceil(std::clamp(from, -1e6f, 1e6f) - .5f))), r = std::min(r, i32(std::ceil(std::clamp(to, -1e6f, 1e6f) - .5f)));
+        }
+        r = std::max(l, r);
+    }
+    static bool same(const Cut* a, const Cut* b) {
+        for (; a && b && a != b; a = a->outer.get(), b = b->outer.get())
+            if (a->points != b->points) return false;
+        return a == b;
+    }
 };
 
 // One of the pictures that a tree of visuals comes to: `from` of a frame at `to` (local coordinates) through m, or all of one colour.
@@ -274,12 +317,13 @@ struct Picture {
     Matrix m;
     Box clip{};
     float opacity = 1;
+    std::shared_ptr<const Cut> cut;
     Stamp stamp{};
     bool opaque = false;
     Rect at;  // the pixels of the window it can cover
     bool same_but_for_pixels(const Picture& o) const {
         return colour == o.colour && inverts == o.inverts && from == o.from && to == o.to && m == o.m && clip == o.clip && opacity == o.opacity &&
-               opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
+               Cut::same(cut.get(), o.cut.get()) && opaque == o.opaque && stamp.width == o.stamp.width && stamp.height == o.stamp.height;
     }
 };
 
@@ -643,6 +687,8 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                     break;
                 }
                 r->buffers[p[2]].assign(gp<u8>(at + 16), gp<u8>(at + 16) + p[3]);
+                if (r->type == kMatrix || r->type == kMatrix3)
+                    for (u32 i = 1; i <= 16; ++i) r->floats.erase(i), r->moving.erase(i);
                 if (u32 b[3]; r->type == kBinding && r->vector(0, b)) {  // {tracker, tracker, axes}: one resource for all of them
                     auto one = get(b[0]), other = get(b[1]);
                     std::erase_if(bindings, [&](auto& q) { return (q.one == one && q.other == other) || (q.one == other && q.other == one); });
@@ -706,7 +752,34 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
 
 // ---- drawing ------------------------------------------------------------------------------
 
+// Where points are in the window. What is behind the eye is cut off.
+std::vector<Cut::Point> seen_from(const std::vector<Cut::Point>& of, const Matrix& m) {
+    constexpr float kNear = 1e-3f;
+    auto far = [&](const Cut::Point& p) { return m.p * p.x + m.q * p.y + m.r; };
+    std::vector<Cut::Point> out;
+    auto add = [&](const Cut::Point& p) {
+        const float w = std::max(far(p), kNear);
+        out.push_back({(p.x * m.a + p.y * m.c + m.x) / w, (p.x * m.b + p.y * m.d + m.y) / w});
+    };
+    for (size_t i = 0; i < of.size(); ++i) {
+        const Cut::Point &p = of[i], &n = of[(i + 1) % of.size()];
+        const float a = far(p), b = far(n);
+        if (a >= kNear) add(p);
+        if ((a >= kNear) != (b >= kNear)) {
+            const float k = (kNear - a) / (b - a);
+            add({p.x + (n.x - p.x) * k, p.y + (n.y - p.y) * k});
+        }
+    }
+    return out;
+}
+
 Box moved(const Box& q, const Matrix& m) {
+    if (!m.flat()) {
+        Box o{1e9f, 1e9f, -1e9f, -1e9f};
+        for (auto& p : seen_from({{q.l, q.t}, {q.r, q.t}, {q.r, q.b}, {q.l, q.b}}, m))
+            o = {std::min(o.l, p.x), std::min(o.t, p.y), std::max(o.r, p.x), std::max(o.b, p.y)};
+        return o;
+    }
     float px[4] = {q.l, q.r, q.l, q.r}, py[4] = {q.t, q.t, q.b, q.b};
     Box o{1e9f, 1e9f, -1e9f, -1e9f};
     for (int i = 0; i < 4; ++i) {
@@ -724,6 +797,7 @@ struct Canvas {
     u64 now;
     bool moves = false;
     std::vector<Picture> all;
+    std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
     std::vector<u32> line = std::vector<u32>(size_t(w));  // a row of a picture, stretched
     std::vector<i32> column = std::vector<i32>(size_t(w));  // which of its pixels each one is, or -1
@@ -750,9 +824,10 @@ u32 scaled(u32 p, u32 k) {  // k of 256
 }
 
 void picture(Canvas& cv, Picture p) {
-    if (p.to.r <= p.to.l || p.to.b <= p.to.t || std::fabs(p.m.a * p.m.d - p.m.b * p.m.c) < 1e-9f || p.opacity <= 0) return;
+    if (p.to.r <= p.to.l || p.to.b <= p.to.t || !(std::fabs(p.m.det()) >= 1e-9f) || p.opacity <= 0) return;
     p.at = pixels(cv, within(moved(p.to, p.m), p.clip));
     if (p.at.empty()) return;
+    p.cut = cv.cut;
     if (p.frame) p.stamp = p.frame->stamp(), p.opaque = p.frame->opaque;
     cv.all.push_back(std::move(p));
 }
@@ -800,10 +875,10 @@ void put(Canvas& cv, const Picture& p) {
     const auto& [l, t, right, bottom] = p.to;
     const Box &from = p.from, &to = p.to;
     const Matrix& m = p.m;
-    float w = right - l, h = bottom - t, det = m.a * m.d - m.b * m.c;
+    float w = right - l, h = bottom - t, det = m.det();
     u32 k = static_cast<u32>(std::lround(std::min(p.opacity, 1.f) * 256)), solid = f.opaque ? 0xFF000000 : 0;
     float sx = (from.r - from.l) / w, sy = (from.b - from.t) / h;
-    bool plain = m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 && std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f;
+    bool plain = m.flat() && m.a == 1 && m.d == 1 && m.b == 0 && m.c == 0 && std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f;
     if (plain) {
         i32 dx = i32(std::lround(from.l - to.l - m.x)), dy = i32(std::lround(from.t - to.t - m.y));
         x0 = std::max(x0, -dx), x1 = std::min(x1, f.width - dx), y0 = std::max(y0, -dy), y1 = std::min(y1, f.height - dy);
@@ -817,7 +892,7 @@ void put(Canvas& cv, const Picture& p) {
         }
         return;
     }
-    if (m.b == 0 && m.c == 0) {  // upright: a row is stretched once, for all that show it
+    if (m.flat() && m.b == 0 && m.c == 0) {  // upright: a row is stretched once, for all that show it
         for (i32 x = x0; x < x1; ++x) {
             const float u = (float(x) + .5f - m.x) / m.a - to.l;
             const i32 px = i32(from.l + u * sx);
@@ -838,21 +913,47 @@ void put(Canvas& cv, const Picture& p) {
         }
         return;
     }
-    for (i32 y = y0; y < y1; ++y)
-        for (i32 x = x0; x < x1; ++x) {
-            float X = float(x) + .5f - m.x, Y = float(y) + .5f - m.y;
-            float u = (X * m.d - Y * m.c) / det - to.l, v = (Y * m.a - X * m.b) / det - to.t;
-            if (u < 0 || v < 0 || u >= w || v >= h) continue;
-            i32 px = i32(from.l + u * sx), py = i32(from.t + v * sy);
+    // From the window back to the picture, and how far away that is.
+    const Matrix in{(m.d * m.r - m.q * m.y) / det, (m.p * m.y - m.b * m.r) / det, (m.q * m.x - m.c * m.r) / det, (m.a * m.r - m.p * m.x) / det,
+                    (m.c * m.y - m.d * m.x) / det, (m.b * m.x - m.a * m.y) / det, (m.b * m.q - m.p * m.d) / det, (m.p * m.c - m.a * m.q) / det,
+                    (m.a * m.d - m.b * m.c) / det};
+    const Cut shape{seen_from({{l, t}, {right, t}, {right, bottom}, {l, bottom}}, m), nullptr};
+    for (i32 y = y0; y < y1; ++y) {
+        i32 a = x0, b = x1;
+        shape.row(y, a, b);
+        for (i32 x = a; x < b; ++x) {
+            const float X = float(x) + .5f, Y = float(y) + .5f, W = X * in.p + Y * in.q + in.r;
+            const float u = std::clamp((X * in.a + Y * in.c + in.x) / W - l, 0.f, w), v = std::clamp((X * in.b + Y * in.d + in.y) / W - t, 0.f, h);
+            i32 px = std::min(i32(from.l + u * sx), i32(std::ceil(from.r)) - 1), py = std::min(i32(from.t + v * sy), i32(std::ceil(from.b)) - 1);
             if (px < 0 || py < 0 || px >= f.width || py >= f.height) continue;
             u32 s = *cv.read(f, py, px, 1) | solid;
             u32& d = cv.px[size_t(y) * cv.w + x];
             d = over_one(k == 256 ? s : scaled(s, k), d);
         }
+    }
+}
+
+// The same in a shape: what is outside of it stays as it was.
+void put_within(Canvas& cv, const Picture& p) {
+    const Rect r = intersect(p.at, cv.part);
+    if (r.empty()) return;
+    std::vector<u32> before;
+    auto outside = [&](auto&& f) {
+        for (i32 y = r.top; y < r.bottom; ++y) {
+            i32 a = r.left, b = r.right;
+            p.cut->row(y, a, b);
+            u32* const row = cv.px + size_t(y) * cv.w;
+            a = std::min(a, r.right), b = std::clamp(b, a, r.right);
+            f(row + r.left, row + a), f(row + b, row + r.right);
+        }
+    };
+    outside([&](u32* a, u32* b) { before.insert(before.end(), a, b); });
+    put(cv, p);
+    outside([&, at = before.data()](u32* a, u32* b) mutable { std::copy_n(at, b - a, a), at += b - a; });
 }
 
 // w and h: the size of what is transformed.
-Matrix transform_of(const Resource& t, Canvas& cv, float w, float h) {
+Matrix transform_of(const Resource& t, Canvas& cv, float w, float h, int depth = 0) {
     auto n = [&](u32 k, float d = 0) { return cv.of(t, k, d); };
     switch (t.type) {
     case kTranslate: return {1, 0, 0, 1, n(1), n(2)};
@@ -863,6 +964,22 @@ Matrix transform_of(const Resource& t, Canvas& cv, float w, float h) {
     case kRotate: {
         float r = n(1) * 3.14159265f / 180, cx = n(2), cy = n(3), c = std::cos(r), s = std::sin(r);
         return {c, s, -s, c, cx - cx * c + cy * s, cy - cx * s - cy * c};
+    }
+    case kSkew: {
+        const float x = std::tan(n(1) * 3.14159265f / 180), y = std::tan(n(2) * 3.14159265f / 180);
+        return {1, y, x, 1, -n(4) * x, -n(3) * y};
+    }
+    case kMatrix: {
+        float f[6]{1, 0, 0, 1, 0, 0};
+        t.vector(matrix::Buffer, f);
+        return {n(1, f[0]), n(2, f[1]), n(3, f[2]), n(4, f[3]), n(5, f[4]), n(6, f[5])};
+    }
+    case kGroup: {
+        Matrix all;
+        if (auto l = t.lists.find(1); l != t.lists.end() && depth < 16)
+            for (auto& one : l->second)
+                if (one) all = all.then(transform_of(*one, cv, w, h, depth + 1));
+        return all;
     }
     case kTransform: {
         float anchor[2]{}, centre[2]{}, scale[2]{1, 1}, axis[3]{0, 0, 1}, f[16]{1, 0, 0, 0, 0, 1};
@@ -875,6 +992,102 @@ Matrix transform_of(const Resource& t, Canvas& cv, float w, float h) {
     }
     }
     return {};
+}
+
+// In three dimensions, by rows, for a point as a row before it.
+struct Space {
+    float f[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    Space then(const Space& n) const {
+        Space o;
+        for (int i = 0; i < 16; ++i) o.f[i] = f[i / 4 * 4] * n.f[i % 4] + f[i / 4 * 4 + 1] * n.f[4 + i % 4] + f[i / 4 * 4 + 2] * n.f[8 + i % 4] + f[i / 4 * 4 + 3] * n.f[12 + i % 4];
+        return o;
+    }
+    // Of what is flat before it, and flat again behind it.
+    Matrix flat() const {
+        Matrix m{f[0], f[1], f[4], f[5], f[12], f[13], f[3], f[7], f[15]};
+        if (m.p == 0 && m.q == 0 && m.r > 0) m = {m.a / m.r, m.b / m.r, m.c / m.r, m.d / m.r, m.x / m.r, m.y / m.r};
+        return m;
+    }
+};
+Space space_of(const Resource& t, Canvas& cv, float w, float h, int depth = 0) {
+    auto n = [&](u32 k, float d = 0) { return cv.of(t, k, d); };
+    Space o;
+    auto around = [&](u32 k) {  // the centre
+        for (u32 i = 0; i < 3; ++i) {
+            const float c = n(k + i);
+            o.f[12 + i] = c;
+            for (u32 j = 0; j < 3; ++j) o.f[12 + i] -= n(k + j) * o.f[j * 4 + i];
+        }
+    };
+    switch (t.type) {
+    case kMove3: o.f[12] = n(1), o.f[13] = n(2), o.f[14] = n(3); break;
+    case kScale3: o.f[0] = n(1, 1), o.f[5] = n(2, 1), o.f[10] = n(3, 1), around(4); break;
+    case kTurn3: {
+        float x = n(2), y = n(3), z = n(4, 1);
+        const float long_ = std::sqrt(x * x + y * y + z * z), r = n(1) * 3.14159265f / 180, c = std::cos(r), s = std::sin(r), k = 1 - c;
+        if (!(long_ > 0)) return {{}};  // around nothing: nothing is seen
+        x /= long_, y /= long_, z /= long_;
+        o = {{x * x * k + c, x * y * k + z * s, x * z * k - y * s, 0, x * y * k - z * s, y * y * k + c, y * z * k + x * s, 0,
+              x * z * k + y * s, y * z * k - x * s, z * z * k + c, 0, 0, 0, 0, 1}};
+        around(5);
+        break;
+    }
+    case kMatrix3:
+        t.vector(matrix::Buffer3, o.f);
+        for (u32 i = 0; i < 16; ++i) o.f[i] = n(i + 1, o.f[i]);
+        break;
+    case kGroup3:
+        if (auto l = t.lists.find(1); l != t.lists.end() && depth < 16)
+            for (auto& one : l->second)
+                if (one) o = o.then(space_of(*one, cv, w, h, depth + 1));
+        break;
+    default: {
+        const Matrix m = transform_of(t, cv, w, h);
+        o.f[0] = m.a, o.f[1] = m.b, o.f[4] = m.c, o.f[5] = m.d, o.f[12] = m.x, o.f[13] = m.y;
+    }
+    }
+    return o;
+}
+
+// The outline of a rectangle with round corners, or of its one corner `only`. An arc is a Bézier curve, and that
+// is straight pieces, halved until they are about a third of a pixel away from it: Windows draws the same pixels.
+std::vector<Cut::Point> outline(const Box& b, const float (&radii)[8], const Matrix& m, int only = -1) {
+    std::vector<Cut::Point> out;
+    auto corner = [&](int i, float x, float y, float sx, float sy, bool x_first) {
+        const float rx = radii[i * 2], ry = radii[i * 2 + 1];
+        if (!(rx > 0 && ry > 0) || (only >= 0 && only != i)) return out.push_back({x, y});
+        auto along = [](float k) { return (3 * (1 - k) * (1 - .55228475f) + k) * k * k; };
+        auto at = [&](float k) { return Cut::Point{x + sx * rx * along(k), y + sy * ry * along(1 - k)}; };  // 0: at the upright side
+        auto arc = [&](auto& self, float from, float to, int depth) -> void {
+            const Cut::Point a = at(from), c = at(to), mid = at((from + to) / 2);
+            auto p = seen_from({a, c, mid, {(a.x + c.x) / 2, (a.y + c.y) / 2}}, m);
+            if (depth < 8 && p.size() == 4 && std::hypot(p[2].x - p[3].x, p[2].y - p[3].y) > .35f) {
+                self(self, from, (from + to) / 2, depth + 1);
+                return self(self, (from + to) / 2, to, depth + 1);
+            }
+            out.push_back(c);
+        };
+        out.push_back(at(x_first ? 1.f : 0.f));
+        x_first ? arc(arc, 1, 0, 0) : arc(arc, 0, 1, 0);
+    };
+    corner(0, b.l, b.t, 1, 1, false), corner(1, b.r, b.t, -1, 1, true), corner(3, b.r, b.b, -1, -1, false), corner(2, b.l, b.b, 1, -1, true);
+    return out;
+}
+
+// What is seen of a visual by its clip.
+void cut(Canvas& cv, const Box& b, const float (&radii)[8], const Matrix& m, Box& clip) {
+    clip = within(clip, moved(b, m));
+    bool round = false;
+    for (int i = 0; i < 4; ++i) round |= radii[i * 2] > 0 && radii[i * 2 + 1] > 0;
+    if (clip.empty() || (!round && m.flat() && ((m.b == 0 && m.c == 0) || (m.a == 0 && m.d == 0)))) return;
+    auto add = [&](const Box& b, int only) { cv.cut = std::make_shared<const Cut>(Cut{seen_from(outline(b, radii, m, only), m), cv.cut}); };
+    const float w = b.r - b.l, h = b.b - b.t;
+    if (!round || (radii[0] + radii[2] <= w && radii[4] + radii[6] <= w && radii[1] + radii[5] <= h && radii[3] + radii[7] <= h)) return add(b, -1);
+    // Corners that meet: each by itself, with as much room as it takes.
+    for (int i = 0; i < 4; ++i) {
+        const float x = std::max(w, radii[i * 2]), y = std::max(h, radii[i * 2 + 1]);
+        add({i & 1 ? b.r - x : b.l, i & 2 ? b.b - y : b.t, i & 1 ? b.r : b.l + x, i & 2 ? b.b : b.t + y}, i);
+    }
 }
 
 // Calls f(frame, rectangle of the surface, matrix from there into the frame) for all there is of a surface.
@@ -909,7 +1122,7 @@ void pieces(const Resource& r, F&& f) {
             Box where;
             Matrix into;
             std::memcpy(&where, p + at, sizeof where);
-            std::memcpy(&into, p + at + 64, sizeof into);
+            std::memcpy(&into, p + at + 64, 6 * sizeof(float));
             f(t, where, into.then({float(t->width), 0, 0, float(t->height), 0, 0}));
         }
     }
@@ -980,18 +1193,24 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     m.x += x + cv.of(v, vis::OffsetX);
     m.y += y + cv.of(v, vis::OffsetY);
     m = m.then(parent);
+    const auto outer = cv.cut;
+    float radii[8]{};
     if (Box b; v.vector(vis::ClipRect, b)) {
-        clip = within(clip, moved(b, m));
+        cut(cv, b, radii, m, clip);
     } else if (auto r = v.ref(vis::Clip); r && r->type == kRectangleClip) {
         const bool inset = r->whole(clip::IsInset, 0);
         b = inset ? Box{} : kAll;
         r->vector(clip::Insets, b);
         b = {cv.of(*r, clip::Left, b.l), cv.of(*r, clip::Top, b.t), cv.of(*r, clip::Right, b.r), cv.of(*r, clip::Bottom, b.b)};
-        clip = within(clip, moved(inset ? Box{b.l, b.t, w - b.r, h - b.b} : b, m));
+        for (u32 i = 0; i < 8; ++i) radii[i] = cv.of(*r, clip::Radii + i);
+        cut(cv, inset ? Box{b.l, b.t, w - b.r, h - b.b} : b, radii, m, clip);
     }
     opacity *= cv.of(v, vis::Opacity, 1);
-    if (auto e = v.ref(vis::Effect); e && e->type == kEffectGroup) opacity *= cv.of(*e, 1, 1);
-    if (opacity <= 0 || clip.empty()) return;
+    // An effect comes before the clip and the transform. What is in the visual is a flat picture for it.
+    auto e = v.ref(vis::Effect);
+    if (e && e->type == kEffectGroup) opacity *= cv.of(*e, effect::Opacity, 1), e = e->ref(effect::Transform);
+    if (e) m = space_of(*e, cv, w, h).flat().then(m);
+    if (opacity <= 0 || clip.empty()) return static_cast<void>(cv.cut = outer);
     if (v.type == kSprite) {
         const Box in = within(clip, moved({0, 0, w, h}, m));
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, opacity, v.whole(vis::Mode, 0) == kInvert);
@@ -1000,6 +1219,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root) visual(cv, *s->root, m, w, h, clip, opacity, depth + 1);
     for (auto& k : v.children)
         if (k) visual(cv, *k, m, w, h, clip, opacity, depth + 1);
+    cv.cut = outer;
 }
 
 bool Channel::draw() {
@@ -1057,7 +1277,7 @@ bool Channel::draw() {
         size_t first_put = 0;
         if (!cv.all.empty() && !cv.part.empty()) {
             auto& p0 = cv.all[0];
-            if (!p0.inverts && p0.frame && p0.at.left <= cv.part.left && p0.at.top <= cv.part.top &&
+            if (!p0.inverts && !p0.cut && p0.m.flat() && p0.frame && p0.at.left <= cv.part.left && p0.at.top <= cv.part.top &&
                 p0.at.right >= cv.part.right && p0.at.bottom >= cv.part.bottom) {
                 const float pw = p0.to.r - p0.to.l, ph = p0.to.b - p0.to.t;
                 const u32 k = static_cast<u32>(std::lround(std::min(p0.opacity, 1.f) * 256));
@@ -1086,7 +1306,7 @@ bool Channel::draw() {
         if (first_put == 0)
             for (i32 y = cv.part.top; y < cv.part.bottom; ++y) std::fill_n(cv.px + size_t(y) * cx + cv.part.left, cv.part.width(), 0);
         for (size_t i = first_put; i < cv.all.size(); ++i) {
-            put(cv, cv.all[i]);
+            cv.all[i].cut ? put_within(cv, cv.all[i]) : put(cv, cv.all[i]);
             cv.all[i].frame = nullptr;
         }
         before->second = std::move(cv.all);

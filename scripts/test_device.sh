@@ -256,6 +256,7 @@ if command -v zig >/dev/null; then
     guest family -luser32
     guest todesktop -luser32
     guest reframe -luser32 -lgdi32
+    guest visualtransforms -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest layers -luser32 -lgdi32
     guest movingwall -luser32 -lgdi32
     guest deletedresources -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
