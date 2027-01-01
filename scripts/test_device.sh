@@ -32,6 +32,7 @@ if [ ${#names[@]} -eq 0 ]; then
         [[ $n == _* ]] && continue  # helpers that tests call
         [[ $n == imagecow && -z "${X86:-}" ]] && continue  # PE32 image data
         [[ -n "${X86:-}" && ( $n == atomics || $n == answers ) ]] && continue  # these know 64-bit processors and structures only
+        [[ -n "${X86:-}" && $n == compositorclock ]] && continue  # Windows has no clock for 32-bit programs: c0000005 on a computer, too
         [ -f "tests/guest/$n.expected" ] || [ $update = 1 ] || continue
         names+=("$n")
     done
