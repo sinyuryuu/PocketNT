@@ -205,8 +205,7 @@ static void check_loopback() {
 }
 
 // Plays 200 ms of pieces with one value in the middle of each, and tells how loud the stream's meter got.
-static float peak_of(IAudioClient* client, IAudioRenderClient* render, IAudioMeterInformation* meter, float value) {
-    constexpr UINT32 kPiece = 480;
+static float peak_of(IAudioClient* client, IAudioRenderClient* render, IAudioMeterInformation* meter, float value, UINT32 kPiece = 480) {
     float peak = 0;
     for (int sent = 0, tries = 0; sent < 20 && tries < 1000; ++tries) {
         UINT32 pad = 0;
@@ -214,7 +213,7 @@ static float peak_of(IAudioClient* client, IAudioRenderClient* render, IAudioMet
         float* p = nullptr;
         if (pad <= kPiece && SUCCEEDED(render->GetBuffer(kPiece, (BYTE**)&p))) {
             for (UINT32 i = 0; i < 2 * kPiece; ++i) p[i] = 0.02f;
-            p[kPiece] = value;
+            p[480] = value;  // of the first 10 ms
             render->ReleaseBuffer(kPiece, 0);
             ++sent;
         }
@@ -244,15 +243,19 @@ static void check_unwritten() {
     CK(client->Start());
     const float quiet = peak_of(client, render, meter, 0.02f);
     const float loud = peak_of(client, render, meter, 5.0f);
-    const float large = peak_of(client, render, meter, 30000.0f);
-    const float huge = peak_of(client, render, meter, 1.0e8f);
+    const float most = peak_of(client, render, meter, 127.9f);
+    const float absurd = peak_of(client, render, meter, 128.0f);
+    const float huge = peak_of(client, render, meter, -1.0e8f);
     const float not_a_number = peak_of(client, render, meter, NAN);
+    const float longer = peak_of(client, render, meter, 128.0f, 1440);
     const float after = peak_of(client, render, meter, 0.02f);
     client->Stop();
     printf("quiet piece: %s\n", quiet > 0.01f && quiet < 0.03f ? "played" : "wrong");
     printf("piece louder than full scale: %s\n", loud > 4.9f && loud < 5.1f ? "played" : "wrong");
-    printf("piece in the range of 16-bit samples: %s\n", large > 29000 && large < 31000 ? "played" : "wrong");
+    printf("piece up to 127.9 times full scale: %s\n", most > 127 && most < 128 ? "played" : "wrong");
+    printf("piece with 128 times full scale: %s\n", absurd == 0 ? "silent" : "played");
     printf("piece of leftover memory: %s\n", huge == 0 && not_a_number == 0 ? "silent" : "played");
+    printf("the 20 ms after such 10 ms of a piece: %s\n", longer > 0.01f && longer < 0.03f ? "played" : "wrong");
     printf("quiet piece after it: %s\n", after > 0.01f && after < 0.03f ? "played" : "wrong");
     render->Release();
     meter->Release();
