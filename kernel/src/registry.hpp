@@ -94,6 +94,7 @@ bool reg_is_users(const RegNode& n);
 bool reg_is_app_hive(const RegNode& n);
 NTSTATUS reg_rename(RegNode& n, const std::u16string& name);
 NTSTATUS reg_set_security(RegNode& n, const std::string& descriptor);
+void secure_new_key(RegNode& n, u64 sd);  // what a new key gets: of the descriptor that it is made with, if any, and of its parent (nt/security.cpp)
 
 const RegValue* reg_value(RegNode& n, const std::u16string& name);
 NTSTATUS reg_set_value(RegNode& n, const std::u16string& name, u32 type, const u8* data, size_t size);
