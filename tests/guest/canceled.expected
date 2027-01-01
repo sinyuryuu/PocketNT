@@ -1,5 +1,7 @@
 a connection: 00000000
 nothing at a port that announces nothing: waits
+nothing at a port that a wait packet watches: waits
+nothing at a port that can be waited for: c0000001
 nothing at a client's port: c0000001
 
 type/length of what each finds afterwards: 1 a request, 2 an answer, 3 a datagram, 12 canceled
@@ -21,7 +23,7 @@ the server cancels what it has not looked at, 2: 00000103, announced 1; client 1
 the server cancels what it works on, 0: 00000103, the answer c0000703, announced 1; client 12/0; server
 the server cancels what it works on, 1: 00000103, the answer c0000703, announced 1; client 12/0; server
 an answer that wants one, 0: 00000103, announced 1; client 12/0; server 12/0
-an answer that wants one, 1: 00000103, announced 1; client 2/2; server
+an answer that wants one, 1: 00000103, announced 1; client 1/2; server
 a datagram, 0: 00000000, announced 0; client; server 12/0
 a datagram, 2: 00000000, announced 0; client; server 12/0
 a thread waits in the call, nobody has looked, 0: 00000000, the thread gets c0000701, announced 0; client; server 12/0

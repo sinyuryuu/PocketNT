@@ -38,6 +38,8 @@ NTSTATUS NTAPI NtAlpcCancelMessage(HANDLE, ULONG, void*);
 NTSTATUS NTAPI NtAlpcSetInformation(HANDLE, ULONG, void*, ULONG);
 NTSTATUS NTAPI NtAlpcCreateResourceReserve(HANDLE, ULONG, SIZE_T, HANDLE*);
 NTSTATUS NTAPI NtAlpcDeleteResourceReserve(HANDLE, ULONG, HANDLE);
+NTSTATUS NTAPI NtCreateWaitCompletionPacket(HANDLE*, ULONG, OBJECT_ATTRIBUTES*);
+NTSTATUS NTAPI NtAssociateWaitCompletionPacket(HANDLE, HANDLE, HANDLE, void*, void*, NTSTATUS, ULONG_PTR, BOOLEAN*);
 }
 #ifdef _WIN64
 constexpr ULONG MARKS = 0;
@@ -211,6 +213,17 @@ int main() {
     printf("a connection: %08lx\n", s);
     nothing_there("nothing at a port that announces nothing", g_client);
     g_arrivals = CreateIoCompletionPort(INVALID_HANDLE_VALUE, nullptr, 0, 0);
+    // Who waits for a port itself does not change that; that the port was made to be waited for does.
+    HANDLE packet = nullptr, waitable = nullptr;
+    NtCreateWaitCompletionPacket(&packet, GENERIC_ALL, nullptr);
+    if (NTSTATUS bad = NtAssociateWaitCompletionPacket(packet, g_arrivals, g_client, nullptr, nullptr, 0, 0, nullptr)) printf("not watched: %08lx\n", bad);
+    nothing_there("nothing at a port that a wait packet watches", g_client);
+    CloseHandle(packet);
+    PortAttributes to_wait_for;
+    to_wait_for.flags = 0x40000;
+    NtAlpcCreatePort(&waitable, nullptr, &to_wait_for);
+    nothing_there("nothing at a port that can be waited for", waitable);
+    CloseHandle(waitable);
     void* to[2] = {nullptr, g_arrivals};
     s = NtAlpcSetInformation(g_client, 2, to, sizeof to);
     if (s) printf("not announced: %08lx\n", s);

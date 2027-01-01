@@ -114,6 +114,7 @@ constexpr u16 LPC_REQUEST = 1, LPC_REPLY = 2, LPC_DATAGRAM = 3, LPC_PORT_CLOSED 
 constexpr u32 ALPC_MSGFLG_RELEASE_MESSAGE = 0x10000, ALPC_MSGFLG_SYNC_REQUEST = 0x20000,
               ALPC_MSGFLG_WAIT_ALERTABLE = 0x200000;
 constexpr u32 RESERVE = 0x80000000;  // in a message's identity: what follows is not one, but one of the port's reserves
+constexpr u32 WAITABLE_PORT = 0x40000;  // in ALPC_PORT_ATTRIBUTES.Flags: threads and wait packets can wait for it. CoreMessaging.dll's are
 constexpr u32 PORT_INDIRECT_HANDLES = 0x2000000;  // in ALPC_PORT_ATTRIBUTES.Flags
 constexpr u32 ALPC_SYNC_CONNECTION = 0x20000;
 
@@ -813,7 +814,7 @@ NTSTATUS send_message(Port* p, u32 flags, u64 send, u64 attrs, u32& wait_id) {
             wake_self();
             return st2::REQUEST_CANCELED;
         }
-        m->type = flags & ALPC_MSGFLG_SYNC_REQUEST ? LPC_REQUEST : LPC_REPLY;
+        m->type = flags & ALPC_MSGFLG_RELEASE_MESSAGE ? LPC_REPLY : LPC_REQUEST;  // one that can be answered again is a request
     } else {
         // A server that sends to its connection port writes to itself: it wakes one of its threads.
         Port* client = p->kind == Port::Server ? p->peer : p;
@@ -1409,9 +1410,9 @@ NTSYS(NtAlpcSendWaitReceivePort) {
                     result = st2::PORT_DISCONNECTED;
                     return true;
                 }
-                // A port whose messages are announced at a completion port has them fetched, and nobody waits here, whatever the
-                // timeout: another thread may have been faster.
-                if (po->completion) {
+                // A port whose messages are announced, at a completion port or to who waits for the port itself, has them fetched, and
+                // nobody waits here, whatever the timeout: another thread may have been faster.
+                if (po->completion || (p->flags & WAITABLE_PORT)) {
                     result = st::UNSUCCESSFUL;
                     return true;
                 }
