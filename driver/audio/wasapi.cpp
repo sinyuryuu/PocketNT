@@ -731,6 +731,9 @@ struct Properties final : Object<IPropertyStore> {
             v->blob.pBlobData = reinterpret_cast<BYTE*>(f);
             return S_OK;
         }
+        // PKEY_DeviceClass_IconPath. Without one, the volume mixer says that no audio device is installed.
+        if (is({{0x259abffc, 0x50a7, 0x47ce, {0xaf, 0x08, 0x68, 0xc9, 0xa7, 0xd7, 0x33, 0x66}}, 12}))
+            return text(recording ? L"%windir%\\system32\\mmres.dll,-3014" : L"%windir%\\system32\\mmres.dll,-3010");
         return S_OK;  // empty
     }
     HRESULT STDMETHODCALLTYPE SetValue(REFPROPERTYKEY, REFPROPVARIANT) override { return E_ACCESSDENIED; }

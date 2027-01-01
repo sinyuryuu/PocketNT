@@ -18,5 +18,7 @@ Media Foundation: ok
 waveIn: ok
 recorded: 16000 bytes
 volume: 0.50, mute 0; the microphone's: 0.25, mute 1
+icon: %windir%\system32\mmres.dll,-3010
+icon: %windir%\system32\mmres.dll,-3014
 exit code 0
 [exit 0]

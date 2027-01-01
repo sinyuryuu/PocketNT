@@ -285,6 +285,19 @@ static void volume() {
     CK(v->SetMasterVolumeLevelScalar(before, nullptr));
 }
 
+// By which the volume mixer shows a device, or says that there is none.
+static void icons() {
+    static const PROPERTYKEY path = {{0x259abffc, 0x50a7, 0x47ce, {0xaf, 0x08, 0x68, 0xc9, 0xa7, 0xd7, 0x33, 0x66}}, 12};  // PKEY_DeviceClass_IconPath
+    for (EDataFlow flow : {eRender, eCapture}) {
+        IPropertyStore* s;
+        PROPVARIANT v;
+        PropVariantInit(&v);
+        CK(device(flow)->OpenPropertyStore(STGM_READ, &s));
+        CK(s->GetValue(path, &v));
+        printf("icon: %ls\n", v.vt == VT_LPWSTR ? v.pwszVal : L"none");
+    }
+}
+
 int main() {
     setvbuf(stdout, nullptr, _IONBF, 0);
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
@@ -307,6 +320,7 @@ int main() {
     media_foundation(L"C:\\t\\tone.wav");
     wave_in();
     volume();
+    icons();
     DeleteFileW(L"C:\\t\\tone.wav");
     fflush(stdout);
     ExitProcess(0);
