@@ -297,6 +297,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `memorydc` | A memory DC says that it is one, and GDI+ draws on all of its bitmap, the right way up and in its colours, also past the size of the screen |
 | `hiddendc` | The DC of a hidden window: nothing is drawn there, it takes no longer for a large window, and a program that keeps it draws once the window shows |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
+| `across` | Messages with pointers to the windows of another program: structures, texts and numbers, both ways; needs Windows in Traditional Chinese |
 | `carried` | The structures that messages carry, to windows, hooks and back to the sender, in 32-bit programs as well; `GetComboBoxInfo` |
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |
 | `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |
