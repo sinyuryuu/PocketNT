@@ -1188,7 +1188,9 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
     const bool wait_all = (flags & 1) != 0, alertable = (flags & 2) != 0;
     u64 end = ms == 0xFFFFFFFF ? ~0ull : now_ms() + ms;
     std::optional<ObjectWakeup> listen;
-    if (n || alertable) listen.emplace(&q.ev.seq, n ? &objs : nullptr, alertable ? c.th : nullptr);
+    std::optional<MessageWait> one;
+    if (n && !wait_all) one.emplace(c, objs, &q.ev.seq);
+    if ((n && wait_all) || alertable) listen.emplace(&q.ev.seq, n && wait_all ? &objs : nullptr, alertable ? c.th : nullptr);
     static const std::vector<std::shared_ptr<Object>> kNone;
     // A message that another thread sends ends the wait, too, though it is answered here. The shell's thread that is told which
     // folders the desktop and Explorer show starts to watch them only then.
@@ -1199,7 +1201,7 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
         u32 have = ((flags & 4 /*MWMO_INPUTAVAILABLE*/) ? queue_bits(q) : fresh_bits(q)) | sent;
         bool input = (have & mask) != 0;
         if (n && !(wait_all && !input)) {
-            NTSTATUS r = poll_objects(c, objs, wait_all, alertable);
+            NTSTATUS r = one ? one->poll(c, alertable) : poll_objects(c, objs, wait_all, alertable);
             if (r != st::TIMEOUT) return r;
         } else if (alertable) {
             NTSTATUS r = poll_objects(c, kNone, false, true);
@@ -1207,9 +1209,9 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
         }
         // What is there stays new until somebody asks for messages: Lazarus' programs wait, and then ask by a second wait
         // whether there is something to fetch.
-        if (input && !(wait_all && n)) return n;
+        if (input && !(wait_all && n)) return one ? one->end(n) : n;
         u64 t = now_ms();
-        if (t >= end) return 258;
+        if (t >= end) return one ? one->end(258) : 258;
         u64 wait = std::min<u64>(end - t, 1000);
         if (mask & QS_TIMER) wait = timer_wait(q, wait, (flags & 4) ? 0 : q.timers_seen);
         u32 depth = user_unlock_all();
