@@ -282,6 +282,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `fontfile` | The file that a font is from, and how much room Windows wants for its path, as the folder of the fonts asks |
 | `cases` | Files, and keys and values of the registry, are found by names in another case, with letters beyond a to z, and are not made twice; a file is renamed to its own name in another case; programs get capital and small letters, and compare names, as on Windows |
 | `fontcode` | Glyphs whose parts the instructions of their font put in place, with a font that the test makes: each kind of instruction, and programs with faults |
+| `glyphsides` | Where a glyph goes that starts elsewhere in `hmtx` than in its outline, alone and made of others, its widths, and text drawn with it |
 | `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
 | `fontremoval` | Font files that a program adds and takes back: those of Windows stay, others go when they were taken back as often as they were added |
