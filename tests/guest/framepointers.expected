@@ -1,0 +1,24 @@
+can be sized: arrow/0 arrow/0 arrow/0 hand/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 we/1 we/1 ns/1 nwse/1 nesw/1 ns/1 nesw/1 nwse/1 arrow/0 arrow/0 arrow/0 arrow/0
+no pointer of its class: arrow/0 arrow/0 arrow/0 cross/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 we/1 we/1 ns/1 nwse/1 nesw/1 ns/1 nesw/1 nwse/1 arrow/0 arrow/0 arrow/0 arrow/0
+cannot be sized: arrow/0 arrow/0 arrow/0 hand/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0
+a button goes down: arrow/0 arrow/0 arrow/0 hand/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 we/1 we/1 ns/1 nwse/1 nesw/1 ns/1 nesw/1 nwse/1 arrow/0 arrow/0 arrow/0 arrow/0
+no mouse message: arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0
+about no window: cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0 cross/0
+about another that cannot: arrow/0 arrow/0 arrow/0 hand/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0
+about another that can: arrow/0 arrow/0 arrow/0 hand/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 arrow/0 we/1 we/1 ns/1 nwse/1 nesw/1 ns/1 nesw/1 nwse/1 arrow/0 arrow/0 arrow/0 arrow/0
+00000000: we/1 we/1 we/1 we/1 we/1 we/1
+00080000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+00c00000: we/1 we/1 we/1 we/1 we/1 we/1
+00c80000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+00c90000: arrow/0 we/1 arrow/0 arrow/0 arrow/0 arrow/0
+80000000: we/1 we/1 we/1 we/1 we/1 we/1
+80080000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+80c00000: we/1 we/1 we/1 we/1 we/1 we/1
+80c80000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+80c90000: arrow/0 we/1 arrow/0 arrow/0 arrow/0 arrow/0
+40000000: we/1 we/1 we/1 we/1 we/1 we/1
+40080000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+40c00000: we/1 we/1 we/1 we/1 we/1 we/1
+40c80000: arrow/0 we/1 arrow/0 we/1 arrow/0 arrow/0
+40c90000: arrow/0 we/1 arrow/0 arrow/0 arrow/0 arrow/0
+[exit 0]

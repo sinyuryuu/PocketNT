@@ -116,6 +116,17 @@ u32 cursor_shape(u64 h) {
     return ci && ci->res_id >= 32512 && ci->res_id <= 32651 ? ci->res_id : 1;
 }
 
+u64 system_cursor(u32 id) {
+    for (auto& [h, ci] : cursors().all)
+        if (ci.shared && !ci.pid && !ci.icon && ci.res_id == id && ci.res_name.empty() && (ci.module.empty() || ci.module == u"USER32")) return h;
+    // Nothing draws it here, so it needs no picture.
+    CurIcon& ci = new_curicon(0, false);
+    ci.module = u"USER32";
+    ci.res_id = id;
+    ci.shared = true;
+    return ci.h;
+}
+
 u32 pointer_shape() {
     const Input& in = input_state();
     Window* w = window(in.capture);

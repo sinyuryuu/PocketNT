@@ -414,6 +414,7 @@ struct PointerPicture {
     std::vector<u32> bgra;
 };
 bool pointer_picture(PointerPicture& out);  // of the pointer as it is now
+u64 system_cursor(u32 id);      // the handle that LoadCursor gives for an IDC_* number
 i32 icon_pixels(u64 hicon, std::vector<u32>& bgra);  // its width and height, 0 if it has none
 
 // ---- menus (menu.cpp) ---------------------------------------------------------------------
