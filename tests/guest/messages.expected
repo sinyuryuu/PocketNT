@@ -22,13 +22,9 @@ its parent: 1
 msgwait: apc 192/42, object 0
 msgwait: new 0, still 0, seen 258, there 1
 work for a queue that is left: low 0, normal 0, high 0
-told 0: Environment
-told 1: Policy
 told 2: Environment
 told 3: Policy
-told 4: Environment
-told 5: (nothing)
-told 6 times, posted: error 1159
+told 2 times, posted: error 1159
 told 7: Environment
 told 8: Environment
 all have answered: 1
