@@ -214,6 +214,7 @@ std::u16string user32_string(u32 id);
 std::vector<std::pair<u32, std::u16string>> user32_menu(u32 id);
 // An icon of user32.dll, BGRA, of the size that is nearest to the one asked for.
 std::vector<u32> user32_icon(u32 id, i32& size);
+std::vector<u8> user32_data(u32 type, u32 id);  // a resource of user32.dll as it is there
 void fill_message_box_strings(u64 psi);
 void fill_server_brushes(u64 psi, const std::function<u64(u32)>& make_brush);
 
