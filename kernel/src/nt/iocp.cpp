@@ -73,6 +73,7 @@ struct Timer : Object {
     int64_t period_100ns = 0;
     u64 apc_routine = 0, apc_context = 0;
     std::weak_ptr<Thread> apc_thread;
+    Clocked clocked = Clocked::Program;
     bool waitable() const override { return true; }
     bool signaled(Thread*) const override { return state; }
     void consume(Thread*) override {
@@ -136,7 +137,7 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
             continue;
         }
         if (t->armed) {
-            if (t->due <= now) {
+            if (on_tick(t->due, t->clocked) <= now) {
                 t->state = true;
                 changed = true;
                 wake_object(*t);
@@ -155,8 +156,8 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
                     t->armed = false;
                 }
             }
-            if (t->armed && (!has_next || t->due < next)) {
-                next = t->due;
+            if (const auto at = on_tick(t->due, t->clocked); t->armed && (!has_next || at < next)) {
+                next = at;
                 has_next = true;
             }
         }
@@ -570,7 +571,7 @@ static NTSTATUS arm(Call& c, Timer& t, u64 due_ptr, int64_t period_100ns, u64 ap
     t.state = false;
     t.armed = true;
     Clock::time_point due;
-    deadline_of(due_ptr, due);
+    deadline_of(due_ptr, due, true);  // where it is from: a period goes on from there
     t.due = due;
     t.period_100ns = period_100ns;
     t.apc_routine = apc;
@@ -632,10 +633,13 @@ NTSYS(NtCancelTimer) {
 
 NTSYS(NtCreateTimer2) {
     // (TimerHandle, Reserved, ObjectAttributes, Attributes, DesiredAccess)
-    // Attributes: TIMER2 flags; bit 31 asks for a notification timer in the observed callers.
+    // Attributes: 4, exact (EX_TIMER_HIGH_RESOLUTION); 8, those of the thread pool (EX_TIMER_NO_WAKE); bit 31 asks for a notification
+    // timer in the observed callers.
     u32 attrs = c.arg32(3);
     PN_TRACE("    timer2 attributes %x", attrs);
-    return publish(c, c.arg(0), c.arg32(4), c.arg(2), std::make_shared<Timer>(!(attrs & 0x80000000u)));
+    auto t = std::make_shared<Timer>(!(attrs & 0x80000000u));
+    t->clocked = attrs & 4 ? Clocked::Exact : attrs & 8 ? Clocked::Ticks : Clocked::Program;
+    return publish(c, c.arg(0), c.arg32(4), c.arg(2), t);
 }
 
 NTSYS(NtSetTimer2) {

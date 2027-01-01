@@ -337,12 +337,13 @@ using Clock = std::chrono::steady_clock;
 // deadline. Returns false for an infinite wait.
 // SleepEx(INFINITE) asks for the most negative number there is: in nanoseconds it became 0, and the thread that
 // .NET keeps for its timers spun. What is longer than a hundred years is a hundred years.
-bool deadline_of(u64 timeout_ptr, Clock::time_point& out) {
+bool deadline_of(u64 timeout_ptr, Clock::time_point& out, bool as_it_is) {
     if (!timeout_ptr) return false;
     constexpr int64_t longest = 864000000000ll * 36500;
     int64_t t = *gp<int64_t>(timeout_ptr);
     int64_t rel_100ns = t < 0 ? -std::max(t, -longest) : std::max<int64_t>(0, t - static_cast<int64_t>(system_time_100ns()));
     out = Clock::now() + std::chrono::nanoseconds(std::min(rel_100ns, longest) * 100);
+    if (rel_100ns && !as_it_is) out = on_tick(out);
     return true;
 }
 

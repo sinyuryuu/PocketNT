@@ -1,0 +1,35 @@
+as it is
+  Sleep: 64 64 32
+  an event: 64 64 32
+  messages: 64 64 32
+  messages and an event: 64 64 32
+  a port: 64 64 32
+  a condition: 64 64 32
+  select: 64 64 32
+  a timer: 64 64 32
+  an exact timer: often 100 50
+  a timer with a period: 64 64 50
+  a timer of the pool: 64 64 50
+timeBeginPeriod(1)
+  Sleep: often 100 50
+  an event: often 100 50
+  messages: often 100 50
+  messages and an event: often 100 50
+  a port: often 100 50
+  a condition: often 100 50
+  select: often 100 50
+  a timer: often 100 50
+  an exact timer: often 100 50
+  a timer with a period: often 100 50
+  a timer of the pool: 64 64 50
+  a program that it starts: 64 64 32
+  after timeEndPeriod(1): 64 64 32
+timeSetEvent: often 100 50
+no more 0: c0000245, 00000000 156250 5000
+no more 0: c0000245, 00000000 156250 5000
+ask for 5000: 00000000, 00000000 156250 5000
+ask for 20000: 00000000, 00000000 156250 5000
+no more 5000: 00000000, 00000000 156250 5000
+no more 5000: c0000245, 00000000 156250 5000
+the tick count has gone on after a sleep: yes
+[exit 0]

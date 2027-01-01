@@ -35,7 +35,14 @@ std::vector<u8> default_activation_context(const std::u16string& program, u64 ba
 std::shared_ptr<Section> open_image_section(const std::u16string& nt_path, NTSTATUS& status);
 u64 system_time_100ns();
 u64 shown_time_100ns();  // as programs read it: up to a step behind
-bool deadline_of(u64 timeout_ptr, std::chrono::steady_clock::time_point& out);  // of an NT timeout; false: none
+// When a wait with a time limit ends. Windows looks for that when its clock ticks, 64 times a second. A program that has asked for a finer
+// clock (timeBeginPeriod) has one, and a timer can be exact by itself; those of the thread pool never are.
+enum class Clocked { Program, Ticks, Exact };
+constexpr u32 kTick100ns = 156250;
+std::chrono::steady_clock::time_point on_tick(std::chrono::steady_clock::time_point at, Clocked by = Clocked::Program);
+u32 clock_resolution();                 // of this program, in 100 ns
+bool ask_clock_resolution(u32 wanted);  // 0: no more; false: it had not asked
+bool deadline_of(u64 timeout_ptr, std::chrono::steady_clock::time_point& out, bool as_it_is = false);  // of an NT timeout, on a tick unless it is wanted as it is; false: none
 u64 interrupt_time_100ns();
 u32 tick_count();
 // What QueryPerformanceCounter tells: the processor's counter, which ntdll reads by itself. On x64 it is a clock of 10 MHz, and a system call.
@@ -51,6 +58,6 @@ inline u64 performance_counter() {
 }
 #endif
 // In the session's host: keeps the time that programs read from memory. busy: something is going on.
-[[noreturn]] void keep_time(const std::atomic<u32>& microseconds);
+[[noreturn]] void keep_time(const std::atomic<u32>& nanoseconds);
 
 }  // namespace pn

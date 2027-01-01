@@ -96,6 +96,7 @@ if command -v zig >/dev/null; then
     guest snapped -luser32
     guest captured -luser32
     guest resting -luser32
+    guest clockticks -lwinmm -lws2_32 -luser32 -lntdll
     guest setcursor -luser32
     guest guards
     guest layered -lgdi32 -luser32

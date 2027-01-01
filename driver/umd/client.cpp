@@ -1,4 +1,5 @@
 #include "client.hpp"
+#include "../common/moment.hpp"
 
 #include <stdio.h>
 
@@ -89,7 +90,7 @@ void* Client::reserve(u32 size) {
         for (int spins = 0; gpu::kRingSize - (head_ - cached_tail_) < need; ++spins) {
             wake();
             if (lost()) header_->tail = head_, cached_tail_ = head_;  // nobody reads: what is written does not matter
-            else if (spins > 100) Sleep(1);
+            else if (spins > 100) wait_a_moment();
             else YieldProcessor();
             cached_tail_ = __atomic_load_n(&header_->tail, __ATOMIC_ACQUIRE);
         }
