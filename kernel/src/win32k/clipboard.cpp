@@ -318,7 +318,8 @@ void clipboard_set_image(const std::string& line) {
 
 bool clipboard_text(std::u16string& s) {
     ClipItem* i = source(13);
-    u64 obj = i && i->global ? handle_object(i->handle, TYPE_CLIPDATA) : 0;
+    // What came from there does not go back: it would take the place of the same text with its fonts and links.
+    u64 obj = i && i->global && !i->from_phone ? handle_object(i->handle, TYPE_CLIPDATA) : 0;
     if (!obj) return false;
     u64 n = *gp<u64>(obj + 8);
     if (i->format == 13) {
@@ -336,7 +337,7 @@ void clipboard_set_text(const std::u16string& s) {
     clip().owner = 0;
     auto* i = shm_new<ClipItem>();
     i->format = 13;
-    i->global = true;
+    i->global = i->from_phone = true;
     i->handle = mem_handle(s.c_str(), (s.size() + 1) * 2);
     put(i);
     announce();
