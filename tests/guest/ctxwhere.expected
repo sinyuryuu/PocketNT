@@ -1,0 +1,19 @@
+computes, runs on          1, error 0, same kinds 1: reporting request
+computes                   1, error 0, same kinds 1: reporting request
+computes, not asked        1, error 0, same kinds 1:
+computes, only control     1, error 0, same kinds 1: reporting request
+computes, service given    1, error 0, same kinds 1: reporting request
+computes, exception given  1, error 0, same kinds 1: reporting request
+computes, all given        1, error 0, same kinds 1: reporting request
+computes, only reporting   1, error 0, same kinds 1:
+computes, only service     1, error 0, same kinds 1:
+waits                      1, error 0, same kinds 1: reporting request service
+waits, not asked           1, error 0, same kinds 1:
+waits, runs on             1, error 0, same kinds 1: reporting request service
+sleeps                     1, error 0, same kinds 1: reporting request service
+suspended itself           1, error 0, same kinds 1: reporting request service
+did not start              1, error 0, same kinds 1: reporting request exception
+the caller                 1, error 0, same kinds 1: reporting request service
+the caller, not asked      1, error 0, same kinds 1:
+waits, resumed             1, error 0, same kinds 1: reporting request service
+[exit 0]

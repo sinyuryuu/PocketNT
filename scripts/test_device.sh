@@ -259,6 +259,7 @@ if command -v zig >/dev/null; then
     guest folders -lshell32 -lole32 -luuid
     guest records -lole32 -loleaut32 -luuid
     guest contexts -luser32
+    guest ctxwhere
     guest packet -luser32
     guest typing -luser32
     guest scrolling -luser32
