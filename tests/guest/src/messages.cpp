@@ -48,6 +48,7 @@ static void CALLBACK answered(HWND w, UINT msg, ULONG_PTR data, LRESULT result) 
 }
 
 // Settings that have changed are told to all windows, with a text, by programs that do not wait and may end right after.
+// To one window that is refused, as posting is.
 static int g_told;
 static LRESULT CALLBACK told_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_SETTINGCHANGE && wp >= 700 && wp < 710) {
@@ -94,7 +95,7 @@ static void listen() {
     WaitForSingleObject(pi.hProcess, 20000);  // it has ended before anything is read
     DWORD code = 0;
     GetExitCodeProcess(pi.hProcess, &code);
-    for (int i = 0; i < 50 && g_told < 6; ++i) {
+    for (int i = 0; i < 50 && g_told < 2; ++i) {
         MSG m;
         while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&m);
         Sleep(10);
