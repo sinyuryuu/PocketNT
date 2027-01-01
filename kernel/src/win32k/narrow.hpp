@@ -27,11 +27,20 @@ public:
         static constexpr Field kBar[] = {{0, 0, 4}, {8, 4, 4}, {0x10, 8, 4}};
         static constexpr Field kBarItem[] = {{0, 0, 0x14}, {0x18, 0x14, 4}, {0x20, 0x18, 4}, {0x28, 0x1C, 0x10}, {0x38, 0x2C, 4},
                                              {0x40, 0x30, 4}, {0x48, 0x34, 4}, {0x50, 0x38, 4}, {0x58, 0x3C, 0x38}};
+        static constexpr Field kHelp[] = {{0, 0, 0xC}, {0x10, 0xC, 4}, {0x18, 0x10, 4}, {0x20, 0x14, 8}};
+        static constexpr Field kMsg[] = {{0, 0, 4}, {8, 4, 4}, {0x10, 8, 4}, {0x18, 0xC, 4}, {0x20, 0x10, 0xC}};
+        static constexpr Field kNextMenu[] = {{0, 0, 4}, {8, 4, 4}, {0x10, 8, 4}};
+        static constexpr Field kCombo[] = {{4, 4, 0x24}, {0x28, 0x28, 4}, {0x30, 0x2C, 4}, {0x38, 0x30, 4}};
         auto use = [&](const Field* f, size_t n, u32 size, bool back) {
             narrow_ = heap_alloc(size);
             for (size_t i = 0; i < n; ++i) std::memcpy(gp<void>(narrow_ + f[i].to), gp<void>(lp + f[i].from), f[i].size);
             fields_ = f, count_ = back ? n : 0;
             lp = narrow_;
+        };
+        // Those that say their size say that of the 32-bit one.
+        auto sized = [&](u32 wide, u32 narrow) {
+            const u32 size = *gp<u32>(wide_);
+            *gp<u32>(narrow_) = size == wide ? narrow : size;
         };
         switch (msg) {
         case 0x01: case 0x81: use(kCreate, std::size(kCreate), 0x30, false); break;  // WM_CREATE, WM_NCCREATE
@@ -45,6 +54,10 @@ public:
         case 0x92: use(kBarItem, std::size(kBarItem), 0x74, false); break;
         case 0x220: use(kChild, std::size(kChild), 0x24, false); break;  // WM_MDICREATE
         case 0x4A: use(kCopy, std::size(kCopy), 0xC, false); break;
+        case 0x53: use(kHelp, std::size(kHelp), 0x1C, false), sized(0x28, 0x1C); break;  // WM_HELP
+        case 0x87: use(kMsg, std::size(kMsg), 0x1C, false); break;  // WM_GETDLGCODE
+        case 0x164: use(kCombo, std::size(kCombo), 0x34, true), sized(0x40, 0x34); break;  // CB_GETCOMBOBOXINFO
+        case 0x213: use(kNextMenu, std::size(kNextMenu), 0xC, true); break;  // WM_NEXTMENU
         }
     }
     ~Narrow() {

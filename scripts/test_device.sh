@@ -175,6 +175,8 @@ if command -v zig >/dev/null; then
     guest dpiagain tests/guest/src/dpiagain.rc
     guest live_dpi -lgdi32 -luser32
     guest winhooks -luser32
+    guest carried -luser32
+    guest helpkey -luser32
     guest focus -luser32
     guest ownclass -luser32
     guest notifyformat -luser32 -lcomctl32

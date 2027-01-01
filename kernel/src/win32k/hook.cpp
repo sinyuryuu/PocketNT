@@ -9,6 +9,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <utility>
 
 #include "../boot.hpp"
@@ -16,6 +17,7 @@
 #include "../nls.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "narrow.hpp"
 #include "window.hpp"
 
 namespace pn::win32k {
@@ -129,14 +131,14 @@ struct AnsiCreate32 {
     }
 };
 
-class Narrow {
+class NarrowHook {
     HeapBlock room{64}, text[2];
     enum { None, Create, Message } kind = None;
     u64 wide = 0;
 
 public:
     u64 lp;
-    Narrow(i32 type, u32 code, u64 from) : wide(from), lp(from) {
+    NarrowHook(i32 type, u32 code, u64 from) : wide(from), lp(from) {
         if (!from) return;
         u32* to = gp<u32>(room.p);
         if (type == WH_CBT && code == HCBT_CREATEWND) {
@@ -213,8 +215,11 @@ u64 call_one(Call& c, const WindowHook& h, const HookCall& a) {
         u32 second, pad;
         u64 third, fourth, extra, pfn;
     } in{};
-    if (type == WH_CALLWNDPROC || type == WH_CALLWNDPROCRET)
-        in = {a.pwnd, a.code, 0, a.wp, a.lp, proc, client_pfn(c, type == WH_CALLWNDPROC ? PFN_HookCwp : PFN_HookCwpRet, h.ansi)};
+    u64 lp = a.lp;
+    std::optional<Narrow> narrow;  // what the message carries, as the window gets it
+    if (type == WH_CALLWNDPROC || type == WH_CALLWNDPROCRET) narrow.emplace(a.code, a.wp, lp);
+    if (narrow)
+        in = {a.pwnd, a.code, 0, a.wp, lp, proc, client_pfn(c, type == WH_CALLWNDPROC ? PFN_HookCwp : PFN_HookCwpRet, h.ansi)};
     else
         in = {(a.code & 0xFFFF) | u32(type) << 16, static_cast<u32>(a.wp), 0, a.lp, proc, 0, client_pfn(c, PFN_DispatchHook, h.ansi)};
     std::unique_ptr<AnsiCreate> ansi;
@@ -276,7 +281,7 @@ u64 first_hook(Call& c, i32 type, const HookCall& a) {
     if (!n) return 0;
     WindowHook h = *n;  // the hook may be gone when it returns
     if (g_wow && type != WH_CALLWNDPROC && type != WH_CALLWNDPROCRET) {
-        const Narrow narrow(type, a.code, a.lp);
+        const NarrowHook narrow(type, a.code, a.lp);
         HookCall b = a;
         b.lp = narrow.lp;
         const u64 r = call_one(c, h, b);

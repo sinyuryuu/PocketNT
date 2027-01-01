@@ -20,6 +20,6 @@ fi
 xcrun stapler staple -q "$app"
 xcrun stapler validate -q "$app"
 rm "$zip"
-ditto -c -k --keepParent "$app" "$zip"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
 spctl --assess --type execute --verbose "$app"
 echo "[notary] $app, $zip"

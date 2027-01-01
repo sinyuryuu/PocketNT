@@ -81,6 +81,10 @@ static void anonymous() {
 
 // A token for the first thread of a child, as Chromium gives one to each of its children. This thread stays who it is: the thread
 // pool, which looks at the TEB for that, would not wait for anything any more.
+static void CALLBACK signals(void* event, BOOLEAN) {
+    SetEvent(event);
+}
+
 static void for_child(HANDLE token) {
     wchar_t self[MAX_PATH], line[400];
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -95,7 +99,7 @@ static void for_child(HANDLE token) {
     HANDLE t = nullptr;
     const BOOL mine = OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &t);
     SetLastError(0);
-    const BOOL waits = RegisterWaitForSingleObject(&wait, pi.hProcess, [](void* e, BOOLEAN) { SetEvent(e); }, ended, INFINITE, WT_EXECUTEONLYONCE);
+    const BOOL waits = RegisterWaitForSingleObject(&wait, pi.hProcess, signals, ended, INFINITE, WT_EXECUTEONLYONCE);
     const DWORD error = GetLastError();
     ResumeThread(pi.hThread);
     printf("a token for a child: started %d, given %d, mine %d; waits for it %d (error %lu), ended %d\n", started, given, mine, waits, error,

@@ -1,0 +1,22 @@
+WM_HELP: second-hook first-hook window, answer 7
+WM_GETDLGCODE: second-hook first-hook window, answer 7
+WM_NEXTMENU: second-hook first-hook window, answer 7, the sender has the changes
+CB_GETCOMBOBOXINFO: second-hook first-hook window, answer 7, the sender has the changes
+WM_GETMINMAXINFO: second-hook first-hook window, answer 7, the sender has the changes
+WM_STYLECHANGING: second-hook first-hook window, answer 7, the sender has the changes
+WM_SIZING: second-hook first-hook window, answer 7, the sender has the changes
+WM_NCCALCSIZE: second-hook first-hook window, answer 7, the sender has the changes
+WM_WINDOWPOSCHANGING: second-hook first-hook window, answer 7, the sender has the changes
+WM_WINDOWPOSCHANGED: second-hook first-hook window, answer 7
+WM_DRAWITEM: second-hook first-hook window, answer 7
+WM_MEASUREITEM: second-hook first-hook window, answer 7, the sender has the changes
+WM_DELETEITEM: second-hook first-hook window, answer 7
+WM_COMPAREITEM: second-hook first-hook window, answer 7
+a window that is made:
+  hook: WM_NCCREATE 11,12 130x140, its parameter 77, the instance 1
+  hook: WM_CREATE 11,12 130x140, its parameter 77, the instance 1
+  hook: WM_WINDOWPOSCHANGED 21,22 230x240, the window 1
+GetComboBoxInfo: 1, the size 1, itself 1, its edit control 1, its list 1
+  with a wrong size: 0, error 87
+  of no window: 0, error 1400
+[exit 0]
