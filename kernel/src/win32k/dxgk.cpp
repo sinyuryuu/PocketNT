@@ -1185,11 +1185,12 @@ u32 frames_shown(u32 limit) {
 // before it. Such a service has a DC among its arguments, those of user32 that draw may have a window instead: the frame's window,
 // one inside it, or one around it that draws over its children. Other windows are drawn on without a wait.
 bool frame_coming(Call& c, const char* service) {
-    if (service && display().direct_flip.hwnd && (!std::strcmp(service, "NtGdiBitBlt") || !std::strcmp(service, "NtGdiStretchBlt"))) {
+    const bool prints = service && !std::strcmp(service, "NtUserPrintWindow");
+    if (service && display().direct_flip.hwnd && (prints || !std::strcmp(service, "NtGdiBitBlt") || !std::strcmp(service, "NtGdiStretchBlt"))) {
         // From the screen, or from a window of another program: its frame may be with the display only.
-        const auto from = gdi_get_as<Dc>(c.arg(5), GDI_DC);
-        bool reads = from && from->surface && from->surface->external;
-        if (Window* const w = reads && from->hwnd ? window(from->hwnd) : nullptr; w && w != desktop()) {
+        const auto from = prints ? nullptr : gdi_get_as<Dc>(c.arg(5), GDI_DC);
+        bool reads = prints ? window(c.arg(0)) != nullptr : from && from->surface && from->surface->external;
+        if (Window* const w = !reads ? nullptr : window(prints ? c.arg(0) : from->hwnd); w && w != desktop()) {
             Window* shown = window(display().direct_flip.hwnd);
             while (shown && shown != w) shown = shown->parent();
             reads = shown;
@@ -1343,10 +1344,11 @@ NTSYS(NtGdiDdDDIPresent) {
     if (beside.right > to.right || beside.bottom > to.bottom)
         for (u32 i = 0; i < 3; ++i) color = color << 8 | static_cast<u32>(std::clamp(gp<float>(p + 0x1E4)[i], 0.0f, 1.0f) * 255 + 0.5f);
     // By value: a frame that comes later is shown after this call has returned. src keeps its memory until then.
-    auto show = [src, b, hwnd = w->hwnd, to, from, beside, color, rgba = rgba || was_direct] {
+    auto show = [src, b, hwnd = w->hwnd, to, from, beside, color, rgba = rgba || was_direct, flips = *gp<u32>(p + 0x168) == 2] {
         UserGuard lock;
         Window* w = window(hwnd);
         if (!w) return;  // closed meanwhile
+        if (flips) ++w->flips;
         u64 h = window_dc(w, false);
         if (auto d = dc_get(h)) {
             put_frame(*d, to, *b, from, rgba);

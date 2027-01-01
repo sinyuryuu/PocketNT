@@ -502,19 +502,7 @@ void blend_window(Window* w, const Rect& r0) {
 }
 
 // What DirectComposition shows on top of a window and the windows in it.
-void lay_over(Window* w, const Rect& r0) {
-    Rect r = intersect(r0, w->client());
-    if (r.empty() || !w->visible()) return;
-    const Rect at = w->client();
-    if (w->over)
-        for (i32 y = r.top; y < std::min(r.bottom, at.top + w->over_h); ++y) {
-            const u32* from = w->over + size_t(y - at.top) * w->over_w + (r.left - at.left);
-            over_row(frame_pixels() + size_t(y) * g_to.w + r.left, from, std::min(r.right, at.left + w->over_w) - r.left);
-        }
-    std::vector<Window*> kids;
-    for (Window* k = w->first_child(); k; k = k->next()) kids.push_back(k);
-    for (size_t i = kids.size(); i-- > 0;) lay_over(kids[i], r);
-}
+void lay_over(Window* w, const Rect& r) { lay_over(w, r, frame_pixels(), g_to.w, 0, 0); }
 
 // A window without a bitmap of its own that has layers: from the lowest child to the highest, each with its picture and its visuals.
 void show_layers(Window* w, const Rect& r0) {

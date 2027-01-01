@@ -5,6 +5,7 @@
 #include "../boot.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
+#include "blend.hpp"
 #include "draw.hpp"
 #include "window.hpp"
 
@@ -431,6 +432,127 @@ NTSYS(NtUserUpdateWindow) {
     Window* w = window(c.arg(0));
     if (!w) return 0;
     update_now(c, w);
+    return 1;
+}
+
+void lay_over(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) {
+    const Rect at = w->client(), r = intersect(r0, at);
+    if (r.empty() || !w->visible()) return;
+    if (w->over)
+        for (i32 y = r.top; y < std::min(r.bottom, at.top + w->over_h); ++y) {
+            const u32* from = w->over + size_t(y - at.top) * w->over_w + (r.left - at.left);
+            over_row(to + size_t(y - top) * pitch + (r.left - left), from, std::min(r.right, at.left + w->over_w) - r.left);
+        }
+    std::vector<Window*> kids;
+    for (Window* k = w->first_child(); k; k = k->next()) kids.push_back(k);
+    for (size_t i = kids.size(); i-- > 0;) lay_over(kids[i], r, to, pitch, left, top);
+}
+
+// The program of w, which may be another one, paints all of it again, and the windows in it; this waits for that, however long it takes.
+static void paint_again(Call& c, Window* w) {
+    if (w->dead || !really_visible(w)) return;
+    if (!w->update.empty()) send_message(c, w, 0x0F /*WM_PAINT*/, 0, 0);
+    else if (w->ncpaint) paint_frame(c, w);
+    if (w->dead) return;
+    std::vector<Window*> kids;
+    for (Window* k = w->first_child(); k; k = k->next()) kids.push_back(k);
+    for (Window* k : kids) paint_again(c, k);
+}
+
+// The frames of swap chains that flip are in the window's picture with what the program paints, which would cover them.
+struct KeptFrame {
+    u64 hwnd;
+    u32 flips;
+    Rect at;
+    std::vector<u32> pixels;
+};
+static void keep_frames(Window* w, std::vector<KeptFrame>& kept) {
+    if (!really_visible(w)) return;
+    const Window* t = w->canvas();
+    const Rect& o = t->rect();
+    const Rect at = intersect(w->client(), Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h});
+    if (w->flips && t->surf && !at.empty()) {
+        KeptFrame f{w->hwnd, w->flips, at, {}};
+        for (i32 y = at.top; y < at.bottom; ++y) {
+            const u32* row = t->surf + size_t(y - o.top) * t->surf_w + (at.left - o.left);
+            f.pixels.insert(f.pixels.end(), row, row + at.width());
+        }
+        kept.push_back(std::move(f));
+    }
+    for (Window* k = w->first_child(); k; k = k->next()) keep_frames(k, kept);
+}
+static void put_back(const KeptFrame& f) {
+    Window* w = window(f.hwnd);
+    if (!w || w->flips != f.flips || !really_visible(w)) return;  // there is a later one
+    Window* t = w->canvas();
+    const Rect o = t->rect(), at = intersect(w->client(), Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h});
+    if (!t->surf || at.left != f.at.left || at.top != f.at.top || at.width() != f.at.width() || at.height() != f.at.height()) return;
+    for (i32 y = at.top; y < at.bottom; ++y)
+        std::copy_n(f.pixels.data() + size_t(y - at.top) * at.width(), at.width(), t->surf + size_t(y - o.top) * t->surf_w + (at.left - o.left));
+    damage(at);
+}
+
+// NtUserPrintWindow(hwnd, hdc, flags): PW_CLIENTONLY 1, PW_RENDERFULLCONTENT 2. The window gets no WM_PRINT; it paints itself again,
+// and a copy of it goes to the DC. Without the second flag that is what the window's own bitmap has; with it, what the screen shows
+// of the window if nothing covers it. The picture goes to the corner of a bitmap, whatever the DC's origin and clip region are. A
+// window that does not show has no picture.
+NTSYS(NtUserPrintWindow) {
+    const u32 flags = c.arg32(2);
+    if (flags & ~3u) {
+        set_last_error(c, 87);  // ERROR_INVALID_PARAMETER
+        return 0;
+    }
+    const u64 hwnd = c.arg(0), hdc = c.arg(1);
+    Window* w = window(hwnd);
+    if (!w) {
+        set_last_error(c, 1400);  // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    }
+    if (w == desktop() || !dc_get(hdc)) return 0;
+    const bool shows = really_visible(w);
+    if (shows) {
+        std::vector<KeptFrame> kept;
+        keep_frames(w, kept);
+        invalidate(w, nullptr, true, true);
+        paint_again(c, w);
+        for (const KeptFrame& f : kept) put_back(f);
+        w = window(hwnd);
+    }
+    const auto d = dc_get(hdc);  // the programs ran meanwhile
+    if (!w || !d) return 0;
+    const Rect at = flags & 1 ? w->client() : w->rect();
+    if (at.empty()) return !(flags & 2);
+
+    Window* t = w->canvas();
+    const Rect o = t->rect();
+    auto picture = std::make_shared<Bitmap>();
+    picture->width = at.width(), picture->height = at.height();
+    picture->pixels.resize(size_t(at.width()) * at.height(), 0xFFFFFF);
+    const Rect has = shows && t->surf ? intersect(at, Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h}) : Rect{};
+    for (i32 y = has.top; y < has.bottom; ++y) {
+        const u32* from = t->surf + size_t(y - o.top) * t->surf_w + (has.left - o.left);
+        u32* to = picture->row(y - at.top) + (has.left - at.left);
+        for (i32 x = 0; x < has.width(); ++x) to[x] = from[x] == kUndrawn ? 0xFFFFFF : from[x];
+    }
+    if (t->exstyle() & 0x200000 /*WS_EX_NOREDIRECTIONBITMAP*/) {
+        const Rect none = intersect(at, t->client());
+        for (i32 y = none.top; y < none.bottom; ++y) std::fill_n(picture->row(y - at.top) + (none.left - at.left), none.width(), 0);
+    }
+    if (flags & 2) lay_over(w, at, picture->bits(), at.width(), at.left, at.top);
+
+    Dc from;
+    from.surface = picture;
+    from.dir = d->dir;
+    from.wide = at.width();
+    Dc bitmap;
+    if (d->memory && d->surface) {
+        bitmap.surface = d->surface;
+        bitmap.user = d->user;
+        bitmap.dir = d->dir;
+        bitmap.wide = d->surface->width;
+        bitmap.clips = {Rect{0, 0, d->surface->width, d->surface->height}};
+    }
+    blit(bitmap.surface ? bitmap : *d, 0, 0, at.width(), at.height(), &from, 0, 0, at.width(), at.height(), 0xCC0020 /*SRCCOPY*/);
     return 1;
 }
 
