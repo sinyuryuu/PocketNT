@@ -4045,7 +4045,10 @@ void run(const Command* c) {
         touch_all();
         break;
     }
-    case Op::Present: present(as<PresentCmd>(c)); break;
+    case Op::Present:
+        drain_direct_retired();  // also where no frame ever went to the images that were made
+        present(as<PresentCmd>(c));
+        break;
     case Op::DirectPresent: direct_present(as<DirectPresentCmd>(c)); break;
 
     case Op::CreateImage: create_image(as<ImageCmd>(c)); break;

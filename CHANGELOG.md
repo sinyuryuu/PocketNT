@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- **Programs with two or more windows that draw on the GPU**, such as Roblox Studio, no longer use up the phone's memory. Since 0.5.7, each of their frames had new pictures made for the display, and the old ones were not given back: about 2 GB in 5 seconds on a Pixel. Android then ended PocketNT, and all of Windows with it ([#1159](https://github.com/everettjf/PocketNT/issues/1159)).
+- **x64 and 32-bit programs that fail at every start** get well by themselves when the cause is a damaged file among those that Windows keeps of their translation, as can be left when Android ends the app. Such a file was used again each time; now it is thrown away after the first failure, and the program is translated anew. Seen with Steam.
+- **On a Mac**, PocketNT may have as many files open as it needs. Started from the Finder it could have 256, and large programs such as Steam stopped the whole machine ([#1174](https://github.com/everettjf/PocketNT/issues/1174)).
+
 ## 0.6.0
 
 **Graphics**

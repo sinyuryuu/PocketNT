@@ -275,7 +275,10 @@ void accept_direct_android(int listener) {
                     if (c->gone || c->view != view_hwnd || c->ahb_fd >= 0) continue;
                     c->ahb_fd = fd;
                     attached = true;
-                    if (session_has(SLOT_DISPLAY)) display().direct_clients.fetch_add(1, std::memory_order_acq_rel);
+                    if (session_has(SLOT_DISPLAY)) {
+                        display().direct_next_id.fetch_add(1, std::memory_order_relaxed);  // it has none of the images made before
+                        display().direct_clients.fetch_add(1, std::memory_order_acq_rel);
+                    }
                     break;
                 }
             }

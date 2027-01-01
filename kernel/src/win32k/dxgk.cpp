@@ -1341,7 +1341,7 @@ NTSYS(NtGdiDdDDIPresent) {
                            from.left == 0 && from.top == 0 &&
                            from.width() == static_cast<i32>(a.width) && from.height() == static_cast<i32>(a.height);
     if (direct_ok) gpu_direct_ensure(a.width, a.height, w->hwnd);
-    else if (gpu) gpu_direct_disable();
+    else if (gpu) gpu_direct_disable(a.width, a.height, w->hwnd);
 
     auto b = std::make_shared<Bitmap>();
     b->width = static_cast<i32>(a.width);

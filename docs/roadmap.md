@@ -329,7 +329,11 @@ The first version of 2027. There is no 0.5.8. Microsoft 365 and the camera have 
 
 **Done when** Blender 4.5 can be used on the Pixel 10 Pro, in its solid view on the Pixel 6 too, and all tests pass. Material preview on the Pixel 6 is put off: its GPU takes 512 threads in a group, and EEVEE asks for 1024.
 
-## 0.6.1: Microsoft 365, devices and touch
+## 0.6.1: A repair that could not wait (done)
+
+A program with two windows on the GPU, such as Roblox Studio, used up the phone's memory within seconds, and Android then ended all of Windows. The plan for 0.6.1 has become that of 0.6.2, and so on.
+
+## 0.6.2: Microsoft 365, devices and touch
 
 - **Microsoft 365** installs, opens and signs in ([#935](https://github.com/everettjf/PocketNT/issues/935), [#1033](https://github.com/everettjf/PocketNT/issues/1033)).
 - **First**: two pull requests that came too late for 0.6.0: video on the GPU ([#1100](https://github.com/everettjf/PocketNT/issues/1100)) and pages of 32-bit programs that are copied when they are written, as WeCom's documents need ([#1099](https://github.com/everettjf/PocketNT/issues/1099)).
@@ -345,7 +349,7 @@ The first version of 2027. There is no 0.5.8. Microsoft 365 and the camera have 
 
 **Done when** a video call shows the camera's picture in two programs, and a USB drive can be opened in File Explorer.
 
-## 0.6.2: Vulkan, and Steam
+## 0.6.3: Vulkan, and Steam
 
 - **Vulkan for Windows programs**, on by default ([#717](https://github.com/everettjf/PocketNT/issues/717), [#1038](https://github.com/everettjf/PocketNT/issues/1038)).
 - **Steam** stays open and starts games ([#449](https://github.com/everettjf/PocketNT/issues/449), [#529](https://github.com/everettjf/PocketNT/issues/529)). People ask for it more than for anything else.
@@ -355,7 +359,7 @@ The first version of 2027. There is no 0.5.8. Microsoft 365 and the camera have 
 
 **Done when** one free game from Steam can be installed and played.
 
-## 0.6.3: Programs that end
+## 0.6.5: Programs that end
 
 One program after the other, those first that several people reported, ARM64 versions before x64 ones, and x64 before 32-bit.
 
@@ -364,7 +368,7 @@ One program after the other, those first that several people reported, ARM64 ver
 - **Browsers**: Edge's sign-in and updates ([#681](https://github.com/everettjf/PocketNT/issues/681), [#992](https://github.com/everettjf/PocketNT/issues/992)), Chrome on newer Huawei phones ([#991](https://github.com/everettjf/PocketNT/issues/991)), video decoding ([#707](https://github.com/everettjf/PocketNT/issues/707)).
 - **Memory**: less of it for the desktop, and a warning before the phone stands still ([#409](https://github.com/everettjf/PocketNT/issues/409), [#517](https://github.com/everettjf/PocketNT/issues/517), [#975](https://github.com/everettjf/PocketNT/issues/975), [#1065](https://github.com/everettjf/PocketNT/issues/1065)).
 
-## 0.6.5: Direct3D 12
+## 0.6.6: Direct3D 12
 
 The first pieces: a device, and the samples of a triangle and a texture ([#235](https://github.com/everettjf/PocketNT/issues/235), [#455](https://github.com/everettjf/PocketNT/issues/455)). How far it gets is open.
 

@@ -75,10 +75,11 @@ const char* fast_fail(u64 code) {
     return code < std::size(kNames) && *kNames[code] ? kNames[code] : "a check";
 }
 
-std::string file_name(const std::u16string& path) {
+std::u16string file_u16(const std::u16string& path) {
     const size_t at = path.find_last_of(u"\\/");
-    return narrow(at == path.npos ? path : path.substr(at + 1));
+    return at == path.npos ? path : path.substr(at + 1);
 }
+std::string file_name(const std::u16string& path) { return narrow(file_u16(path)); }
 
 // An address by the module that it is in; of other places, what they are.
 std::string place(u64 at, bool dated = false) {
@@ -100,7 +101,8 @@ std::string place(u64 at, bool dated = false) {
         if (date) std::snprintf(b, sizeof b, " (of %08x)", date), s += b;
         return s;
     }
-    std::snprintf(b, sizeof b, "%llx (%s)", (unsigned long long)at, m.Protect & 0xF0 ? "code made while it ran" : "data");
+    const auto sec = as.section_at(at);
+    std::snprintf(b, sizeof b, "%llx (%s)", (unsigned long long)at, sec && sec->translated ? "code kept of an earlier run" : m.Protect & 0xF0 ? "code made while it ran" : "data");
     return b;
 }
 
@@ -358,10 +360,38 @@ std::string memory() {
     return b;
 }
 
+// What the translator kept of a program may be damaged, as when Android ended the app while it was written. It is used all the same, and
+// the program fails at each start, forever. So what it failed in is not used again, or all that it had when it was the translator that
+// failed. It is translated anew, which costs no more than one slower start.
+std::atomic<u64> g_last_pc{0};  // of the last exception
+
+std::string forget_translation(ucontext_t* uc, const ExceptionRecord* rec) {
+    std::string out;
+#ifdef __aarch64__
+    auto& as = AddressSpace::get();
+    std::vector<std::shared_ptr<Section>> bad;
+    for (const u64 at : {rec ? static_cast<u64>(rec->ExceptionAddress) : g_last_pc.load(), g_last_pc.load(), uc_pc(uc), static_cast<u64>(uc->uc_mcontext.regs[30])}) {
+        const auto sec = at >= 0x10000 && at < as.limit() ? as.section_at(at) : nullptr;
+        if (!sec) continue;
+        if (sec->translated) bad.push_back(sec);
+        else if (sec->image && upcase(file_u16(sec->nt_path)).starts_with(u"XTAJIT"))
+            for (auto& s : as.sections())
+                if (s && s->translated) bad.push_back(s);
+    }
+    size_t n = 0;
+    for (auto& s : bad)
+        if (::unlink(s->host_path.c_str()) == 0 && ++n <= 3) out += (n > 1 ? ", " : "") + s->host_path.substr(s->host_path.rfind('/') + 1);
+    if (n > 3) out += " and " + std::to_string(n - 3) + " more";
+    if (n) out = "\n  kept of its translation, and not used again: " + out;
+#endif
+    return out;
+}
+
 }  // namespace
 
 void crash_seen(ucontext_t* uc, const ExceptionRecord& rec) {
     if (!t_self || !t_self->teb || !process().cell) return;
+    g_last_pc = static_cast<u64>(rec.ExceptionAddress);
     // Some programs live with exceptions by the thousand, always from the same places. Each place counts once.
     static std::array<std::atomic<u64>, 64> places;
     static std::atomic<u32> written{0};
@@ -392,6 +422,7 @@ void crash_ends(ucontext_t* uc, const char* how, u32 status, const ExceptionReco
         ke::Guard g;
         if (!p.cell->last_exception.empty()) s += "\n  its last exception: " + std::string(p.cell->last_exception.data(), p.cell->last_exception.size());
     }
+    s += forget_translation(uc, rec);
     std::snprintf(b, sizeof b, "\n  %zu threads, the program has %ld MB, ", live_thread_count(), resident(getpid()));
     write_down(s + b + memory());
 }

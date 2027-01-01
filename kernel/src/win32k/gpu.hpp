@@ -37,7 +37,7 @@ bool gpu_direct_supported();
 bool gpu_direct_take_frame(u64 memory, u32 bytes, u32 mips, ::gpu::DirectFrame& f);  // whether what is presented went there directly
 bool gpu_direct_read(const ::gpu::DirectFrame& f);  // waits for a copy in memory
 u32 gpu_direct_ensure(u32 width, u32 height, u64 hwnd);
-void gpu_direct_disable();
+void gpu_direct_disable(u32 width, u32 height, u64 hwnd);
 bool gpu_direct_turn(u64 hwnd);  // one window at a time has its frames shown that way
 
 bool gpu_enabled();

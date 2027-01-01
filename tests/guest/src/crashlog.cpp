@@ -102,7 +102,7 @@ int main(int argc, char** argv) {
         GetExitCodeProcess(pi.hProcess, &code);
         read_new();
         int lines = 0;
-        for (const char* p = g_new; (p = strstr(p, "0.6.0: ")); ++p) ++lines;
+        for (const char* p = g_new; (p = strstr(p, "9.9.9: ")); ++p) ++lines;
         const bool right = k.said ? lines == 1 && strstr(g_new, k.said) && strstr(strstr(g_new, k.said), k.more) && !strstr(g_new, "secret") : !g_new[0];
         printf("%s: %08lx, %s\n", w, code, right ? "written down" : "WRONG:");
         if (!right) printf("%s", g_new);
