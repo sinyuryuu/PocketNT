@@ -1280,9 +1280,22 @@ NTSYS(NtGdiDdDDIPresent) {
     const bool has_win = whole || *gp<u64>(p + 8) != 0;
     const u32 serial = gpu_submitted();
     ::gpu::DirectFrame direct{};
-    const bool was_direct = gpu && gpu_direct_take_frame(src->memory, a.size, a.mips, direct);
+    bool was_direct = gpu && gpu_direct_take_frame(src->memory, a.size, a.mips, direct);
+    if (gpu) {
+        // The driver knows the images by their size alone: it may have drawn for DirectComposition there, or for another window. Such a
+        // frame is shown from memory, as all others are.
+        u64 hwnd = *gp<u64>(p + 8);
+        if (whole) {
+            UserGuard lock;
+            if (Window* w = whole_screen_window()) hwnd = w->hwnd;
+        }
+        gpu_direct_others(a.width, a.height, hwnd);
+        if (was_direct && !gpu_direct_is_of(hwnd, direct)) {
+            if (gpu_direct_read(direct)) rgba = true;
+            was_direct = false;
+        }
+    }
     const bool later = gpu && has_win && !other_bits && (was_direct || (!(flags & 1) && !gpu_done(serial)));
-    if (was_direct && !later) gpu_direct_read(direct);  // for another way to present than the one before
     if (gpu && !later) frames_shown(), gpu_wait(serial);
     std::vector<u32> made;
     if (other_bits) to_8_bits(a, src->memory, made);
@@ -1340,6 +1353,13 @@ NTSYS(NtGdiDdDDIPresent) {
                            to.width() == w->client().width() && to.height() == w->client().height() &&
                            from.left == 0 && from.top == 0 &&
                            from.width() == static_cast<i32>(a.width) && from.height() == static_cast<i32>(a.height);
+    if (direct_ok && !gpu_direct_fits(a.width, a.height, w->hwnd)) {
+        const u64 hwnd = w->hwnd;
+        lock.reset();
+        copy_direct();  // the last frame of another window, or of another size, is only in the images that go now
+        lock.emplace();
+        if (!(w = window(hwnd))) return done();
+    }
     if (direct_ok) gpu_direct_ensure(a.width, a.height, w->hwnd);
     else if (gpu) gpu_direct_disable(a.width, a.height, w->hwnd);
 
