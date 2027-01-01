@@ -97,7 +97,7 @@ void ensure_namespace();  // the kernel's own directories and objects (nt/system
 // Looks at objects as NtWaitForMultipleObjects does, without waiting: st::TIMEOUT when not signaled.
 bool resolve_wait_objects(const u64* handles, u32 n, std::vector<std::shared_ptr<Object>>& out);
 NTSTATUS poll_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable);
-// Waits for one of them. The timeout is as NT has it: negative, in 100 ns.
+// Waits for one of them, or for a queued call (APC). The timeout is as NT has it: negative, in 100 ns.
 NTSTATUS wait_any(Call& c, const std::vector<std::shared_ptr<Object>>& objs, i64 timeout);
 // Creates the CSR shared section and API port in the object namespace.
 void csr_init();

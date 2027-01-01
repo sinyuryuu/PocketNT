@@ -256,12 +256,13 @@ std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
     return o && o->kind == T::kKind ? std::static_pointer_cast<T>(o) : nullptr;
 }
 
-// A place in one channel's tree for a tree of another channel: a visual there, and here a target with a root, as a window's is.
+// A place in one channel's tree for a tree of another channel: a visual there, and here a target with a root, as a window's is. What
+// it shows stays when the target goes, until another root is committed.
 struct Shared : pn::Object {
     static constexpr char kKind[] = "shared composition resource";
     Shared() : pn::Object(pn::ObjType::Other) { kind = kKind; }
-    Resource::Ref root;              // of the last commit
-    std::weak_ptr<Resource> target;  // whose root it is, while there is one
+    Resource::Ref root;                // of the last commit
+    std::weak_ptr<Resource> taken[2];  // as the target and as the place: once each at a time
 };
 
 struct Channel : pn::Object {
@@ -271,12 +272,13 @@ struct Channel : pn::Object {
     u64 batch = 0, size = 0;
     u32 commits = 0;
     std::unordered_map<u32, Resource::Ref> resources;
+    std::vector<Resource::Ref> leaving;  // targets and places that are deleted: the next commit still sets the roots
     std::map<u64, Resource::Ref> roots;  // of the last commit, by window
     Resource::Ref get(u32 id) {
         auto it = resources.find(id);
         return it == resources.end() ? nullptr : it->second;
     }
-    void clear() { roots.clear(), counted.clear(), bindings.clear(), resources.clear(); }
+    void clear() { roots.clear(), counted.clear(), bindings.clear(), leaving.clear(), resources.clear(); }
     std::vector<Resource::Ref> counted;  // trackers and running formulas
     struct Binding {
         Resource::Ref one, other;
@@ -290,7 +292,7 @@ struct Channel : pn::Object {
         static std::atomic<u32> last{0};
         return u64{current_pid()} << 32 | ++last;
     }();
-    u32 run(u64 at, u64 end);
+    u32 run(u64 at, u64 end, NTSTATUS& s);  // how many were done, with the one that failed
     void lead(Resource& r);
     bool draw();  // true: something in it moves
 };
@@ -478,10 +480,10 @@ void Channel::lead(Resource& r) {
 
 // Runs a batch of commands and tells how many there were. A command is its number, the resource it
 // is about, and arguments; most have one size.
-u32 Channel::run(u64 at, u64 end) {
+u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
     constexpr u8 kSize[24] = {24, 8, 16, 24, 8, 16, 24, 24, 12, 16, 12, 24, 16, 24, 16, 16, 16, 16, 16, 16, 20, 72, 16, 12};
     u32 n = 0;
-    while (at + 8 <= end) {
+    while (at + 8 <= end && nt_success(s)) {
         const u32* p = gp<u32>(at);
         u32 op = p[0], id = p[1], size = op < 24 ? kSize[op] : 0;
         if (g_verbose >= 2) {
@@ -498,7 +500,7 @@ u32 Channel::run(u64 at, u64 end) {
         if (more > end - at - size) break;
         ++n;
         if (!op) {  // one that is too large for the batch: {0, -, where it is:8, size}
-            n += run(*gp<u64>(at + 8), *gp<u64>(at + 8) + p[4]);
+            n += run(*gp<u64>(at + 8), *gp<u64>(at + 8) + p[4], s);
         } else if (op == 2 || op == 3) {
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
@@ -506,6 +508,14 @@ u32 Channel::run(u64 at, u64 end) {
                 HandleEntry e;
                 if (nt_success(handles().entry(*gp<u64>(at + 8), e))) r->object = e.obj;
                 r->place = p[5] & 1;
+                if (auto shared = as<Shared>(r->object)) {
+                    auto& t = shared->taken[r->place];
+                    if (!t.expired()) {
+                        s = st::ACCESS_DENIED;
+                        break;
+                    }
+                    t = r;
+                }
             }
             resources[id] = r;
             if (r->type == kTracker) {
@@ -515,6 +525,11 @@ u32 Channel::run(u64 at, u64 end) {
         } else if (op == 4) {
             std::erase(counted, get(id));
             std::erase_if(bindings, [r = get(id)](auto& b) { return b.one == r || b.other == r; });
+            if (auto r = get(id)) {
+                auto shared = as<Shared>(r->object);
+                if (shared && !r->place) shared->taken[0].reset();  // the place is free after the commit
+                if (shared || as<Target>(r->object)) leaving.push_back(r);
+            }
             resources.erase(id);
         } else if (auto r = get(id)) {
             const bool visual = r->type == kVisual || r->type == kSprite;
@@ -550,6 +565,10 @@ u32 Channel::run(u64 at, u64 end) {
                 if (visual && p[2] == vis::ClipRect) r->refs.erase(vis::Clip);
                 break;
             case 16:
+                if (r->place && p[2] == vis::Content) {  // what it shows is the other channel's
+                    s = st::UNSUCCESSFUL;
+                    break;
+                }
                 r->refs[p[2]] = get(p[3]);
                 if (visual && p[2] == vis::Transform) r->buffers.erase(vis::Matrix);
                 if (visual && p[2] == vis::Clip) r->buffers.erase(vis::ClipRect);
@@ -562,6 +581,10 @@ u32 Channel::run(u64 at, u64 end) {
             }
             case 18: r->moving[p[2]] = {get(p[3]), display_clock()}; break;
             case 20: {  // a child, in front of or behind another; without one, at the back or the front
+                if (r->place) {
+                    s = st::INVALID_PARAMETER;
+                    break;
+                }
                 auto k = get(p[2]), by = get(p[4]);
                 if (!k || k == r) break;
                 auto& l = r->children;
@@ -867,7 +890,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, opacity, v.whole(vis::Mode, 0) == kInvert);
     }
     if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, opacity);
-    if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root && !s->target.expired()) visual(cv, *s->root, m, w, h, clip, opacity, depth + 1);
+    if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root) visual(cv, *s->root, m, w, h, clip, opacity, depth + 1);
     for (auto& k : v.children)
         if (k) visual(cv, *k, m, w, h, clip, opacity, depth + 1);
 }
@@ -878,7 +901,7 @@ bool Channel::draw() {
     std::erase_if(shown, [&](auto& s) { return !roots.contains(s.first) || !window(s.first); });
     size_t max_need = 0;
     for (auto& [hwnd, root] : roots) {
-        if (!root) continue;
+        if (!root && !shown.contains(hwnd)) continue;  // without a root, what was there goes
         Window* w = window(hwnd);
         if (!w) continue;
         i32 cx = w->client().width(), cy = w->client().height();
@@ -901,14 +924,14 @@ bool Channel::draw() {
         for (u32 i = 0; i < 2 && r->type == kTracker; ++i) r->floats[tracker::X + i] = r->numbers(tracker::Position)[i];
     bool moves = false;
     for (auto& [hwnd, root] : roots) {
-        if (!root) continue;
+        if (!root && !shown.contains(hwnd)) continue;
         Window* w = window(hwnd);
         if (!w) continue;
         i32 cx = w->client().width(), cy = w->client().height();
         if (cx <= 0 || cy <= 0 || cx > 8192 || cy > 8192) continue;
         if (sheet.size() < size_t(cx) * size_t(cy)) sheet.resize(size_t(cx) * size_t(cy));
         Canvas cv{sheet.data(), cx, cy, display_clock()};
-        visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 1, 0);
+        if (root) visual(cv, *root, {}, float(cx), float(cy), {0, 0, float(cx), float(cy)}, 1, 0);
         moves |= cv.moves;
         const auto [before, first] = shown.try_emplace(hwnd);
         // Do not let an empty sibling channel (e.g. an unsupported backdrop effect) wipe another channel's overlay.
@@ -1147,10 +1170,11 @@ NTSYS(NtDCompositionProcessChannelBatchBuffer) {
     auto ch = object_as<Channel>(c.arg(0));
     if (!ch) return st::INVALID_HANDLE;
     std::lock_guard lk(ch->mu);
-    u32 n = ch->run(ch->batch, ch->batch + std::min<u64>(c.arg32(1), ch->size));
+    NTSTATUS s = st::SUCCESS;
+    u32 n = ch->run(ch->batch, ch->batch + std::min<u64>(c.arg32(1), ch->size), s);
     if (c.arg(2)) *gp<u32>(c.arg(2)) = n;
     if (c.arg(3)) *gp<u8>(c.arg(3)) = 0;
-    return st::SUCCESS;
+    return s;
 }
 
 // NtDCompositionCreateAndBindSharedSection(channel, resource, size, section handle* out): where
@@ -1186,9 +1210,13 @@ NTSYS(NtDCompositionCommitChannel) {
     {
         std::lock_guard lk(ch->mu);
         ++ch->commits;
-        for (auto& [id, r] : ch->resources)
-            if (auto t = as<Target>(r->object)) ch->roots[t->hwnd] = r->ref(vis::Root);
-            else if (auto s = as<Shared>(r->object); s && !r->place) s->root = r->ref(vis::Root), s->target = r;
+        auto set = [&](const Resource& r) {
+            if (auto t = as<Target>(r.object)) ch->roots[t->hwnd] = r.ref(vis::Root);
+            else if (auto s = as<Shared>(r.object); s && !r.place) s->root = r.ref(vis::Root);
+        };
+        for (auto& r : ch->leaving) set(*r);
+        ch->leaving.clear();
+        for (auto& [id, r] : ch->resources) set(*r);
         if (c.arg(1)) *gp<u32>(c.arg(1)) = ch->commits;
         if (c.arg(2)) *gp<u32>(c.arg(2)) = 0;
         done = ch->done;
@@ -1220,8 +1248,8 @@ NTSYS(NtDCompositionSetChannelCommitCompletionEvent) {
 NTSYS(NtDCompositionWaitForCompositorClock) {
     const u32 n = c.arg32(0), limit = c.arg32(2);
     const u64 size = programs_own(c.arg(1)) ? 4 : 8;
-    if (n > 62 || (n && !c.arg(1))) return st::INVALID_PARAMETER;
-    u64 h[62];
+    if (n > 32 || (n && !c.arg(1))) return st::INVALID_PARAMETER;
+    u64 h[32];
     for (u32 i = 0; i < n; ++i) h[i] = get_word(c.arg(1) + i * size);
     std::vector<std::shared_ptr<pn::Object>> objects;
     if (!resolve_wait_objects(h, n, objects)) return st::INVALID_HANDLE;

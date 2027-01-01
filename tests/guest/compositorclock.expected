@@ -1,0 +1,15 @@
+the next picture: 00000000
+no time: 00000102
+a second: 00000000
+one that is not set: 00000001
+the second is set: 00000001
+the last two, and no time: 00000001
+one that resets itself: 00000000
+  it is used up
+no handle: c0000008
+  (a queued call)
+a queued call: 000000c0
+32 of them: 00000020
+33: c000000d
+sixty pictures: as a screen has them
+[exit 0]
