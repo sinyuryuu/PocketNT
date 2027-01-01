@@ -50,6 +50,10 @@ NTSTATUS android_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& 
         if (what.empty() || what.size() > 4 || !std::all_of(what.begin(), what.end(), [](char c) { return c >= '0' && c <= '9'; })) return st::INVALID_PARAMETER;
         return win32k::tell_display("taskbar " + what) ? st::SUCCESS : 0xC00000A3 /* STATUS_DEVICE_NOT_READY */;
     }
+    if (verb == u"carried") {  // files from outside that are dragged here: which ones, and what the window under the pointer would do with them
+        if (what.empty() || what.size() > 20 || !std::all_of(what.begin(), what.end(), [](char c) { return (c >= '0' && c <= '9') || c == ' '; })) return st::INVALID_PARAMETER;
+        return win32k::tell_display("carried " + what) ? st::SUCCESS : 0xC00000A3 /* STATUS_DEVICE_NOT_READY */;
+    }
     if (verb == u"eject") return disc_eject();
     if (verb != u"open" && verb != u"share" && verb != u"mount") return st::INVALID_PARAMETER;
     if (what.compare(0, 7, "http://") != 0 && what.compare(0, 8, "https://") != 0 && what.compare(0, 7, "mailto:") != 0) {
