@@ -23,6 +23,7 @@ if [ ${#names[@]} -eq 0 ]; then
             gpu | graphics | direct3d | sound | loopback | vk_smoke | vk_objects | vk_draw) [ -z "${GPU:-}" ] || names+=("$n") ;;
             imagecow) [ -z "${X86:-}" ] || names+=("$n") ;;  # PE32 image data
             atomics | answers | consoleio) [ -n "${X86:-}" ] || names+=("$n") ;;  # these know 64-bit processors and structures only
+            compositorclock) [ -n "${X86:-}" ] || names+=("$n") ;;  # Windows has none for 32-bit programs
             *) names+=("$n") ;;
         esac
     done
