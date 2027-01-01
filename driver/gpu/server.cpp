@@ -416,8 +416,10 @@ void init_device() {
         // A pixel shader that reads a texture, passes another input on and calculates nothing gets that input wrong for some pixels
         // (Direct2D's bitmaps with PRIMITIVE_BLEND_COPY: holes in PowerPoint's small slides). The scene `passed on` shows it.
         dxbc::work_on_inputs();
-        g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;  // for create_image
     }
+    // That one and 512.676 (a Galaxy S23) spoil what a pass goes on drawing on; create_image has more. No other was seen to.
+    if (g_props.vendorID == 0x5143 && (g_props.driverVersion >> 12 == (512u << 10 | 615) || g_props.driverVersion >> 12 == (512u << 10 | 676)))
+        g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;
     const bool tell = g_probe || g_verbose;  // not into the output of every program
     if (tell && (g_old || !g_null)) log("[gpu] %s, null descriptors %u", g_old ? "as for Vulkan 1.1" : "dynamic rendering", g_null);
     f.features.robustBufferAccess = VK_FALSE;  // the arenas are the process's own memory
@@ -3675,10 +3677,11 @@ void create_image(const ImageCmd& c) {
         return;
     }
     VkImageCreateInfo i{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-    // Adreno's driver 512.615 spoils an image that a pass goes on drawing on, all but its first tile, if views may have other formats: often
-    // if the height is no multiple of 4, now and then with others (Word's page). It is right if it hears which formats, but not for BGRA:
-    // there each of the two formats has an image of its own, on the same memory. The scene `again` shows it. Images that shaders write to
-    // stay as they are: they may be written to as R32 too, and with that in the list the driver spoils them again.
+    // Adreno's drivers 512.615 and 512.676 spoil an image that a pass goes on drawing on, all but its first tile, if views may have other
+    // formats: the first often if the height is no multiple of 4, now and then with others (Word's page), the second with the windows of
+    // browsers. They are right if they hear which formats, but not for BGRA: there each of the two formats has an image of its own, on the
+    // same memory. The scenes `again` and `pieces` show it. Images that shaders write to stay as they are: they may be written to as R32
+    // too, and with that in the list the driver spoils them again.
     const bool spoiled = g_list_formats && !im->deep && (c.bind & 0xA0) == 0x20;
     const bool pair = spoiled && (im->vk() == VK_FORMAT_B8G8R8A8_UNORM || im->vk() == VK_FORMAT_B8G8R8A8_SRGB);
     // A pair has no VK_IMAGE_CREATE_ALIAS_BIT, which Vulkan wants here: with it the driver spoils them again.

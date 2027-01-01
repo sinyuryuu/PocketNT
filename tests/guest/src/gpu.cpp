@@ -842,6 +842,54 @@ static void again(Dev& v, Out&) {
     again(v, DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 0);
     again(v, DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, S / 2);
 }
+// A large picture put together from small ones, each sent up before and read for the first time: browsers draw their window so. Every one of them
+// ends the pass, and the next goes on drawing on what is there. Then it is copied out, as for the screen, and wrong pixels are counted.
+static void pieces(Dev& v, Out& o) {
+    static const char kPiece[] = "Texture2D<float4> piece : register(t0);\n"
+        "V quad(uint i : SV_VertexID) { float2 q = float2(i == 1 || i > 3, i == 2 || i == 3 || i == 5); V o; o.p = float4((k0.xy + q * k0.zw) / k1.xy * float2(2, -2) + float2(-1, 1), 0, 1); o.t = q; o.c = 1; return o; }\n"
+        "float4 put(V i) : SV_Target { return piece.Load(int3(i.t * 64, 0)); }";
+    const UINT W = 2284, H = 992, kPieces = 23;
+    ID3D11Texture2D *all = texture(v, W, H, DXGI_FORMAT_B8G8R8A8_UNORM, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0), *t[kPieces], *back = 0;
+    ID3D11RenderTargetView* to = 0;
+    CK(v.d->CreateRenderTargetView(all, 0, &to));
+    static UINT p[64 * 64];
+    auto colour = [](UINT i) { return 0xFF000000 | (i * 1234567 + 0x204060 & 0xFFFFFF); };
+    for (UINT i = 0; i < kPieces; ++i) {
+        for (UINT& c : p) c = colour(i);
+        t[i] = texture(v, 64, 64, DXGI_FORMAT_B8G8R8A8_UNORM, 1, 1, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0);
+        v.c->UpdateSubresource(t[i], 0, 0, p, 256, 0);
+    }
+    struct { UINT x, y, w, h; } at[kPieces] = {{0, 0, W, H}};  // all of it, large ones below, wide ones above them, and marks on those
+    for (UINT i = 0; i < 12; ++i) at[1 + i] = {i % 6 * 380, 180 + i / 6 * 380, 256, 256};
+    for (UINT i = 0; i < 4; ++i) at[13 + i] = {i * 560, 20, 512, 128};
+    for (UINT i = 0; i < 6; ++i) at[17 + i] = {40 + i * 370, 60, 40, 40};
+    const float none[4] = {};
+    v.c->ClearRenderTargetView(to, none);
+    v.c->OMSetRenderTargets(1, &to, 0);
+    viewport(v, W, H);
+    shaders(v, kPiece, "quad", "put");
+    for (UINT i = 0; i < kPieces; ++i) {
+        srv(v, t[i]);
+        constants(v, at[i].x, at[i].y, at[i].w, at[i].h, W, H);
+        for (int k = 0; k < 100; ++k) v.c->Draw(6, 0);  // only with enough to do are there tiles
+    }
+    D3D11_TEXTURE2D_DESC d = {W, H, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, {1, 0}, D3D11_USAGE_STAGING, 0, D3D11_CPU_ACCESS_READ, 0};
+    CK(v.d->CreateTexture2D(&d, 0, &back));
+    v.c->CopyResource(back, all);
+    D3D11_MAPPED_SUBRESOURCE m;
+    CK(v.c->Map(back, 0, D3D11_MAP_READ, 0, &m));
+    UINT wrong = 0;
+    for (UINT y = 0; y < H; ++y)
+        for (UINT x = 0; x < W; ++x) {
+            UINT i = kPieces - 1;
+            while (x - at[i].x >= at[i].w || y - at[i].y >= at[i].h) --i;
+            wrong += ((const UINT*)((const u8*)m.pData + y * m.RowPitch))[x] != colour(i);
+        }
+    v.c->Unmap(back, 0);
+    o.number(wrong);
+    to->Release(), all->Release(), back->Release();
+    for (auto* x : t) x->Release();
+}
 // A clear of all through one view, then through another one of a part (above) and of all (below).
 static void cleared(Dev& v, Out&) {
     const float blue[4] = {.1f, .2f, .8f, 1}, orange[4] = {.9f, .5f, .1f, 1};
@@ -1055,7 +1103,7 @@ static const struct {
     {"depth", depth, 2, 60}, {"stencil", stencil, 2, 60}, {"depth read", depth_read, 2, 60}, {"alpha", alpha, 2, 60}, {"factor", factor, 2, 60}, {"subtract", subtract, 2, 60}, {"mask", mask, 2, 60}, {"dual source", dual, 2, 0},
     {"multisample", multisample, 6, 200}, {"instances", instances, 1, 0}, {"raster", raster, 2, 60}, {"strip", strip, 2, 60}, {"geometry", geometry, 1, 60}, {"tessellation", tessellation, 4, 200},
     {"compute", compute, 1, 0}, {"append", append, 1, 0}, {"indirect", indirect, 2, 60}, {"stream output", stream, 2, 60}, {"primitives", primitives, 2, 160}, {"layered", layered<1>, 2, 60}, {"viewports", layered<4>, 2, 60}, {"clipped", clipped, 2, 160}, {"culled", culled, 2, 60}, {"streamed", streamed, 1, 0}, {"queries", queries, 1, 0}, {"dynamic", dynamic, 1, 60}, {"copies", copies, 1, 0},
-    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60}, {"again", again, 1, 0},
+    {"cube", cube, 1, 60}, {"volume", volume, 3, 0}, {"layers", layers, 1, 0}, {"targets", targets, 1, 0}, {"buffers", buffers, 1, 0}, {"large buffer", large_buffer, 1, 0}, {"arithmetic", arithmetic, 2, 40}, {"deferred", deferred, 2, 60}, {"again", again, 1, 0}, {"pieces", pieces, 1, 0},
     {"passed on", passed, 1, 0}, {"cleared", cleared, 1, 0}, {"logic", logic, 0, 0}, {"no target", no_target, 1, 0}, {"vertex writes", vertex_writes, 1, 0}, {"alpha only", alpha_only, 1, 0},
     {"four bits", four_bits, 1, 0},
     {"three numbers", three_numbers, 1, 0},
