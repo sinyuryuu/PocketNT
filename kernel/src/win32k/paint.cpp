@@ -494,8 +494,9 @@ static void put_back(const KeptFrame& f) {
 
 // NtUserPrintWindow(hwnd, hdc, flags): PW_CLIENTONLY 1, PW_RENDERFULLCONTENT 2. The window gets no WM_PRINT; it paints itself again,
 // and a copy of it goes to the DC. Without the second flag that is what the window's own bitmap has; with it, what the screen shows
-// of the window if nothing covers it. The picture goes to the corner of a bitmap, whatever the DC's origin and clip region are. A
-// window that does not show has no picture.
+// of the window if nothing covers it. The flag also says where the picture goes: without it, where the DC's origin and clip region
+// have it, and with it to the corner of the DC's bitmap, whatever they are, and opaque. A window that does not show is black, unless it is
+// layered: that one keeps its picture.
 NTSYS(NtUserPrintWindow) {
     const u32 flags = c.arg32(2);
     if (flags & ~3u) {
@@ -529,8 +530,8 @@ NTSYS(NtUserPrintWindow) {
     picture->width = at.width(), picture->height = at.height();
     const size_t count = size_t(at.width()) * at.height();
     picture->pixels = Pixels(count);
-    std::fill_n(picture->pixels.data(), count, 0xFFFFFFu);
-    const Rect has = shows && t->surf ? intersect(at, Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h}) : Rect{};
+    std::fill_n(picture->pixels.data(), count, 0u);
+    const Rect has = (shows || (w == t && w->layered)) && t->surf ? intersect(at, Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h}) : Rect{};
     for (i32 y = has.top; y < has.bottom; ++y) {
         const u32* from = t->surf + size_t(y - o.top) * t->surf_w + (has.left - o.left);
         u32* to = picture->row(y - at.top) + (has.left - at.left);
@@ -540,14 +541,18 @@ NTSYS(NtUserPrintWindow) {
         const Rect none = intersect(at, t->client());
         for (i32 y = none.top; y < none.bottom; ++y) std::fill_n(picture->row(y - at.top) + (none.left - at.left), none.width(), 0);
     }
-    if (flags & 2) lay_over(w, at, picture->bits(), at.width(), at.left, at.top);
+    if (flags & 2) {
+        lay_over(w, at, picture->bits(), at.width(), at.left, at.top);
+        if (!has.empty())
+            for (size_t i = 0; i < count; ++i) picture->pixels.data()[i] |= 0xFF000000u;
+    }
 
     Dc from;
     from.surface = picture;
     from.dir = d->dir;
     from.wide = at.width();
     Dc bitmap;
-    if (d->memory && d->surface) {
+    if ((flags & 2) && d->memory && d->surface) {
         bitmap.surface = d->surface;
         bitmap.user = d->user;
         bitmap.dir = d->dir;

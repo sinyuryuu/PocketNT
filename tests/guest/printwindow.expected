@@ -1,32 +1,37 @@
 painted
-  covered, flags 0: 1, error 77, blue
-  covered, flags 1: 1, error 77, blue
-  covered, flags 2: 1, error 77, blue
-  covered, flags 3: 1, error 77, blue
+  covered, flags 0: 1, blue
+  covered, flags 1: 1, blue
+  covered, flags 2: 1, blue
+  covered, flags 3: 1, blue
   on the screen after that: blue
 a swap chain that flips
-  covered, flags 2: 1, error 77, blue
-  covered, flags 3: 1, error 77, blue
+  covered, flags 2: 1, blue
+  covered, flags 3: 1, blue
   on the screen after that: blue
 DirectComposition
-  covered, flags 2: 1, error 77, blue
-  covered, flags 3: 1, error 77, blue
+  covered, flags 2: 1, blue
+  covered, flags 3: 1, blue
   on the screen after that: blue
 DirectComposition, no bitmap
-  covered, flags 2: 1, error 77, blue
-  covered, flags 3: 1, error 77, blue
+  covered, flags 2: 1, blue
+  covered, flags 3: 1, blue
   on the screen after that: blue
 what the window hears, and where the picture goes
   flags 0: 0 WM_PRINT, 1 WM_ERASEBKGND, 1 WM_PAINT
   flags 2: 0 WM_PRINT, 1 WM_ERASEBKGND, 1 WM_PAINT
-  an origin and a clip region, flags 1: blue
-  an origin and a clip region, flags 3: blue
+  an origin, flags 0: nothing
+  an origin, flags 1: nothing
+  an origin, flags 2: blue
+  an origin, flags 3: blue
+  a clip region, flags 0: nothing
+  a clip region, flags 1: nothing
+  a clip region, flags 2: blue
+  a clip region, flags 3: blue
 no picture
   flags 4: 0, error 87, nothing
   flags 80000000: 0, error 87, nothing
-  hidden, flags 1: 1, white
-  hidden, flags 3: 1, white
+  hidden, flags 1: 1, black
+  hidden, flags 3: 1, black
   minimized, flags 1: 1, nothing
   minimized, flags 3: 0, nothing
   closed: 0, error 1400
-[exit 0]

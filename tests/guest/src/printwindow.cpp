@@ -127,7 +127,7 @@ int main() {
         for (UINT flags : {0u, 1u, 2u, 3u}) {
             if (kind != PLAIN && flags < 2) continue;  // what comes then depends on what the desktop did with the window before
             const BOOL ok = print(w, flags);
-            printf("  covered, flags %u: %d, error %lu, %s\n", flags, ok, GetLastError(), color(150, 150));
+            printf("  covered, flags %u: %d, %s\n", flags, ok, color(150, 150));
         }
         DestroyWindow(over);
         pump(300);
@@ -145,14 +145,18 @@ int main() {
         printf("  flags %u: %d WM_PRINT, %d WM_ERASEBKGND, %d WM_PAINT\n", flags, prints, erases, paints);
     }
     SetViewportOrgEx(memory, 350, 350, nullptr);
+    for (UINT flags : {0u, 1u, 2u, 3u}) {
+        print(w, flags);
+        printf("  an origin, flags %u: %s\n", flags, color(150, 150));
+    }
+    SetViewportOrgEx(memory, 0, 0, nullptr);
     HRGN few = CreateRectRgn(0, 0, 20, 20);
     SelectClipRgn(memory, few);
-    for (UINT flags : {1u, 3u}) {
+    for (UINT flags : {0u, 1u, 2u, 3u}) {
         print(w, flags);
-        printf("  an origin and a clip region, flags %u: %s\n", flags, color(150, 150));
+        printf("  a clip region, flags %u: %s\n", flags, color(150, 150));
     }
     SelectClipRgn(memory, nullptr);
-    SetViewportOrgEx(memory, 0, 0, nullptr);
 
     puts("no picture");
     for (UINT flags : {4u, 0x80000000u}) {
