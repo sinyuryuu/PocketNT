@@ -258,6 +258,7 @@ if command -v zig >/dev/null; then
     guest movingwall -luser32 -lgdi32
     guest menuvisuals -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
     guest folders -lshell32 -lole32 -luuid
+    guest displayfields -luser32
     guest records -lole32 -loleaut32 -luuid
     guest contexts -luser32
     guest packet -luser32
