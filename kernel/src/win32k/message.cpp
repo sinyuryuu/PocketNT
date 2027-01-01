@@ -1397,7 +1397,8 @@ NTSYS(NtUserSetCapture) {
     Window* w = c.arg(0) ? window(c.arg(0)) : nullptr;
     if (c.arg(0) && (!w || w->tid != q.tid)) return 0;
     const u64 old = q.capture;
-    change_capture(c, q, w ? w->hwnd : 0);
+    if (w && old == w->hwnd) send_message(c, w, 0x215 /*WM_CAPTURECHANGED*/, 0, old);  // also who has it already hears of it
+    else change_capture(c, q, w ? w->hwnd : 0);
     return old;
 }
 NTSYS(NtUserReleaseCapture) {
