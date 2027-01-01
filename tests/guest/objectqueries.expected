@@ -1,0 +1,26 @@
+NtQueryEvent: 00000000 of 8, short c0000004, long c0000004, class 2 c0000003, nowhere c0000005, odd 80000002, no handle c0000008, another object c0000024
+  may not ask c0000022, may only ask 00000000, no handle and short c0000004, odd 80000002, class 9 c0000003
+NtQuerySemaphore: 00000000 of 8, short c0000004, long c0000004, class 2 c0000003, nowhere c0000005, odd 80000002, no handle c0000008, another object c0000024
+  may not ask c0000022, may only ask 00000000, no handle and short c0000004, odd 80000002, class 9 c0000003
+NtQueryMutant: 00000000 of 8, short c0000004, long c0000004, class 2 c0000003, nowhere c0000005, odd 80000002, no handle c0000008, another object c0000024
+  may not ask c0000022, may only ask 00000000, no handle and short c0000004, odd 80000002, class 9 c0000003
+NtQueryTimer: 00000000 of 16, short c0000004, long c0000004, class 2 c0000003, nowhere c0000005, odd 80000002, no handle c0000008, another object c0000024
+  may not ask c0000022, may only ask 00000000, no handle and short c0000004, odd 80000002, class 9 c0000003
+a mutex without a name
+free: count 1, not mine, not abandoned, its owner is nobody
+taken twice: count -1, mine, not abandoned, its owner is this thread
+from another thread: count -1, not mine, not abandoned, its owner is another thread
+its thread has ended: count 1, not mine, abandoned, its owner is nobody
+taken: 128
+after that: count 0, mine, not abandoned, its owner is this thread
+free again: count 1, not mine, not abandoned, its owner is nobody
+a mutex with a name
+free: count 1, not mine, not abandoned, its owner is nobody
+taken twice: count -1, mine, not abandoned, its owner is this thread
+from another thread: count -1, not mine, not abandoned, its owner is another thread
+its thread has ended: count 1, not mine, abandoned, its owner is nobody
+taken: 128
+after that: count 0, mine, not abandoned, its owner is this thread
+free again: count 1, not mine, not abandoned, its owner is nobody
+system, class 3: 00000000 of 48, odd 80000002 of 77, nowhere c0000005 of 77, nowhere and short c0000005
+[exit 0]
