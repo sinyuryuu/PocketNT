@@ -165,6 +165,8 @@ struct Resource {
     };
     u32 type = 0;
     std::shared_ptr<pn::Object> object;  // the kernel object it stands for
+    bool shared = false;                 // others may open it
+    std::shared_ptr<pn::Object> name;    // what they open then, see command 9
     std::map<u32, i64> ints;
     std::map<u32, float> floats;
     std::map<u32, std::vector<u8>> buffers;
@@ -477,6 +479,7 @@ struct Channel : pn::Object {
         return u64{current_pid()} << 32 | ++last;
     }();
     u32 run(u64 at, u64 end);
+    NTSTATUS failed = 0;         // why it stopped
     void lead(Resource& r);
     bool draw();  // true: something in it moves
     bool make_anew();  // what Shown::to_make has; true: there was something
@@ -699,6 +702,7 @@ u32 Channel::run(u64 at, u64 end) {
         } else if (op == 2 || op == 3) {
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
+            r->shared = op == 2 && p[3] & 1;
             if (op == 3) {
                 HandleEntry e;
                 if (nt_success(handles().entry(*gp<u64>(at + 8), e))) r->object = e.obj;
@@ -713,6 +717,16 @@ u32 Channel::run(u64 at, u64 end) {
             std::erase(counted, get(id));
             std::erase_if(bindings, [r = get(id)](auto& b) { return b.one == r || b.other == r; });
             resources.erase(id);
+        } else if (op == 9) {
+            // {9, resource, and a handle for it}: here the program finds that afterwards. The shell hands the blurred wallpaper to DWM so,
+            // and ends itself without one.
+            auto r = get(id);
+            if (!r || !r->shared) {
+                failed = r ? st::NOT_SUPPORTED : st::ACCESS_DENIED;
+                break;
+            }
+            if (!r->name) r->name = std::make_shared<Generic>(pn::ObjType::Other);
+            *gp<u64>(at + 8) = handles().insert(r->name, 3);
         } else if (auto r = get(id)) {
             const bool visual = r->type == kVisual || r->type == kSprite;
             switch (op) {
@@ -2316,10 +2330,11 @@ NTSYS(NtDCompositionProcessChannelBatchBuffer) {
     auto ch = object_as<Channel>(c.arg(0));
     if (!ch) return st::INVALID_HANDLE;
     std::lock_guard lk(ch->mu);
+    ch->failed = st::SUCCESS;
     u32 n = ch->run(ch->batch, ch->batch + std::min<u64>(c.arg32(1), ch->size));
     if (c.arg(2)) *gp<u32>(c.arg(2)) = n;
     if (c.arg(3)) *gp<u8>(c.arg(3)) = 0;
-    return st::SUCCESS;
+    return ch->failed;
 }
 
 // NtDCompositionCreateAndBindSharedSection(channel, resource, size, section handle* out): where
