@@ -109,6 +109,7 @@ if command -v zig >/dev/null; then
     guest threadends -lntdll
     guest earlystop
     guest known -luser32 tests/guest/src/known.rc
+    guest objectinfo -luser32
     guest sharing
     guest shorter
     guest assemblies tests/guest/src/assemblies.rc
