@@ -257,6 +257,7 @@ if command -v zig >/dev/null; then
     guest visualtransforms -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest groupopacity -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest smoothpictures -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest visualfilters -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest layers -luser32 -lgdi32
     guest movingwall -luser32 -lgdi32
     guest menuvisuals -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
