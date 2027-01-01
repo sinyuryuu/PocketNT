@@ -959,6 +959,8 @@ void destroy_window(Call& c, Window* w) {
             else set_link(o, wnd::spwndOwner, nullptr);
         }
     }
+    clipboard_owner_goes(c, w);
+    if (w->dead) return;
     w->telling = true;
     send_message(c, w, 0x02 /*WM_DESTROY*/, 0, 0);
     if (w->dead) return;
@@ -1027,6 +1029,7 @@ void thread_gone(u32 tid) {
     for (u64 p : handle_objects(TYPE_WINDOW))
         if (Window* w = at(p); w && w->tid == tid) mine.push_back(w);
     for (Window* w : mine) reap(w);
+    clipboard_owner_gone();
     std::erase_if(state().hot_keys, [&](auto& k) { return k.tid == tid; });
     if (Input& in = input_state(); in.clip_tid == tid) in.clip_tid = 0;
     queue_gone(tid);

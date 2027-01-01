@@ -681,11 +681,14 @@ private:
     State* s_;
 };
 u32 clipboard_sequence();
+bool clipboard_ask();
+void clipboard_owner_goes(Call& c, Window* w);
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_gone(u32 pid);
+void clipboard_owner_gone();
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);
 void accels_gone(u32 pid);

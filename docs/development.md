@@ -273,6 +273,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `captured` | A window hears that it lost the mouse, also when Windows took it: to move the window, for a menu, a scroll bar, a button of the frame |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `copyformats` | The formats in the clipboard while it is open, those that Windows makes of them once it is closed, and text of a rich edit control |
+| `copylate` | A program copies by naming the formats, and gives the data when it is asked, or when its window goes |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `powersettings` | Who watches the source of power, the battery or the display hears the value at once, and when it changes |
 | `bits` | A download job takes a file: the User Manager knows the user, and the service may call the user's programs |
