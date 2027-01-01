@@ -549,7 +549,10 @@ static NSArray<NSString*>* files_in(NSPasteboard* b) {
             [items addObject:i];
         }
         [clipboard() clearContents], [clipboard() writeObjects:items];
-    } else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
+    } else if ([verb isEqual:@"styled"]) {  // as Notes copies it
+        [clipboard() clearContents], [clipboard() writeObjects:@[[[NSAttributedString alloc] initWithString:rest attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:20]}]]];
+    } else if ([verb isEqual:@"types"]) printf("types %s\n", [clipboard().types componentsJoinedByString:@" "].UTF8String);
+    else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
     else if ([verb isEqual:@"setup"]) test_setup(f);
     else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
     else if ([verb isEqual:@"woken"]) [self woken:nil];
