@@ -18,6 +18,7 @@
 #include <cstring>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 
 #include "console.hpp"
 #include "file.hpp"
@@ -131,7 +132,8 @@ bool is_signaled(const Cell* c) {
     return c->type == ObjType::Event ? c->state : c->type == ObjType::Semaphore ? c->count > 0 : !c->owner;
 }
 
-void take(Cell* c, u64 tid) {
+// True if it is a mutant whose thread has ended with it.
+bool take(Cell* c, u64 tid) {
     if (c->type == ObjType::Event) {
         if (!c->manual) c->state = false;
     } else if (c->type == ObjType::Semaphore) {
@@ -139,7 +141,9 @@ void take(Cell* c, u64 tid) {
     } else {
         c->owner = tid;
         ++c->recursion;
+        return std::exchange(c->abandoned, false);
     }
+    return false;
 }
 
 void unlink(Wait::Link& l) {
@@ -185,12 +189,13 @@ void hand_over(Cell* c) {
         while (next && next->wait == w) next = next->next;  // it has asked for the same one twice
         if (w->all && !std::all_of(w->links, w->links + w->count, [](auto& x) { return x.cell && is_signaled(x.cell); })) continue;
         w->taken = true;
-        w->index = w->all ? 0 : static_cast<u32>(l - w->links);
+        w->result = w->all ? 0 : static_cast<NTSTATUS>(l - w->links);
+        bool abandoned = !w->all && take(c, w->tid);
         for (u32 i = 0; i < w->count; ++i) {
-            if (w->all) take(w->links[i].cell, w->tid);
+            if (w->all) abandoned |= take(w->links[i].cell, w->tid);
             unlink(w->links[i]);
         }
-        if (!w->all) take(c, w->tid);
+        if (abandoned) w->result |= st::ABANDONED;
     }
 }
 
@@ -218,13 +223,13 @@ void enlist(Wait*& w, const std::vector<std::shared_ptr<Object>>& objects, bool 
 
 bool ended(const Wait* w) { return !g_detached && w->taken; }
 
-bool leave(Wait*& w, u32& index) {
+bool leave(Wait*& w, NTSTATUS& result) {
     Guard g;
     Wait* mine = w;
     w = nullptr;
     if (!mine || g_detached) return false;  // detach() has freed it
     const bool taken = mine->taken;
-    index = mine->index;
+    result = mine->result;
     free_wait(mine);
     return taken;
 }
@@ -377,6 +382,7 @@ bool share(const std::shared_ptr<Object>& o) {
             c = new_cell(o->type);
             c->owner = m->owner;
             c->recursion = m->recursion;
+            c->abandoned = m->abandoned;
             break;
         }
         case ObjType::Job: {

@@ -266,13 +266,9 @@ NTSYS(NtQueryEvent) {
 
 NTSYS(NtCreateMutant) {
     bool owned = c.flag(3);
-    u64 me = c.th->tid;
     return create_named<Mutant>(c, c.arg(0), c.arg32(1), c.arg(2), ObjType::Mutant, [&] {
         auto m = std::make_shared<Mutant>();
-        if (owned) {
-            m->owner = me;
-            m->recursion = 1;
-        }
+        if (owned) m->consume(c.th);
         return m;
     });
 }
