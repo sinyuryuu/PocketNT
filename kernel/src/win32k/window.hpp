@@ -121,6 +121,7 @@ struct Window {
     i32 over_w = 0, over_h = 0;
     u64 over_by = 0;  // the channel that drew it (dcomp.cpp)
     bool overlays = false;     // of a top-level window: it or a child has that
+    u32 flips = 0;             // how many frames came from a swap chain that flips; they are not the program's to paint again
     svector<Rect> shape;       // SetWindowRgn, relative to the window; empty: a rectangle
     bool has_shape = false;
     u8 layered = 0;            // LWA_COLORKEY 1, LWA_ALPHA 2, per-pixel 4
@@ -385,6 +386,8 @@ void erase_now(Call& c, Window* w);
 void damage(const Rect& r);
 Rect shadow_bounds(Rect r);
 void damage(Window* w);  // the whole top-level window
+// What DirectComposition shows on top of w and the windows in it, within r of the screen; `to` has the pixel at left, top in its corner.
+void lay_over(Window* w, const Rect& r, u32* to, i32 pitch, i32 left, i32 top);
 // Where a window can draw: its rectangle or client area, less what covers it.
 std::vector<Rect> visible_region(Window* w, bool whole, bool clip_children, bool clip_siblings = true);
 
