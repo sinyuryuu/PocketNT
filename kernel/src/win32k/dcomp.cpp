@@ -14,6 +14,7 @@
 #include <cmath>
 #include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <string>
@@ -58,6 +59,15 @@ u32 known_type(u32 t) {
     case 174: return kTranslate;
     case 180: return kVisual;
     default: return t + 2000;
+    }
+}
+// A resource that has a mark (command 19) is told of when it is gone: once it is deleted and nothing uses it any more. These
+// types the mark itself gives up, and what is left of them then is the number. As 26H2 numbers them.
+bool given_up_by_mark(u32 t) {
+    if (g_config.build < 26300) t -= t > 174 ? 2 : t > 56 ? 1 : 0;
+    switch (t) {
+    case 1: case 6: case 14: case 16: case 24: case 31: case 61: case 62: case 81: case 99: case 116: case 136: case 153: case 169: case 176: return true;
+    default: return false;
     }
 }
 namespace vis { enum : u32 {
@@ -128,8 +138,28 @@ struct Target : pn::Object {
 };
 
 // What a program made in a channel: a visual, a transform, a surface... Its properties are numbered.
+// The marks of the resources that are gone, for the program to fetch.
+struct Gone {
+    std::mutex mu;  // with it held, nothing else is locked
+    std::deque<u64> marks;
+    void tell(u64 mark) {
+        std::lock_guard lk(mu);
+        marks.push_back(mark);
+    }
+    bool any() {
+        std::lock_guard lk(mu);
+        return !marks.empty();
+    }
+};
+
 struct Resource {
     using Ref = std::shared_ptr<Resource>;
+    ~Resource() { tell(); }
+    u64 mark = 0;
+    std::shared_ptr<Gone> gone;  // with a mark: where it is told
+    void tell() {
+        if (mark) gone->tell(std::exchange(mark, 0));
+    }
     struct Moving {
         Ref how;
         u64 since;
@@ -146,6 +176,8 @@ struct Resource {
     std::vector<Ref> children;               // from the bottom up
     std::shared_ptr<const u8> section;       // of the type kSection
     u64 section_size = 0;
+    bool by_mark = false;  // is given up by its mark
+    bool left = false;     // a copy of what is deleted
 
     Ref ref(u32 k) const {
         auto it = refs.find(k);
@@ -278,7 +310,18 @@ struct Channel : pn::Object {
         auto it = resources.find(id);
         return it == resources.end() ? nullptr : it->second;
     }
-    void clear() { roots.clear(), counted.clear(), bindings.clear(), leaving.clear(), resources.clear(); }
+    // Everything goes, and what has a mark is told of in the order of the numbers.
+    void clear() {
+        std::map<u32, Resource*> marked;
+        for (auto& [id, r] : resources)
+            if (r->mark) marked[id] = r.get();
+        for (auto& [id, r] : marked) r->tell();
+        roots.clear(), counted.clear(), bindings.clear(), leaving.clear(), given_up.clear(), resources.clear();
+    }
+    const std::shared_ptr<Gone> gone = std::make_shared<Gone>();
+    std::vector<std::weak_ptr<Resource>> given_up;  // by their marks, and not told yet
+    std::vector<std::weak_ptr<Shared>> targets;  // whose trees go on in other channels
+    void settle();
     std::vector<Resource::Ref> counted;  // trackers and running formulas
     struct Binding {
         Resource::Ref one, other;
@@ -478,6 +521,48 @@ void Channel::lead(Resource& r) {
     }
 }
 
+// The same picture, of resources that are nobody's: what a window shows until the next commit, when the program has deleted it.
+Resource::Ref copy(const Resource::Ref& of, std::unordered_map<const Resource*, Resource::Ref>& done) {
+    if (!of) return nullptr;
+    if (auto it = done.find(of.get()); it != done.end()) return it->second;
+    auto r = done[of.get()] = std::make_shared<Resource>(*of);
+    r->mark = 0;
+    for (auto& [k, v] : r->refs) v = copy(v, done);
+    for (auto& [k, l] : r->lists)
+        for (auto& v : l) v = copy(v, done);
+    for (auto& [k, m] : r->moving) m.how = copy(m.how, done);
+    for (auto& v : r->children) v = copy(v, done);
+    return r;
+}
+
+// After a batch: what nothing uses any more is told of.
+void Channel::settle() {
+    std::map<Resource*, std::vector<Resource::Ref*>> kept;  // what is only here for the picture
+    auto keep = [&](Resource::Ref& root) {
+        if (root && !root->left) kept[root.get()].push_back(&root);
+    };
+    for (auto& [hwnd, root] : roots) keep(root);
+    for (auto& r : leaving)
+        if (auto it = r->refs.find(vis::Root); it != r->refs.end() && r.use_count() == 1) keep(it->second);
+    std::erase_if(targets, [&](auto& w) {
+        auto t = w.lock();
+        if (t) keep(t->root);
+        return !t;
+    });
+    for (auto& [root, at] : kept) {
+        if (at.front()->use_count() != long(at.size())) continue;
+        std::unordered_map<const Resource*, Resource::Ref> done;
+        auto picture = copy(*at.front(), done);
+        picture->left = true;
+        for (auto* r : at) *r = picture;
+    }
+    std::erase_if(given_up, [](auto& w) {
+        auto r = w.lock();
+        if (r && r.use_count() == 2) r->tell();  // this one, and the one with its number
+        return !r || !r->mark;
+    });
+}
+
 // Runs a batch of commands and tells how many there were. A command is its number, the resource it
 // is about, and arguments; most have one size.
 u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
@@ -504,6 +589,7 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
         } else if (op == 2 || op == 3) {
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
+            r->by_mark = given_up_by_mark(p[op == 2 ? 2 : 4]);
             if (op == 3) {
                 HandleEntry e;
                 if (nt_success(handles().entry(*gp<u64>(at + 8), e))) r->object = e.obj;
@@ -515,6 +601,7 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                         break;
                     }
                     t = r;
+                    if (!r->place) targets.push_back(shared);
                 }
             }
             resources[id] = r;
@@ -579,6 +666,15 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 for (u32 i = 0; i < p[3]; ++i) l.push_back(get(p[4 + i]));
                 break;
             }
+            case 19:
+                if (r->mark || !*gp<u64>(at + 8)) {
+                    s = r->mark ? st::ACCESS_DENIED : st::INVALID_PARAMETER;
+                    break;
+                }
+                r->mark = *gp<u64>(at + 8);
+                r->gone = gone;
+                if (r->by_mark) given_up.push_back(r);
+                break;
             case 18: r->moving[p[2]] = {get(p[3]), display_clock()}; break;
             case 20: {  // a child, in front of or behind another; without one, at the back or the front
                 if (r->place) {
@@ -600,6 +696,8 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 break;
             default: PN_TRACE("[dcomp] command %u of %u (type %u) is not used", op, id, r->type);
             }
+        } else if (op == 19) {
+            s = st::ACCESS_DENIED;
         }
         at += size + more;
     }
@@ -1166,6 +1264,7 @@ NTSYS(NtDCompositionReleaseAllResources) {
     if (!ch) return st::INVALID_HANDLE;
     std::lock_guard lk(ch->mu);
     ch->clear();
+    if (c.arg(1)) *gp<u8>(c.arg(1)) = ch->gone->any();
     return st::SUCCESS;
 }
 
@@ -1178,7 +1277,7 @@ NTSYS(NtDCompositionCreateSharedResourceHandle) {
     return st::SUCCESS;
 }
 
-// NtDCompositionProcessChannelBatchBuffer(channel, size, commands done* out, resources deleted* out)
+// NtDCompositionProcessChannelBatchBuffer(channel, size, commands done* out, whether marks are there to fetch: a byte, out)
 NTSYS(NtDCompositionProcessChannelBatchBuffer) {
     auto ch = object_as<Channel>(c.arg(0));
     if (!ch) return st::INVALID_HANDLE;
@@ -1186,8 +1285,25 @@ NTSYS(NtDCompositionProcessChannelBatchBuffer) {
     NTSTATUS s = st::SUCCESS;
     u32 n = ch->run(ch->batch, ch->batch + std::min<u64>(c.arg32(1), ch->size), s);
     if (c.arg(2)) *gp<u32>(c.arg(2)) = n;
-    if (c.arg(3)) *gp<u8>(c.arg(3)) = 0;
+    ch->settle();
+    if (c.arg(3)) *gp<u8>(c.arg(3)) = ch->gone->any();
     return s;
+}
+
+// NtDCompositionGetDeletedResources(channel, room, marks* out, how many* out): eight at most, and each is told once.
+NTSYS(NtDCompositionGetDeletedResources) {
+    auto ch = object_as<Channel>(c.arg(0));
+    if (!ch) return st::ACCESS_DENIED;
+    const u32 room = c.arg32(1);
+    const u64 to = c.arg(2);
+    if (!room || room > 8 || !to || !c.arg(3)) return st::INVALID_PARAMETER;
+    std::lock_guard lk(ch->gone->mu);
+    auto& marks = ch->gone->marks;
+    u32 n = 0;
+    if (!programs_own(to)) std::fill_n(gp<u64>(to), room, 0);
+    for (; n < room && !marks.empty(); ++n, marks.pop_front()) put_word(to + n * (programs_own(to) ? 4 : 8), marks.front());
+    *gp<u32>(c.arg(3)) = n;
+    return st::SUCCESS;
 }
 
 // NtDCompositionCreateAndBindSharedSection(channel, resource, size, section handle* out): where
