@@ -57,7 +57,7 @@ std::shared_ptr<FontFile> FontFile::open(const std::string& host_path, u32 face_
         case 0x636d6170: f->cmap_ = off; break;  // cmap
         case 0x676c7966: f->glyf_ = off; break;  // glyf
         case 0x6c6f6361: f->loca_ = off; break;  // loca
-        case 0x686d7478: f->hmtx_ = off; break;  // hmtx
+        case 0x686d7478: f->hmtx_ = off, f->hmtx_end_ = off + f->u32_(r + 12); break;  // hmtx
         case 0x68656164: head = off; break;      // head
         case 0x6d617870: maxp = off; break;      // maxp
         case 0x68686561: hhea = off; break;      // hhea
@@ -297,8 +297,20 @@ i32 FontFile::advance_units(u16 g) const {
     return u16_(hmtx_ + 4 * i);
 }
 
-i32 FontFile::left_units(u16 g) const {
-    return g < num_hmetrics_ ? i16_(hmtx_ + 4 * g + 2) : i16_(hmtx_ + 4 * num_hmetrics_ + 2 * (g - num_hmetrics_));
+i32 FontFile::pen_units(u16 g, int depth) const {
+    u32 len = 0, o = glyph_offset(g, len);
+    if (!len) return 0;
+    if (i16_(o) < 0 && depth < 8) {  // one made of others may have the metrics of one of them
+        u32 p = o + 10, from = 0x10000;
+        for (int i = 0; i < 256; ++i) {
+            Part k = part(p);
+            if (k.flags & 0x200) from = k.glyph;
+            if (!(k.flags & 0x20)) break;
+        }
+        if (from < 0x10000) return pen_units(static_cast<u16>(from), depth + 1);
+    }
+    u32 at = g < num_hmetrics_ ? hmtx_ + 4 * g + 2 : hmtx_ + 4 * num_hmetrics_ + 2 * (g - num_hmetrics_);
+    return at + 2 <= hmtx_end_ ? i16_(o + 2) - i16_(at) : 0;
 }
 
 u32 FontFile::points(u32 o, std::vector<Point>& pts, std::vector<u16>& last) const {
@@ -354,10 +366,29 @@ FontFile::Part FontFile::part(u32& p) const {
     return r;
 }
 
-bool FontFile::outline(u16 g, std::vector<std::vector<Point>>& out, int depth) const {
+void FontFile::outline(u16 g, std::vector<std::vector<Point>>& out) const {
+    u32 len = 0, o = glyph_offset(g, len);
+    if (!len) return;  // an empty glyph (space)
+    if (i16_(o) < 0) {
+        u32 p = o + 10;
+        Part k = part(p);
+        for (int i = 1; (k.flags & 0x20) && i < 256; ++i) k = part(p);
+        // Where its parts really go is for its instructions to say, if it has some.
+        if (k.flags & 0x100) {
+            std::call_once(code_read_, [&] { code_ = std::make_unique<FontCode>(*this); });
+            if (code_->outline(g, out)) return;
+        }
+    }
+    raw_outline(g, out, 0);
+    if (const i32 pen = pen_units(g))
+        for (auto& ct : out)
+            for (Point& p : ct) p.x -= pen;
+}
+
+void FontFile::raw_outline(u16 g, std::vector<std::vector<Point>>& out, int depth) const {
     u32 len = 0;
     u32 o = glyph_offset(g, len);
-    if (!len) return true;  // an empty glyph (space)
+    if (!len) return;
     if (i16_(o) >= 0) {
         std::vector<Point> pts;
         std::vector<u16> ends;
@@ -367,21 +398,16 @@ bool FontFile::outline(u16 g, std::vector<std::vector<Point>>& out, int depth) c
             out.emplace_back(pts.begin() + first, pts.begin() + last + 1);
             first = last + 1;
         }
-        return true;
+        return;
     }
-    if (depth > 8) return false;
+    if (depth > 8) return;
     // A composite: other glyphs, each placed by an offset and an optional 2x2 transform.
     u32 p = o + 10;
     std::vector<Part> parts;
     do parts.push_back(part(p)); while ((parts.back().flags & 0x20) && parts.size() < 256);
-    // Where they really go is for its instructions to say, if it has some.
-    if (!depth && (parts.back().flags & 0x100)) {
-        std::call_once(code_read_, [&] { code_ = std::make_unique<FontCode>(*this); });
-        if (code_->outline(g, out)) return true;
-    }
     for (const Part& k : parts) {
         std::vector<std::vector<Point>> part;
-        outline(k.glyph, part, depth + 1);
+        raw_outline(k.glyph, part, depth + 1);
         bool offset = k.flags & 2;  // otherwise point matching: not supported, placed at the origin
         for (auto& ct : part) {
             for (auto& pt : ct) {
@@ -392,7 +418,6 @@ bool FontFile::outline(u16 g, std::vector<std::vector<Point>>& out, int depth) c
             out.push_back(std::move(ct));
         }
     }
-    return true;
 }
 
 namespace {
