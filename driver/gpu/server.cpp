@@ -197,23 +197,6 @@ bool lacks(const char* what) {
     return all && ("," + std::string(all) + ",").find("," + std::string(what) + ",") != std::string::npos;
 }
 
-// A trial, not for upstream: POCKETNT_GPU_TRY=formats,layouts,attach,typed,inputs turns on ways around a fault of Adreno's driver, and
-// POCKETNT_GPU_TRACE=DIR writes down what is drawn on which image.
-bool tries(const char* what) {
-    static const char* const all = getenv("POCKETNT_GPU_TRY");
-    return all && ("," + std::string(all) + ",").find("," + std::string(what) + ",") != std::string::npos;
-}
-FILE* trace_file() {
-    static FILE* const f = [] {
-        const char* d = getenv("POCKETNT_GPU_TRACE");
-        FILE* f = d ? fopen((std::string(d) + "/trace-" + std::to_string(getpid()) + ".txt").c_str(), "w") : nullptr;
-        if (f) setvbuf(f, nullptr, _IOLBF, 0);
-        return f;
-    }();
-    return f;
-}
-#define TRACE(...) do { if (FILE* const tf = trace_file()) fprintf(tf, __VA_ARGS__); } while (0)
-
 // The memory type that has what is asked for, or ~0u. Pass 1 takes what it can get: a phone's GPU is free
 // to have no memory of some kinds for some uses. Adreno offers a buffer only memory visible to the
 // processor and coherent, none of it cached.
@@ -435,8 +418,6 @@ void init_device() {
         dxbc::work_on_inputs();
         g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;  // for create_image
     }
-    if (tries("inputs")) dxbc::work_on_inputs();
-    if (tries("formats")) g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;
     const bool tell = g_probe || g_verbose;  // not into the output of every program
     if (tell && (g_old || !g_null)) log("[gpu] %s, null descriptors %u", g_old ? "as for Vulkan 1.1" : "dynamic rendering", g_null);
     f.features.robustBufferAccess = VK_FALSE;  // the arenas are the process's own memory
@@ -2333,7 +2314,7 @@ void render_to(const std::shared_ptr<View>* color, u32 n, const std::shared_ptr<
     u32 npending = 0;
     for (u32 i = 0; i < n; ++i)
         if (color[i] && color[i]->view && color[i]->image && color[i]->image->track_layout) {
-            const VkImageLayout want = (general_mask >> i & 1) || tries("attach") ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            const VkImageLayout want = (general_mask >> i & 1) ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
             if (color[i]->image->layout != want) pending[npending++] = {color[i]->image.get(), want};
         }
     if (depth && depth->view && depth->image && depth->image->track_layout) {
@@ -2349,7 +2330,6 @@ void render_to(const std::shared_ptr<View>* color, u32 n, const std::shared_ptr<
         if (!v || !v->view) return;
         i.imageView = v->view;
         i.imageLayout = v->image ? v->image->layout : VK_IMAGE_LAYOUT_GENERAL;
-        TRACE("pass: image %u mip %u, view format %u, layout %d\n", v->image ? v->image->is.id : 0, v->is.mip, v->is.format, int(i.imageLayout));
         i.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
         i.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         w = std::min(w, v->width), h = std::min(h, v->height), layers = std::min(layers, std::max(1u, v->is.count));
@@ -2357,7 +2337,6 @@ void render_to(const std::shared_ptr<View>* color, u32 n, const std::shared_ptr<
             if (c.view == v && (!aspect || (c.is.flags & aspect))) {
                 i.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
                 i.clearValue = clear_value(c.is, *v);
-                TRACE("  cleared: %g %g %g %g\n", c.is.f[0], c.is.f[1], c.is.f[2], c.is.f[3]);
             }
     };
     for (u32 i = 0; i < n; ++i) attach(a[i], color[i], 0);
@@ -3126,14 +3105,6 @@ bool before_draw() {
     if (npending) transition_batch(pending, npending);
     start_queries();
     begin_rendering(general_mask);
-    if (trace_file()) {
-        const float* v = x.viewports.v[0];
-        const int32_t* q = x.scissors.r[0];
-        TRACE("  draw: blend %u, viewport %g %g %g %g, scissor %d %d %d %d, reads", x.blend, v[0], v[1], v[2], v[3], q[0], q[1], q[2], q[3]);
-        for (u32 i = 0; i < 4; ++i)
-            if (View* t = g_views.get(x.stage[0].textures[i]); t && t->image) TRACE(" %u(%d)", t->image->is.id, int(t->image->layout));
-        TRACE("\n");
-    }
     if (g_rec.pipeline != g_pipe->pipeline) {
         vkCmdBindPipeline(g_cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, g_pipe->pipeline);
         g_rec.pipeline = g_pipe->pipeline;
@@ -3713,7 +3684,6 @@ void create_image(const ImageCmd& c) {
     // A pair has no VK_IMAGE_CREATE_ALIAS_BIT, which Vulkan wants here: with it the driver spoils them again.
     i.flags = im->deep || pair ? 0 : VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
     if (im->format.blocks()) i.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
-    if (tries("typed") && (c.bind & 0xA0) == 0x20 && (c.format == 28 || c.format == 87)) i.flags = 0;
     if (c.misc & 4) i.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;  // D3D11_RESOURCE_MISC_TEXTURECUBE
     if (c.dimension == 3 && (c.bind & 0x20)) i.flags |= VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT;
     std::vector<VkFormat> formats;
@@ -3757,8 +3727,7 @@ void create_image(const ImageCmd& c) {
     im->memory = take_memory(r, g_uncompressed && r.size >= 256 << 10);
     for (VkImage x : {im->image, im->other})
         if (x) VK(vkBindImageMemory(g_dev, x, g_blocks[im->memory.block].memory, im->memory.offset));
-    im->track_layout = !g_old && !g_uncompressed && !(c.bind & 0x80) && !pair && !(tries("layouts") && (c.bind & 0x20));
-    TRACE("image %u: format %u, %ux%u, mips %u, layers %u, samples %u, bind %x, misc %x, flags %x, tracked %d\n", c.id, c.format, c.width, c.height, c.mips, c.layers, c.samples, c.bind, c.misc, i.flags, im->track_layout);
+    im->track_layout = !g_old && !g_uncompressed && !(c.bind & 0x80) && !pair;
     im->layout = VK_IMAGE_LAYOUT_UNDEFINED;
     // Windows hands out memory that is zero, and programs count on it. Here it can be what an image before left, or, with the
     // compression of Mali, what is no picture at all. Blocks cannot be cleared.
@@ -4069,7 +4038,7 @@ void run(const Command* c) {
     auto& x = *g_ctx;
     switch (c->op) {
     case Op::Pad: break;
-    case Op::Flush: TRACE("flush %u\n", as<FlushCmd>(c).serial); flush(as<FlushCmd>(c).serial); break;
+    case Op::Flush: flush(as<FlushCmd>(c).serial); break;
     case Op::Context: {
         auto& k = as<ContextCmd>(c);
         flush_clears();
@@ -4089,12 +4058,9 @@ void run(const Command* c) {
     }
     case Op::Present:
         drain_direct_retired();  // also where no frame ever went to the images that were made
-        TRACE("present: image %u, %ux%u\n", as<PresentCmd>(c).image, as<PresentCmd>(c).width, as<PresentCmd>(c).height);
         present(as<PresentCmd>(c));
         break;
-    case Op::DirectPresent:
-        TRACE("direct present: image %u, %ux%u\n", as<DirectPresentCmd>(c).image, as<DirectPresentCmd>(c).width, as<DirectPresentCmd>(c).height);
-        direct_present(as<DirectPresentCmd>(c)); break;
+    case Op::DirectPresent: direct_present(as<DirectPresentCmd>(c)); break;
 
     case Op::CreateImage: create_image(as<ImageCmd>(c)); break;
     case Op::DestroyImage: {
@@ -4203,7 +4169,6 @@ void run(const Command* c) {
             else log("[gpu] reading back format %u is not implemented", im->is.format);
             break;
         }
-        TRACE("%s: image %u, %u,%u %ux%u\n", up ? "upload" : "readback", k.image, k.x, k.y, k.w, k.h);
         auto r = region(k, *im);
         if (g_arenas[k.at.arena].sync_cache && k.w && k.h && k.d) {
             // A subrectangle may start part way into a row. Stop at the last block copied.
@@ -4269,7 +4234,6 @@ void run(const Command* c) {
             std::pair<Image*, VkImageLayout> tr[2] = {{from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL}, {to, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL}};
             transition_batch(tr, 2);
         }
-        TRACE("copy: %u to %u, from %u,%u to %u,%u, %ux%u\n", k.from, k.to, k.fx, k.fy, k.x, k.y, k.w, k.h);
         VkImageCopy r{{from->aspects(), k.from_mip, k.from_layer, 1}, {int(k.fx), int(k.fy), int(k.fz)}, {to->aspects(), k.to_mip, k.to_layer, 1}, {int(k.x), int(k.y), int(k.z)}, {k.w, k.h, k.d}};
         vkCmdCopyImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &r);
         g_dirty = true;
