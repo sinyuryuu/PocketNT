@@ -246,8 +246,9 @@ NTSYS(NtUserFindExistingCursorIcon) {
         if (ci.shared && (!ci.pid || ci.pid == current_pid()) && ci.icon == icon && ci.module == mod && ci.res_id == id && ci.res_name == name &&
             (!cx || !ci.frame.cx || ci.frame.cx == cx))
             return h;
-    if (!icon && id >= 32512 && id <= 32672 && (mod.empty() || mod == u"USER32")) {
-        // A system cursor: nothing draws it here, so it needs no picture.
+    if (!icon && id >= 32512 && id <= 32672 && !(id >= 32652 && id <= 32662) && (mod.empty() || mod == u"USER32")) {
+        // A system cursor: nothing draws it here, so it needs no picture. Those for scrolling with the middle button, 32652 to 32662, are
+        // not drawn here: user32 has them, and loads them itself when none is found.
         CurIcon& ci = new_curicon(0, false);
         ci.module = mod;
         ci.res_id = id;
