@@ -527,7 +527,9 @@ NTSYS(NtUserPrintWindow) {
     const Rect o = t->rect();
     auto picture = std::make_shared<Bitmap>();
     picture->width = at.width(), picture->height = at.height();
-    picture->pixels.resize(size_t(at.width()) * at.height(), 0xFFFFFF);
+    const size_t count = size_t(at.width()) * at.height();
+    picture->pixels = Pixels(count);
+    std::fill_n(picture->pixels.data(), count, 0xFFFFFFu);
     const Rect has = shows && t->surf ? intersect(at, Rect{o.left, o.top, o.left + t->surf_w, o.top + t->surf_h}) : Rect{};
     for (i32 y = has.top; y < has.bottom; ++y) {
         const u32* from = t->surf + size_t(y - o.top) * t->surf_w + (has.left - o.left);
