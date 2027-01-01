@@ -113,6 +113,7 @@ std::shared_ptr<T> asked_about(Call& c, ObjType type, std::initializer_list<u32>
     if (!nt_success(s)) return nullptr;
     auto o = ref_as<T>(c.arg(0), type, s);
     constexpr u32 kMayAsk = 1 | 0x80000000 /*GENERIC_READ*/ | 0x10000000 /*GENERIC_ALL*/ | 0x02000000 /*MAXIMUM_ALLOWED*/;
+    if (c.arg(0) == kCurrentProcess || c.arg(0) == kCurrentThread) s = st::OBJECT_TYPE_MISMATCH;
     if (HandleEntry e; o && handles().entry(c.arg(0), e) && !(e.access & kMayAsk)) s = st::ACCESS_DENIED, o = nullptr;
     return o;
 }
