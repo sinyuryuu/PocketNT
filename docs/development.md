@@ -298,6 +298,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `hiddendc` | The DC of a hidden window: nothing is drawn there, it takes no longer for a large window, and a program that keeps it draws once the window shows |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
 | `carried` | The structures that messages carry, to windows, hooks and back to the sender, in 32-bit programs as well; `GetComboBoxInfo` |
+| `helpkey` | F1 is also `WM_KEYF1`, and that is `WM_HELP` for the window and those around it, with their help numbers |
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |
 | `winhooks` | Window hooks, also for a thread of another process, and the hook of the message loop |
 | `automation` | UI Automation reads the windows of another program |
