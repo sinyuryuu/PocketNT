@@ -10,6 +10,10 @@ as it is
   an exact timer: often 100 50
   a timer with a period: 64 64 50
   a timer of the pool: 64 64 50
+a timer that is due 0: it has rung, at once
+a timer that is due long ago: it has rung, at once
+a timer that is due in 0.1 us: not yet, at a tick
+a timer that is due in 0.1 ms: not yet, at a tick
 timeBeginPeriod(1)
   Sleep: often 100 50
   an event: often 100 50

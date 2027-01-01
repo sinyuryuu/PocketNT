@@ -93,6 +93,27 @@ static void pool() {
     printf("\n");
 }
 
+// A timer that is due already rings at once, one that is due later at a tick, however little later: that is 8 ms on average.
+static void due() {
+    const struct { const char* name; LONGLONG due; } each[] = {{"0", 0}, {"long ago", 1}, {"in 0.1 us", -1}, {"in 0.1 ms", -1000}};
+    for (const auto& e : each) {
+        LARGE_INTEGER at;
+        at.QuadPart = e.due;
+        double sum = 0;
+        int rang = 0;
+        for (int i = 0; i < 32; ++i) {
+            const double until = now() + i * 7 % 16 / 1000.;  // from all places between two ticks
+            while (now() < until) {}
+            const double from = now();
+            SetWaitableTimer(g_plain, &at, 0, nullptr, nullptr, FALSE);
+            if (WaitForSingleObject(g_plain, 0) == WAIT_OBJECT_0) ++rang;
+            else WaitForSingleObject(g_plain, 1000);
+            sum += now() - from;
+        }
+        printf("a timer that is due %s: %s, %s\n", e.name, rang > 24 ? "it has rung" : "not yet", sum / 32 < 0.003 ? "at once" : "at a tick");
+    }
+}
+
 static void all(const char* name) {
     printf("%s\n", name);
     rate("Sleep", [](DWORD ms) { Sleep(ms); });
@@ -144,6 +165,7 @@ int main(int argc, char**) {
         return 0;
     }
     all("as it is");
+    due();
     timeBeginPeriod(1);
     all("timeBeginPeriod(1)");
     WCHAR me[MAX_PATH + 4];

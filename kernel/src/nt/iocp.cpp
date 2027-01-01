@@ -131,6 +131,25 @@ u32 workers_wanted(const WorkerFactory& f) {
     return std::min(want, f.maximum - have);
 }
 
+void ring(Timer& t, Clock::time_point now) {  // wait_mutex() held
+    t.state = true;
+    wake_object(t);
+    if (t.apc_routine) {
+        if (auto th = t.apc_thread.lock()) {
+            // PTIMER_APC_ROUTINE(Context, LowTime, HighTime)
+            u64 ft = system_time_100ns();
+            th->apcs.push_back({t.apc_routine, t.apc_context, ft & 0xFFFFFFFF, ft >> 32});
+            wake_thread(*th);
+        }
+    }
+    if (t.period_100ns > 0) {
+        t.due += std::chrono::nanoseconds(t.period_100ns * 100);
+        if (t.due < now) t.due = now + std::chrono::nanoseconds(t.period_100ns * 100);
+    } else {
+        t.armed = false;
+    }
+}
+
 // One pass over everything pending. Called with wait_mutex() held. Returns the earliest timer due.
 bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerFactory>, u32>>& spawn,
           std::vector<u64>& tell) {
@@ -149,23 +168,8 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
         }
         if (t->armed) {
             if (on_tick(t->due, t->clocked) <= now) {
-                t->state = true;
                 changed = true;
-                wake_object(*t);
-                if (t->apc_routine) {
-                    if (auto th = t->apc_thread.lock()) {
-                        // PTIMER_APC_ROUTINE(Context, LowTime, HighTime)
-                        u64 ft = system_time_100ns();
-                        th->apcs.push_back({t->apc_routine, t->apc_context, ft & 0xFFFFFFFF, ft >> 32});
-                        wake_thread(*th);
-                    }
-                }
-                if (t->period_100ns > 0) {
-                    t->due += std::chrono::nanoseconds(t->period_100ns * 100);
-                    if (t->due < now) t->due = now + std::chrono::nanoseconds(t->period_100ns * 100);
-                } else {
-                    t->armed = false;
-                }
+                ring(*t, now);
             }
             if (const auto at = on_tick(t->due, t->clocked); t->armed && (!has_next || at < next)) {
                 next = at;
@@ -593,6 +597,8 @@ static NTSTATUS arm(Call& c, Timer& t, u64 due_ptr, int64_t period_100ns, u64 ap
     if (prev_state) *gp<u8>(prev_state) = t.state;
     t.state = false;
     t.armed = true;
+    const i64 at = *gp<i64>(due_ptr);
+    const bool past = at >= 0 && static_cast<u64>(at) <= system_time_100ns();
     Clock::time_point due;
     deadline_of(due_ptr, due, true);  // where it is from: a period goes on from there
     t.due = due;
@@ -604,6 +610,9 @@ static NTSTATUS arm(Call& c, Timer& t, u64 due_ptr, int64_t period_100ns, u64 ap
         t.listed = true;
         async().timers.push_back(std::static_pointer_cast<Timer>(t.shared_from_this()));
     }
+    // What is due already has rung when this returns, and does not wait for a tick: a program wakes itself like this (WinUI 3 for all it
+    // does). Only the timers of the thread pool keep to the ticks then, too.
+    if (past && t.clocked == Clocked::Program) ring(t, due);
     kick();
     return st::SUCCESS;
 }
