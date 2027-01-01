@@ -353,6 +353,7 @@ What came of it: all of these but the following, and the pull requests that arri
 
 ## 0.6.5: Microsoft 365, and the camera
 
+- **First, MetaTrader**: it started with 0.6.1, and since 0.6.2 it ends after 3 seconds as if a debugger watched it ([#1387](https://github.com/everettjf/PocketNT/issues/1387), [#1382](https://github.com/everettjf/PocketNT/issues/1382)).
 - **Microsoft 365** installs, opens and signs in ([#935](https://github.com/everettjf/PocketNT/issues/935), [#1033](https://github.com/everettjf/PocketNT/issues/1033)), with Microsoft's own sign-in and the user's own account.
 - **The camera** ([#282](https://github.com/everettjf/PocketNT/issues/282), [#965](https://github.com/everettjf/PocketNT/issues/965), [#1064](https://github.com/everettjf/PocketNT/issues/1064)): through Media Foundation for newer programs, and DirectShow for older ones such as QQ ([#980](https://github.com/everettjf/PocketNT/issues/980)).
 - **Discord**: sharing the screen, and the microphone ([#1205](https://github.com/everettjf/PocketNT/issues/1205), [#1044](https://github.com/everettjf/PocketNT/issues/1044)).
