@@ -1336,9 +1336,11 @@ HRESULT WINAPI present(PresentArgs* a) {
             if (u.c.lost()) return HRESULT(0x887A0005);
         }
         *r.surface->direct = {r.surface->serial, active_swap, slot, r.surface->memory.place(), r.surface->pitch, r.width, r.height};
+        r.surface->is_direct = true;
     } else {
         if (HRESULT e = copy_out(d, r, a->from_sub); e < 0) return e;
         r.surface->direct->serial = 0;
+        r.surface->is_direct = false;
         if (Use u(d); r.surface->serial = u.c.flush(), u.c.lost()) return HRESULT(0x887A0005);
     }
     const LONGLONG sent = ticks();
@@ -1378,7 +1380,15 @@ HRESULT WINAPI rotate(RotateArgs* a) {
     // A present copies, so the first buffer stays what is drawn to. The last one is now the frame that was shown: if the next one is
     // new in parts only, Direct3D takes from there what else has changed since the buffer was drawn to.
     auto &first = *static_cast<Resource*>(a->resources[0].p), &last = *static_cast<Resource*>(a->resources[a->count - 1].p);
-    if (&first != &last && first.surface) last.shown = first.surface->memory, last.shown_busy = first.surface->serial;
+    if (&first == &last || !first.surface) return S_OK;
+    if (first.surface->is_direct) {
+        // The memory has an older frame, or none. The last buffer gets this one itself, before the program draws the next.
+        Use u(a->device);
+        last.shown = {};
+        copy_part(u, last, 0, 0, 0, 0, first, 0, nullptr);
+    } else {
+        last.shown = first.surface->memory, last.shown_busy = first.surface->serial;
+    }
     return S_OK;
 }
 struct GammaCaps { BOOL scale; float max, min; UINT points; float at[1025]; };

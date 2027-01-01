@@ -1,0 +1,24 @@
+blue first, two buffers
+  whole frames: 20 of 20 right
+  ten parts are new: 20 of 20 right
+  each part twice: 20 of 20 right
+red first, two buffers
+  whole frames: 20 of 20 right
+  ten parts are new: 20 of 20 right
+  each part twice: 20 of 20 right
+blue first, three buffers
+  whole frames: 20 of 20 right
+  ten parts are new: 20 of 20 right
+  each part twice: 20 of 20 right
+two windows of one size
+  by turns, the first: 20 of 20 right
+  by turns, the second: 20 of 20 right
+  the first, then the second: 20 of 20 right
+  the second after it: 20 of 20 right
+one of DirectComposition beside one of its size
+  by turns, the first: 20 of 20 right
+  by turns, the second: 20 of 20 right
+  the first, then the second: 20 of 20 right
+  the second after it: 20 of 20 right
+done
+[exit 0]

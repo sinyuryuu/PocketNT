@@ -148,6 +148,22 @@ if command -v zig >/dev/null; then
     result "two windows on the GPU" "$r"
 fi
 
+# Frames that the display gets without a copy in memory keep their colours, and the newest is what is seen.
+if command -v zig >/dev/null; then
+    zig c++ -target aarch64-windows-gnu -O1 -s -w -o build/guest/shownframes.exe tests/guest/src/shownframes.cpp -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
+    adb push -q build/guest/shownframes.exe /data/local/tmp/ && adb shell "chmod 644 /data/local/tmp/shownframes.exe; run-as $ID cp /data/local/tmp/shownframes.exe files/rootfs/Windows/Temp/; rm /data/local/tmp/shownframes.exe; run-as $ID rm -f files/rootfs/Windows/Temp/shownframes.txt"
+    start
+    wait_for 'shell$' 40
+    more "--es run 'C:\Windows\Temp\shownframes.exe	C:\Windows\Temp\shownframes.txt'"
+    r="not finished"
+    for _ in $(seq 60); do
+        out=$(adb shell "run-as $ID cat files/rootfs/Windows/Temp/shownframes.txt" 2>/dev/null | tr -d '\r')
+        [ "${out##*$'\n'}" = done ] && { r=$(diff <(echo "$out") <(grep -v '^\[exit' tests/guest/shownframes.expected) | grep '^<' | head -3 | tr '\n' ';'); break; }
+        sleep 1
+    done
+    result "frames that go to the display" "$r"
+fi
+
 # A dialog is seen when its program's window is smaller than the screen, which is as large as the largest of all windows and the desktop.
 # Here the desktop lies on its side and the program's window is upright, as the phone is.
 if command -v zig >/dev/null; then

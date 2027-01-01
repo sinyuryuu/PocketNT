@@ -30,6 +30,7 @@ struct Surface {  // of a resource that is shown: a copy the kernel can read
     UINT allocation = 0;
     u32 pitch = 0;
     u32 serial = 0;  // the submission that has the frame written there
+    bool is_direct = false;  // the last frame went to the display's images instead: the memory does not have it
     gpu::DirectFrame* direct = nullptr;  // behind the memory
 };
 

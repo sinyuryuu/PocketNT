@@ -231,6 +231,7 @@ namespace {
 u64 g_direct_hwnd = 0, g_direct_failed = 0;  // the window that the images are for; a size that there were none for
 u64 g_direct_used = 0;                       // when that window last had a frame for them
 u32 g_direct_last = 0;                       // the images themselves, also while they are not to be presented to
+u64 g_direct_others = 0;                     // when a frame of their size was last presented that was not that window's
 
 struct RawPacket {
     std::vector<u8> data;
@@ -303,10 +304,27 @@ bool gpu_direct_take_frame(u64 memory, u32 bytes, u32 mips, DirectFrame& f) {
     return f.slot < kDirectSlots;
 }
 
+bool gpu_direct_is_of(u64 hwnd, const DirectFrame& f) {
+    std::lock_guard lk(g_mu);
+    return hwnd && hwnd == g_direct_hwnd && f.swap_id == g_direct_last;
+}
+
+bool gpu_direct_fits(u32 width, u32 height, u64 hwnd) {
+    std::lock_guard lk(g_mu);
+    return !g_header || !g_direct_last || (hwnd == g_direct_hwnd && g_header->direct_width == width && g_header->direct_height == height);
+}
+
+void gpu_direct_others(u32 width, u32 height, u64 hwnd) {
+    std::lock_guard lk(g_mu);
+    if (!g_header || !g_direct_last || hwnd == g_direct_hwnd || g_header->direct_width != width || g_header->direct_height != height) return;
+    g_direct_others = now_ms();
+    __atomic_store_n(&g_header->direct_swap_id, 0, __ATOMIC_RELEASE);
+}
+
 bool gpu_direct_read(const DirectFrame& f) {
-    static std::mutex one;
-    std::lock_guard lk(one);
-    if (!g_header || g_header->lost) return false;
+    gpu_wait(f.serial);  // before that the image has an older frame
+    std::lock_guard lk(g_mu);  // the images stay meanwhile
+    if (!g_header || g_header->lost || f.swap_id != g_direct_last) return false;
     std::memcpy(const_cast<DirectFrame*>(&g_header->direct_read), &f, sizeof f);
     const u32 want = g_header->direct_want + 1;
     __atomic_store_n(&g_header->direct_want, want, __ATOMIC_SEQ_CST);
@@ -351,6 +369,7 @@ u32 gpu_direct_ensure(u32 width, u32 height, u64 hwnd) {
     }
     if (g_direct_last && g_direct_hwnd == hwnd && g_header->direct_width == width && g_header->direct_height == height) {
         g_direct_used = now;
+        if (now - g_direct_others < 1000) return 0;
         if (cur) return cur;
         // The ones from before, if no others were shown since and no display came that does not have them.
         if (display().direct_next_id.load(std::memory_order_relaxed) == g_direct_last + 1) {
