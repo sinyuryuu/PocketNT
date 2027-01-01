@@ -136,6 +136,7 @@ struct Resource {
     };
     u32 type = 0;
     std::shared_ptr<pn::Object> object;  // the kernel object it stands for
+    bool place = false;                  // what is shared is shown where this one is, and not given by it
     std::map<u32, i64> ints;
     std::map<u32, float> floats;
     std::map<u32, std::vector<u8>> buffers;
@@ -250,10 +251,23 @@ struct Picture {
     }
 };
 
+template <typename T>
+std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
+    return o && o->kind == T::kKind ? std::static_pointer_cast<T>(o) : nullptr;
+}
+
+// A place in one channel's tree for a tree of another channel: a visual there, and here a target with a root, as a window's is.
+struct Shared : pn::Object {
+    static constexpr char kKind[] = "shared composition resource";
+    Shared() : pn::Object(pn::ObjType::Other) { kind = kKind; }
+    Resource::Ref root;              // of the last commit
+    std::weak_ptr<Resource> target;  // whose root it is, while there is one
+};
+
 struct Channel : pn::Object {
     static constexpr char kKind[] = "composition channel";
     Channel() : pn::Object(pn::ObjType::Other) { kind = kKind; }
-    std::mutex mu;
+    inline static std::mutex mu;  // one for all: a tree may go on in another channel
     u64 batch = 0, size = 0;
     u32 commits = 0;
     std::unordered_map<u32, Resource::Ref> resources;
@@ -262,6 +276,7 @@ struct Channel : pn::Object {
         auto it = resources.find(id);
         return it == resources.end() ? nullptr : it->second;
     }
+    void clear() { roots.clear(), counted.clear(), bindings.clear(), resources.clear(); }
     std::vector<Resource::Ref> counted;  // trackers and running formulas
     struct Binding {
         Resource::Ref one, other;
@@ -286,10 +301,6 @@ std::condition_variable g_wake;
 bool g_ticking = false, g_moving = false;
 std::vector<std::shared_ptr<Event>> g_done;  // hear of the next frame
 
-template <typename T>
-std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
-    return o && o->kind == T::kKind ? std::static_pointer_cast<T>(o) : nullptr;
-}
 template <typename T>
 std::shared_ptr<T> object_as(u64 h) {
     HandleEntry e;
@@ -494,6 +505,7 @@ u32 Channel::run(u64 at, u64 end) {
             if (op == 3) {
                 HandleEntry e;
                 if (nt_success(handles().entry(*gp<u64>(at + 8), e))) r->object = e.obj;
+                r->place = p[5] & 1;
             }
             resources[id] = r;
             if (r->type == kTracker) {
@@ -855,6 +867,7 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, opacity, v.whole(vis::Mode, 0) == kInvert);
     }
     if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, opacity);
+    if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root && !s->target.expired()) visual(cv, *s->root, m, w, h, clip, opacity, depth + 1);
     for (auto& k : v.children)
         if (k) visual(cv, *k, m, w, h, clip, opacity, depth + 1);
 }
@@ -1106,12 +1119,26 @@ NTSYS(NtDCompositionDestroyChannel) {
     if (!ch) return st::INVALID_HANDLE;
     {
         std::lock_guard lk(ch->mu);
-        ch->roots.clear();
-        ch->counted.clear();
-        ch->bindings.clear();
-        ch->resources.clear();
+        ch->clear();
     }
     handles().close(c.arg(0));
+    return st::SUCCESS;
+}
+
+NTSYS(NtDCompositionReleaseAllResources) {
+    auto ch = object_as<Channel>(c.arg(0));
+    if (!ch) return st::INVALID_HANDLE;
+    std::lock_guard lk(ch->mu);
+    ch->clear();
+    return st::SUCCESS;
+}
+
+// NtDCompositionCreateSharedResourceHandle(type, handle* out): command 3 takes it into a channel, as the place (1) or as the target (0).
+NTSYS(NtDCompositionCreateSharedResourceHandle) {
+    // Windows (26100.9711) makes them of two types, which are not in every build what they are here.
+    const u32 type = c.arg32(0);
+    if (!c.arg(1) || (type != 180 && type != 183 && known_type(type) != kVisual)) return st::INVALID_PARAMETER;
+    put_word(c.arg(1), handles().insert(std::make_shared<Shared>(), 0x1F0003));
     return st::SUCCESS;
 }
 
@@ -1161,6 +1188,7 @@ NTSYS(NtDCompositionCommitChannel) {
         ++ch->commits;
         for (auto& [id, r] : ch->resources)
             if (auto t = as<Target>(r->object)) ch->roots[t->hwnd] = r->ref(vis::Root);
+            else if (auto s = as<Shared>(r->object); s && !r->place) s->root = r->ref(vis::Root), s->target = r;
         if (c.arg(1)) *gp<u32>(c.arg(1)) = ch->commits;
         if (c.arg(2)) *gp<u32>(c.arg(2)) = 0;
         done = ch->done;
