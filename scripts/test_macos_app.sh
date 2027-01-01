@@ -103,11 +103,41 @@ pasted() {  # files that are copied in Explorer, on C: and on Z:, as the Finder 
     f=$(sed -n 's/^file //p' "$work/out")
     [ "$(grep -c . <<<"$f")" = 3 ] && [ "$(while read -r f; do [ -d "$f" ] && cat "$f/c.txt" || cat "$f"; done <<<"$f" | tr -d '\r' | sort | xargs)" = "one three two" ] && tell quit && ends 20
 }
+responds() {  # the window does, while another program waits for a large file of C: that it pastes
+    local name n
+    printf '@md C:\\big\r\n@fsutil file createnew C:\\big\\one.bin 1000000000\r\n@echo ok> "Z:%s\\made"\r\n' "${work//\//\\}" >"$work/out.cmd"
+    rm -f "$work/made"; start && tell front && tell "run cmd.exe|/c|Z:${work//\//\\}\\out.cmd" && tell pasted && until_line '^files ' || return
+    name=$(sed -n 's/^files //p' "$work/out")
+    for ((i = 0; i < 100; i++)); do [ -e "$work/made" ] && break; sleep 0.1; done
+    tell 'run explorer.exe|C:\big' && until_line 'explorer.exe.*big$' 20 && sleep 3
+    tell key 0 1048576 a; sleep 0.5; tell key 8 1048576 c; until_line '^< P .*big' 10 || return
+    osascript -l JavaScript -e "ObjC.import('AppKit'); $.NSPasteboard.pasteboardWithName('$name').stringForType('public.file-url').js" >"$work/pasted" 2>&1 &
+    local reader=$!
+    sleep 0.4; n=$(grep -c '^types' "$work/out")
+    for ((i = 0; i < 5; i++)); do tell types; sleep 0.05; done
+    kill -0 "$reader" || { echo "   it was too quick"; return 1; }
+    n=$(($(grep -c '^types' "$work/out") - n))
+    wait "$reader"; grep -q 'one.bin' "$work/pasted" && [ "$n" -ge 3 ] && tell quit && ends 20
+}
 dropped() {  # files that are dragged from the Finder to the desktop of Windows, in one go and after they have left the window once
     mkdir -p "$work/folder" && echo four >"$work/folder/c.txt" && echo five >"$work/b.txt"
     start && sleep 2 && tell "drag 900 500 $work/folder|$work/b.txt" && until_line '^< s carried 1 1' && tell dragout 900 10 && sleep 1 &&
         tell "drag 900 500 $work/folder|$work/b.txt" && tell drop 1200 900 && until_line '^< s carried 2 1' && sleep 4 && tell quit && ends 20 || return
     [ "$(now_in 'cd /d %USERPROFILE%\Desktop & type b.txt & type folder\c.txt' | xargs)" = "five four" ] && [ -e "$work/b.txt" ] && [ -e "$work/folder/c.txt" ]
+}
+handed() {  # files on C: that a program drags out of the window, as the Finder gets them; text that is selected there is none of its business
+    local z=Z:${work//\//\\}
+    printf '@md C:\\out\\in\r\n@echo one> "C:\\out\\a b.txt"\r\n@echo two> C:\\out\\in\\c.txt\r\n@echo ok> "%s\\made"\r\n' "$z" >"$work/out.cmd"
+    printf 'C:\\out\\a b.txt\nC:\\out\\in' | iconv -f UTF-8 -t UTF-16LE >"$work/list"
+    rm -f "$work/made"; mkdir -p "$work/to"
+    start && sleep 1 && tell "run cmd.exe|/c|$z\\out.cmd" || return
+    for ((i = 0; i < 100; i++)); do [ -e "$work/made" ] && break; sleep 0.1; done
+    tell "hand $work/to" && until_line '^< s handed 1 0' 5 || return
+    tell "run pntshell.exe|carry|9|$z\\list" && until_line '^< s carried 9' || return
+    tell send m 900 500 1; sleep 0.3; tell send m 0 500 1; tell "hand $work/to"
+    for ((i = 0; i < 50; i++)); do tell send m 0 $((500 + i % 3)) 1; grep -q '^given all' "$work/out" && break; sleep 0.1; done
+    until_line '^given all' 1 && [ "$(cat "$work/to/a b.txt" "$work/to/in/c.txt" | tr -d '\r' | xargs)" = "one two" ] && tell quit && ends 20 || return
+    [ "$(now_in 'type C:\out\in\c.txt')" = two ]
 }
 size() {  # the desktop has the size of the window, also after nobody has seen it for a while
     start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
@@ -148,7 +178,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi pasted dropped size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi pasted responds dropped handed size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else
