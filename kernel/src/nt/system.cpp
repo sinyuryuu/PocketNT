@@ -576,7 +576,17 @@ static NTSTATUS system_info(u32 cls, u64 buf, u32 len, u32* ret) {
     return st::INVALID_INFO_CLASS;
 }
 
-NTSYS(NtQuerySystemInformation) { return system_info(c.arg32(0), c.arg(1), c.arg32(2), out_ptr<u32>(c.arg(3))); }
+// The place for the answer is looked at first, also where the length is wrong. Classes that are a few bytes may be anywhere.
+NTSYS(NtQuerySystemInformation) {
+    const u32 cls = c.arg32(0);
+    if (const u64 buf = c.arg(1); c.arg32(2)) {
+        if (!buf) return st::ACCESS_VIOLATION;
+        bool bytes = false;
+        for (u32 k : {0x23u, 0x91u, 0x95u, 0x9Eu, 0xA3u, 0xA9u}) bytes |= cls == k;
+        if (buf & 3 && !bytes) return st::DATATYPE_MISALIGNMENT;
+    }
+    return system_info(cls, c.arg(1), c.arg32(2), out_ptr<u32>(c.arg(3)));
+}
 
 NTSYS(NtQuerySystemInformationEx) {
     u32 cls = c.arg32(0);
