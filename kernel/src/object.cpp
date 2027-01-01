@@ -66,6 +66,7 @@ void Waiter::leave() {
 
 bool Waiter::take() {
     if (taken) return true;
+    if (packet && packet_of.expired()) return false;
     ke::Guard g(shared != nullptr);
     if (shared && ke::ended(shared)) return give_up();
     if (!take_signaled(*objects, all, thread, result)) return false;
@@ -87,19 +88,22 @@ void enlist_waiters(Object& o) {
             ke::enlist(w->shared, *w->objects, w->all, w->thread ? w->thread->tid : 0);
 }
 
+void Waiter::join() {
+    listed = true;
+    prev = nullptr;
+    next = g_waiters;
+    (next ? next->prev : g_oldest) = this;
+    g_waiters = this;
+    count_waits(objects, 1);
+    if (!takes || std::none_of(objects->begin(), objects->end(), [](auto& o) { return o->cell != nullptr; })) return;
+    ke::Guard g;  // nobody signals one of them between this look and its place among those who wait
+    if (!take()) ke::enlist(shared, *objects, all, thread ? thread->tid : 0);
+}
+
 void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_clock::time_point* deadline) {
     if (!listed) {
-        listed = true;
-        prev = nullptr;
-        next = g_waiters;
-        (next ? next->prev : g_oldest) = this;
-        g_waiters = this;
-        count_waits(objects, 1);
-        if (takes && std::any_of(objects->begin(), objects->end(), [](auto& o) { return o->cell != nullptr; })) {
-            ke::Guard g;  // nobody signals one of them between this look and its place among those who wait
-            if (take()) return;
-            ke::enlist(shared, *objects, all, thread ? thread->tid : 0);
-        }
+        join();
+        if (taken) return;
     }
     woken = false;
     if (deadline) cv.wait_until(lk, *deadline);
@@ -108,6 +112,7 @@ void Waiter::wait(std::unique_lock<std::mutex>& lk, const std::chrono::steady_cl
 }
 
 static void wake(Waiter& w) {
+    if (w.packet) return async_cv().notify_all();
     if (w.woken) return;
     w.woken = true;
     w.cv.notify_one();

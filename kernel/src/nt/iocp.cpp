@@ -47,11 +47,22 @@ struct IoCompletion : Object {
     bool signaled(Thread*) const override { return !queue.empty(); }
 };
 
+struct WaitPacket;
+struct PacketWait {  // its place among those who wait for the target
+    std::weak_ptr<WaitPacket> packet;
+    std::vector<std::shared_ptr<Object>> target;
+    Waiter waiter;
+};
+
 struct WaitPacket : Object {
     WaitPacket() : Object(ObjType::WaitCompletionPacket) {}
+    ~WaitPacket() override {
+        if (port) async_cv().notify_all();  // closed while it waits: its place goes
+    }
     // Set while associated: when target becomes signaled, packet goes to port.
     std::shared_ptr<IoCompletion> port;
     std::shared_ptr<Object> target;
+    PacketWait* wait = nullptr;
     Packet packet;
     std::weak_ptr<IoCompletion> queued_on;  // where the signaled packet went
     u64 tag = 0;
@@ -94,7 +105,7 @@ struct WorkerFactory : Object {
 };
 
 struct AsyncState {
-    std::vector<std::weak_ptr<WaitPacket>> packets;
+    std::vector<std::unique_ptr<PacketWait>> packets;
     std::vector<std::weak_ptr<Timer>> timers;
     std::vector<std::weak_ptr<WorkerFactory>> factories;
     std::vector<std::weak_ptr<IoCompletion>> queues;  // ports with a window
@@ -162,23 +173,22 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
         ++i;
     }
     for (size_t i = 0; i < as.packets.size();) {
-        auto p = as.packets[i].lock();
-        if (!p || !p->port) {
-            as.packets[i] = as.packets.back();
+        auto p = as.packets[i]->packet.lock();
+        if (!p) {
+            std::swap(as.packets[i], as.packets.back());
             as.packets.pop_back();
             continue;
         }
-        ke::Guard g(p->target->cell != nullptr);
-        if (p->target->signaled(nullptr)) {
-            p->target->consume(nullptr);
+        if (as.packets[i]->waiter.take()) {
             p->tag = p->packet.tag = next_tag();
             p->queued_on = p->port;
             p->port->queue.push_back(p->packet);
             wake_port(*p->port);
             p->port.reset();
             p->target.reset();
+            p->wait = nullptr;
             changed = true;
-            as.packets[i] = as.packets.back();
+            std::swap(as.packets[i], as.packets.back());
             as.packets.pop_back();
             continue;
         }
@@ -362,8 +372,8 @@ void post(IoCompletion& port, const Packet& p) {  // wait_mutex() held
 }  // namespace
 
 bool async_shared() {
-    for (auto& weak : async().packets)
-        if (auto p = weak.lock(); p && p->port && p->target && p->target->shared()) return true;
+    for (auto& wait : async().packets)
+        if (wait->target[0]->shared()) return true;
     return false;
 }
 
@@ -532,7 +542,15 @@ NTSYS(NtAssociateWaitCompletionPacket) {
     wp->port = port;
     wp->target = target;
     target->watched = true;
-    async().packets.push_back(wp);
+    auto wait = std::make_unique<PacketWait>();
+    wait->packet = wp;
+    wait->target = {target};
+    wait->waiter.objects = &wait->target;
+    wait->waiter.takes = wait->waiter.packet = true;
+    wait->waiter.packet_of = wp;
+    wait->waiter.join();
+    wp->wait = wait.get();
+    async().packets.push_back(std::move(wait));
     kick();
     return st::SUCCESS;
 }
@@ -545,6 +563,9 @@ NTSYS(NtCancelWaitCompletionPacket) {
     bool remove_signaled = c.flag(1);
     std::lock_guard lk(wait_mutex());
     if (wp->port) {  // still waiting: cancelled before the signal
+        if (wp->wait->waiter.give_up() && !remove_signaled) return st::PENDING;  // no: the packet is about to be queued
+        std::erase_if(async().packets, [&](auto& w) { return w.get() == wp->wait; });
+        wp->wait = nullptr;
         wp->port.reset();
         wp->target.reset();
         return st::SUCCESS;
