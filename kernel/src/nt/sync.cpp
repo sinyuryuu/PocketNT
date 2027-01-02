@@ -256,9 +256,8 @@ NTSYS(NtSetEventEx) { return event_op(c, 0, false); }  // (event, lock): the loc
 
 NTSYS(NtQueryEvent) {
     NTSTATUS s;
-    auto ev = ref_as<Event>(c.arg(0), ObjType::Event, s);
+    auto ev = asked_about<Event>(c, ObjType::Event, {8}, s);
     if (!ev) return s;
-    if (c.arg32(1) != 0 || c.arg32(3) < 8) return st::INVALID_INFO_CLASS;
     std::lock_guard lk(wait_mutex());
     *gp<u32>(c.arg(2)) = ev->manual ? 0 : 1;
     *gp<u32>(c.arg(2) + 4) = ev->get();
@@ -268,13 +267,9 @@ NTSYS(NtQueryEvent) {
 
 NTSYS(NtCreateMutant) {
     bool owned = c.flag(3);
-    u64 me = c.th->tid;
     return create_named<Mutant>(c, c.arg(0), c.arg32(1), c.arg(2), ObjType::Mutant, [&] {
         auto m = std::make_shared<Mutant>();
-        if (owned) {
-            m->owner = me;
-            m->recursion = 1;
-        }
+        if (owned) m->consume(c.th);
         return m;
     });
 }
@@ -290,6 +285,29 @@ NTSYS(NtReleaseMutant) {
     if (!m) return s;
     std::lock_guard lk(wait_mutex());
     return m->drop(c.th->tid, out_ptr<i32>(c.arg(1))) ? st::SUCCESS : st::MUTANT_NOT_OWNED;
+}
+
+// NtQueryMutant(MutantHandle, MutantInformationClass, MutantInformation, Length, ReturnLength).
+// 0: {CurrentCount:32, OwnedByCaller:8, AbandonedState:8}: 1 is free, and each time that its owner took it makes that one less.
+// 1: {the owner's process, its thread}, both 0 if there is none.
+NTSYS(NtQueryMutant) {
+    NTSTATUS s;
+    auto m = asked_about<Mutant>(c, ObjType::Mutant, {8, 16}, s);
+    if (!m) return s;
+    const u64 out = c.arg(2);
+    std::lock_guard lk(wait_mutex());
+    ke::Guard g(m->cell != nullptr);
+    const u64 owner = m->owner_now();
+    if (c.arg32(1) == 0) {
+        *gp<i32>(out) = 1 - static_cast<i32>(m->depth());
+        *gp<u8>(out + 4) = owner && owner == c.th->tid;
+        *gp<u8>(out + 5) = m->cell ? m->cell->abandoned : m->abandoned;
+    } else {
+        *gp<u64>(out) = !owner ? 0 : m->cell ? ke::process_of_thread(owner) : process().pid;
+        *gp<u64>(out + 8) = owner;
+    }
+    if (c.arg(4)) *gp<u32>(c.arg(4)) = c.arg32(3);
+    return st::SUCCESS;
 }
 
 NTSYS(NtCreateSemaphore) {
@@ -320,10 +338,8 @@ NTSYS(NtReleaseSemaphore) {
 // left, and of how many. Programs whose modules share something by a semaphore's count read it back with this.
 NTSYS(NtQuerySemaphore) {
     NTSTATUS s;
-    auto sem = ref_as<Semaphore>(c.arg(0), ObjType::Semaphore, s);
+    auto sem = asked_about<Semaphore>(c, ObjType::Semaphore, {8}, s);
     if (!sem) return s;
-    if (c.arg32(1) != 0) return st::INVALID_INFO_CLASS;
-    if (c.arg32(3) != 8) return st::INFO_LENGTH_MISMATCH;
     std::lock_guard lk(wait_mutex());
     *gp<i32>(c.arg(2)) = sem->value();
     *gp<i32>(c.arg(2) + 4) = sem->max;

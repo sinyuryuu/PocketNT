@@ -697,10 +697,8 @@ NTSYS(NtSetIRTimer) {
 NTSYS(NtQueryTimer) {
     // (TimerHandle, Class 0, TIMER_BASIC_INFORMATION {RemainingTime, TimerState}, Length, ReturnLength)
     NTSTATUS s;
-    auto t = ref_as<Timer>(c.arg(0), ObjType::Timer, s);
+    auto t = asked_about<Timer>(c, ObjType::Timer, {0x10}, s);
     if (!t) return s;
-    if (c.arg32(1) != 0) return st::INVALID_INFO_CLASS;
-    if (c.arg32(3) < 0x10) return st::INFO_LENGTH_MISMATCH;
     std::lock_guard lk(wait_mutex());
     int64_t left = 0;
     if (t->armed) left = std::chrono::duration_cast<std::chrono::nanoseconds>(t->due - Clock::now()).count() / 100;

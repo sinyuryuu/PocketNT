@@ -60,8 +60,9 @@ struct Wait {
     u64 tid = 0;
     i32 slot = -1;      // its process's
     bool all = false;   // it ends only when all of them are signaled
-    bool taken = false; // it has ended, and has what it waited for: the one with the number `index`, or all
-    u32 index = 0, count = 0;
+    bool taken = false; // it has ended, and has what it waited for: the one whose number is in `result`, or all
+    NTSTATUS result = 0;
+    u32 count = 0;
     Link* links = nullptr;  // one for each object, in order
 };
 
@@ -180,7 +181,7 @@ void hand_over(Cell* c);
 void enlist(Wait*& w, const std::vector<std::shared_ptr<Object>>& objects, bool all, u64 tid);
 bool ended(const Wait* w);  // whether it has got what it waited for. Guard held.
 // It ends, or is given up. True if it has got what it waited for. Takes the lock.
-bool leave(Wait*& w, u32& index);
+bool leave(Wait*& w, NTSTATUS& result);
 void wake_holders(Slots slots);
 // Waits for messages of ports. Who sends one wakes the reader in the other process itself: no thread
 // there has to pass it on. Look for the message after mail_seen() and before wait_mail().

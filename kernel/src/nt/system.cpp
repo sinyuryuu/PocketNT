@@ -593,9 +593,17 @@ static NTSTATUS manufacturing_info(u64 buf, u32 len, u64 ret) {
     return len < need ? st::INFO_LENGTH_MISMATCH : st::SUCCESS;
 }
 
+// The place for the answer is looked at first, also where the length is wrong. Classes that are a few bytes may be anywhere.
 NTSYS(NtQuerySystemInformation) {
-    if (c.arg32(0) == 0x9D) return manufacturing_info(c.arg(1), c.arg32(2), c.arg(3));
-    return system_info(c.arg32(0), c.arg(1), c.arg32(2), out_ptr<u32>(c.arg(3)));
+    const u32 cls = c.arg32(0);
+    if (cls == 0x9D) return manufacturing_info(c.arg(1), c.arg32(2), c.arg(3));
+    if (const u64 buf = c.arg(1); c.arg32(2)) {
+        if (!buf) return st::ACCESS_VIOLATION;
+        bool bytes = false;
+        for (u32 k : {0x23u, 0x91u, 0x95u, 0x9Eu, 0xA3u, 0xA9u}) bytes |= cls == k;
+        if (buf & 3 && !bytes) return st::DATATYPE_MISALIGNMENT;
+    }
+    return system_info(cls, c.arg(1), c.arg32(2), out_ptr<u32>(c.arg(3)));
 }
 
 NTSYS(NtQuerySystemInformationEx) {

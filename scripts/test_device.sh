@@ -93,6 +93,8 @@ if command -v zig >/dev/null; then
     guest handover
     guest handedover
     guest handedmessages -luser32
+    guest abandoned
+    guest objectqueries
     guest starting
     guest errormode -lntdll
     guest debug -lntdll

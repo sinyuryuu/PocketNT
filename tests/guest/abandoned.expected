@@ -1,0 +1,7 @@
+no name, while its thread ends: 80, again 0, one of two 81, both 80, released 1
+no name, after its thread: 80, again 0, one of two 81, both 80, released 1
+a name, while its thread ends: 80, again 0, one of two 81, both 80, released 1
+a name, after its thread: 80, again 0, one of two 81, both 80, released 1
+a process ends: 80
+a process is ended: 80
+[exit 0]
