@@ -2039,6 +2039,7 @@ private:
             if (g_work && stage_ == Stage::Pixel && to.type == OUTPUT && a.type == INPUT && !key_.out[to.idx[0].imm & 7]) {
                 int n = count(to.mask);
                 v = m_.op(OpFMul, type(F, n), {v, fs(1, n)});
+                m_.decorate(v, NoContraction);  // or the driver's compiler leaves it out
             }
             store(to, v, F, sat);
             return;
