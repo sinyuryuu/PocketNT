@@ -112,7 +112,8 @@ static std::string base_name(const std::string& p) {
     return s == std::string::npos ? p : p.substr(s + 1);
 }
 
-// Attributes that programs set are kept beside the file, in an extended attribute of the host's.
+// Attributes that programs set are kept beside the file, in an extended attribute of the host's. Where it has none, as in the folders of
+// a Mac, only "read-only" is kept, as the file's mode, and the others are not. That is no error, or nothing could be copied there.
 constexpr char kAttributes[] = "user.nt.attributes";
 constexpr u32 kKeptAttributes = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x2000;  // read-only, hidden, system, archive, temporary, not indexed
 
@@ -143,7 +144,14 @@ static bool set_attributes(const std::string& path, u32 a) {
     a &= kKeptAttributes;
     // Only FSCTL_SET_SPARSE changes this one.
     if (u32 was = 0; getxattr(path.c_str(), kAttributes, &was, sizeof was) == sizeof was) a |= was & FILE_ATTRIBUTE_SPARSE_FILE;
-    return setxattr(path.c_str(), kAttributes, &a, sizeof a, 0) == 0;
+    struct stat sb;
+    const bool file = ::stat(path.c_str(), &sb) == 0 && S_ISREG(sb.st_mode), locked = file && !(sb.st_mode & S_IWUSR);
+    if (locked) ::chmod(path.c_str(), (sb.st_mode & 07777) | S_IWUSR);  // else it takes no extended attribute either
+    const bool kept = setxattr(path.c_str(), kAttributes, &a, sizeof a, 0) == 0;
+    const int error = kept || errno == EOPNOTSUPP ? 0 : errno;
+    if (error ? locked : file && a & FILE_ATTRIBUTE_READONLY && (locked || !kept)) ::chmod(path.c_str(), sb.st_mode & 07555);
+    errno = error;
+    return !error;
 }
 
 struct BasicInfo {
@@ -324,8 +332,6 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
             ::close(fd);
         }
         info = FILE_CREATED;
-        if (attributes & kKeptAttributes & ~FILE_ATTRIBUTE_ARCHIVE)
-            set_attributes(rp.host, attributes | (options & FILE_DIRECTORY_FILE ? 0 : FILE_ATTRIBUTE_ARCHIVE));
         if (u64 sd = gp<ObjectAttributes>(attrs)->SecurityDescriptor) set_file_security(rp.host, sd, 0x17);  // owner, group, DACL, label
         stat(rp.host.c_str(), &sb);
         journal(rp.host, kCreated);
@@ -358,6 +364,8 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         if (attributes & kKeptAttributes) set_attributes(rp.host, attributes | FILE_ATTRIBUTE_ARCHIVE);
         info = disposition == FILE_SUPERSEDE ? FILE_SUPERSEDED : FILE_OVERWRITTEN;
     }
+    // Now that it is open: one that is read-only can still be written by who makes it.
+    if (info == FILE_CREATED && attributes & kKeptAttributes & ~FILE_ATTRIBUTE_ARCHIVE) set_attributes(rp.host, attributes | (dir ? 0 : FILE_ATTRIBUTE_ARCHIVE));
     auto f = make_fd_file(fd, true, Device::Disk);
     f->host_path = rp.host;
     f->nt_path = path;
@@ -938,9 +946,9 @@ NTSYS(NtSetInformationFile) {
             // The file itself is not in the way of its own name in another case. The new name is spelled as it is asked for.
             while (name.ends_with(u'\\')) name.pop_back();
             const std::u16string asked = name.substr(name.find_last_of(u"\\/") + 1);
-            auto is_asked = [&](const std::string& host) { return fold(widen(base_name(host))) == fold(asked); };
+            auto is_asked = [&](const std::string& host) { return fold(shown_name(host, base_name(host))) == fold(shown_name(host, host_name_of(host, asked))); };
             const bool itself = !link && (rp.exists || rp.link) && is_asked(f->host_path) && same_entry(rp.host, f->host_path);
-            std::string named = is_asked(rp.host) ? rp.host.substr(0, rp.host.rfind('/') + 1) + narrow(asked) : rp.host;
+            std::string named = (rp.exists || rp.link) && is_asked(rp.host) ? rp.host.substr(0, rp.host.rfind('/') + 1) + host_name_of(rp.host, asked) : rp.host;
             if ((rp.exists || rp.link) && !replace && !itself) return st::OBJECT_NAME_COLLISION;
             if (rp.exists && !rp.link && !itself && rp.host != f->host_path && !file_can_be_replaced(rp.host, ex && flags & 2)) return st::ACCESS_DENIED;
             if (link) {
@@ -1210,6 +1218,9 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     if (!f->listed || restart) {
         f->entries.clear();
         f->mask = mask_ptr ? read_ustr(mask_ptr) : u"";
+        // What a Mac keeps apart is listed together: so it is looked for.
+        if (const bool wild = f->mask.find_first_of(u"*?<>\"") != f->mask.npos; !f->pipe_dir && !wild && !f->mask.empty())
+            f->mask = shown_name(f->host_path, host_name_of(f->host_path, f->mask));
         if (!f->pipe_dir && !f->mask.empty() && f->mask != u"." && f->mask != u".." && f->mask.find_first_of(u"*?<>\"") == f->mask.npos &&
             entry_named(f->host_path, narrow(f->mask), f->entries)) {
             // Programs ask for a single file more often than for all: that is known without reading the folder.
@@ -1241,7 +1252,7 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     int count = 0;
     while (f->next_entry < f->entries.size()) {
         const std::string& name = f->entries[f->next_entry];
-        std::u16string w = widen(name);
+        std::u16string w = f->pipe_dir ? widen(name) : shown_name(f->host_path, name);
         if (!mask_match(f->mask, w)) {
             ++f->next_entry;
             continue;

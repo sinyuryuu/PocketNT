@@ -16,6 +16,7 @@
 #include <map>
 #include <vector>
 
+#include "../fs.hpp"
 #include "../file.hpp"
 #include "../ke.hpp"
 #include "../log.hpp"
@@ -136,8 +137,13 @@ u32 write_changes(const Watch& w, const Request& r, const std::vector<Change>& c
     std::string all;
     size_t last = 0;
     for (const Change& ch : changes) {
-        std::u16string name = widen(ch.path);
-        std::replace(name.begin(), name.end(), u'/', u'\\');
+        std::u16string name;
+        for (size_t at = 0; at <= ch.path.size();) {
+            const size_t end = std::min(ch.path.find('/', at), ch.path.size());
+            if (at) name += u'\\';
+            name += shown_name(w.root, ch.path.substr(at, end - at));
+            at = end + 1;
+        }
         last = all.size();
         std::string e(head, '\0');
         auto put = [&](size_t at, auto v) { std::memcpy(&e[at], &v, sizeof v); };
