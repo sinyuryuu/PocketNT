@@ -320,7 +320,6 @@ NTSYS(NtUserSetProcessDefaultLayout) {
 }
 
 // Keep standard WM_MOUSE* messages instead of promoting mouse input to WM_POINTER*.
-NTSYS(NtUserEnableMouseInPointer) { return 0; }
 // Single DPI per session, so child DPI change messages are accepted as a no-op.
 NTSYS(NtUserEnableChildWindowDpiMessage) { return 1; }
 

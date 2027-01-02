@@ -413,6 +413,7 @@ void post_input(Window* w, u32 msg, u64 wp, u64 lp) {
     Input& in = input_state();
     if (msg < 0x200) in.typed = now_ms();
     q.input.push_back(Msg{w->hwnd, msg, wp, lp, static_cast<u32>(now_ms()), in.x, in.y, false});
+    if (msg >= 0x200) q.input.back().keys = wp & 0xFFFF;
     q.notify(0x1 /*QS_KEY*/);
 }
 
@@ -717,8 +718,16 @@ void leave_sink(Msg* next) {
 }
 
 // The window at the mouse gets a WM_MOUSEMOVE though the user has not moved it.
+void leave_pointed(Window* now) {
+    Input& in = input_state();
+    Window* w = window(in.pointed);
+    if (!w || (now && now->tid == w->tid)) return;
+    post_message(w, 0x24A, u64(in.pointed_flags & 0x2002) << 16 | 1, 0);  // no button is down; who let it go may have been a loop of ours
+    in.pointed = 0;
+}
 static void tell_of_mouse(Window* w) {
     const Input& in = input_state();
+    if (!in.buttons) leave_pointed(w);
     if (!w || !w->tid) return check_leave(in.x, in.y, w);
     Queue& q = queue_of(w->tid);
     if (!q.input.empty() && q.input.back().still) q.input.pop_back();  // one is enough, for a thread that takes none for a while
@@ -769,7 +778,8 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
     Window* over = window_from_point(in.x, in.y);
     Window* cap = window(in.capture);
     Window* w = cap ? cap : over;
-    if (Window* s = !cap && in.sink_held ? window(in.sink.hwnd) : nullptr) w = s;
+    if (Window* s = !cap ? window(in.sink_held ? in.sink.hwnd : in.pointed_held) : nullptr) w = s;
+    if (!cap && !(old | buttons)) leave_pointed(over);
     if (!cap) check_leave(in.x, in.y, over), in.under = in.over;
     if (over && over->server_proc) {  // a menu follows the finger
         in.touch_x = in.x;
@@ -812,6 +822,7 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         if (!quiet) send((buttons & b.bit) ? b.down : b.down + 1, b.which);
     }
     if (!any && !moved_only) send(0x200);
+    if (!buttons) in.pointed_held = 0;
 }
 
 void wheel(i32 delta, bool sideways = false) {

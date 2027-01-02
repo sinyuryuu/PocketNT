@@ -57,8 +57,9 @@ static bool click(HWND w, bool filtered = false) {
                 if (GetTickCount() - start >= 1500) return false;
                 Sleep(1);
             }
-            // The original mouse ID must not leak into a separately filtered peek.
-            if (PeekMessageW(&take, w, WM_LBUTTONDOWN, WM_LBUTTONUP, PM_NOREMOVE)) return false;
+            // Who asks for those of the mouse gets this one, too, and not the original one.
+            const UINT older = id == WM_POINTERDOWN ? WM_LBUTTONDOWN : WM_LBUTTONUP;
+            if (!PeekMessageW(&take, w, older, older, PM_NOREMOVE) || take.message != id) return false;
             if (!PeekMessageW(&take, w, id, id, PM_REMOVE) || take.message != peek.message ||
                 take.wParam != peek.wParam || take.lParam != peek.lParam || take.hwnd != w) return false;
             DispatchMessageW(&take);

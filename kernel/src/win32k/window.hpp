@@ -256,6 +256,8 @@ struct Msg {
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)
     SinkPlace sink = {};  // the mouse over what an input sink takes
     u64 left = 0;         // and the one of the same thread that it was over before, which is to hear of that first
+    u32 keys = 0;         // MK_* of the buttons, with what this says; wParam has them only in the client area
+    u8 told = 0;          // 1: its window has heard of it as a message of a pointer. What DefWindowProc got of that comes as one of the mouse. 2: and it is for another window now
 };
 
 struct Timer {
@@ -525,6 +527,9 @@ struct Input {
     SinkPlace sink;          // and the input sink, if there is one
     u32 sink_flags = 0;      // POINTER_MESSAGE_FLAG_* as that last heard of them
     bool sink_held = false;  // a button went down there, and it has the mouse until none is down
+    u64 pointed = 0;         // the window that last heard of the mouse as of a pointer, where there is no sink
+    u32 pointed_flags = 0;   // and what it heard, as in sink_flags
+    u64 pointed_held = 0;    // it has the mouse, like a sink, until no button is down
     u64 under = 0, layout = 0;  // the topmost one there, and layout_generation, when look_under_mouse last looked
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
@@ -569,7 +574,8 @@ void raw_gone(u32 pid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
 void leave_sink(Msg* next = nullptr);  // the same for an input sink. One of the thread that gets the next message is called before that, others find it in their queue
-void pointer_unhandled(Window* w);  // DefWindowProc: what an input sink has heard becomes a message of the mouse
+void leave_pointed(Window* now);  // and for a window that hears of the mouse as of a pointer, when the next one is of another thread
+void pointer_unhandled(Call& c);  // DefWindowProc: what was heard of a pointer comes as a message of the mouse, too
 void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
 void look_under_mouse();
 

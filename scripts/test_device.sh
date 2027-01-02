@@ -264,6 +264,7 @@ if command -v zig >/dev/null; then
     guest unanswered -lrpcrt4
     guest pointers -luser32
     guest pointermove -luser32
+    guest mousepointers -luser32
     guest clrhost
     guest connections -lws2_32 -lmswsock -liphlpapi -lsetupapi -lcfgmgr32
     guest datagrams -lws2_32
