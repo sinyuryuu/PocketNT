@@ -17,6 +17,7 @@
 #include "window.hpp"
 #include "../boot.hpp"
 #include "../hostgpu.hpp"
+#include "backdrop.hpp"
 #include "gpu.hpp"
 
 namespace pn::win32k {
@@ -1076,7 +1077,7 @@ NTSYS(NtUserSetGestureConfig) { return 1; }
 NTSYS(NtUserPhysicalToLogicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserLogicalToPhysicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserCompositionInputSinkLuidFromPoint) { return 0; }  // there are none
-// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 9 one for DWMWA_HAS_ICONIC_BITMAP, 26 one for a dark caption. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
+// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 9 one for DWMWA_HAS_ICONIC_BITMAP, 26 one for a dark caption, 30 DWMWA_SYSTEMBACKDROP_TYPE. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
 NTSYS(NtUserSetWindowCompositionAttribute) {
     Window* w = window(c.arg(0));
     if (!w || !c.arg(1)) return 0;
@@ -1085,6 +1086,7 @@ NTSYS(NtUserSetWindowCompositionAttribute) {
     PN_TRACE("[win32k] window %llx: composition attribute %u", static_cast<unsigned long long>(w->hwnd), what);
     if (what == 9 && data && size >= 4) w->gives_picture = *gp<u32>(data) != 0;
     if (what == 3 && data && size >= 4) w->still = *gp<u32>(data) != 0;
+    if (what == 30 && data && size >= 4 && w->backdrop != *gp<i32>(data)) w->backdrop = *gp<i32>(data), look_at_transparency(), damage(w);
     if (what == 26 && data && size >= 4 && w->dark != (*gp<u32>(data) != 0)) {
         w->dark = !w->dark;
         if (w->menu && !w->child()) w->ncpaint = true, invalidate(w, nullptr, false, false);  // the program paints its bar, or does no more
@@ -1107,6 +1109,7 @@ NTSYS(NtUserGetWindowCompositionAttribute) {
     if (!data || size < 4 || size > 0x1000) return 0;
     std::memset(gp<void>(data), 0, size);
     if (what == 1) *gp<u32>(data) = 1;
+    if (what == 30) *gp<i32>(data) = w->backdrop;
     if (what == 5 && size >= sizeof(Rect)) {
         Rect all{};
         for (u32 hit : {20u, 9u, 8u}) all = unite(all, button_rect(w, hit));

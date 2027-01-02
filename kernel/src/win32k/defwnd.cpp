@@ -10,6 +10,7 @@
 #include "../log.hpp"
 #include "../nls.hpp"
 #include "../syscall.hpp"
+#include "backdrop.hpp"
 #include "draw.hpp"
 #include "keyboard.hpp"
 #include "window.hpp"
@@ -677,6 +678,7 @@ NTSYS(NtUserMessageCall) {
     }
     if (hwnd == 0xFFFF || hwnd == 0xFFFFFFFF) {  // HWND_BROADCAST
         if (type == 0x29E) return 0;
+        if (msg == 0x1A /*WM_SETTINGCHANGE*/) look_at_transparency();
         std::vector<u64> all;
         for (Window* k = desktop()->first_child(); k; k = k->next())
             if (!k->server_proc) all.push_back(k->hwnd);

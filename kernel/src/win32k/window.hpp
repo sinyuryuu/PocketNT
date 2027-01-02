@@ -97,6 +97,7 @@ struct Window {
     bool nc_active = false;    // the caption shows the window as active
     bool dark = false;         // the program wants a dark caption
     bool still = false;        // and no motion when it opens, closes or changes its size (DWMWA_TRANSITIONS_FORCEDISABLED)
+    i32 backdrop = 0;           // DWMWA_SYSTEMBACKDROP_TYPE, as the program has set it; see backdrop.hpp
     bool looks_behind = false;  // DWMWA_USE_HOSTBACKDROPBRUSH: a brush in it may show what is behind it
     bool bar_own = false;      // it paints its menu bar itself, see menu_bar_by_program
     bool bar_asked = false;    // it is painting it
@@ -418,7 +419,9 @@ void track_button(Call& c, Window* w, u32 hit);     // follows a press on one un
 bool fills_screen(Window* w);
 bool fit_screen(Window* w, Rect& r);  // whether r, for a window that can be sized, had to be made to fit
 void redraw_title(Window* w);
-void draw_glass(Painter& p, Window* w);         // the frame as extended into the client area
+void draw_glass(Painter& p, Window* w, bool ground = true);  // the frame as extended into the client area; or only what is on it
+void draw_caption(Painter& p, Window* w);      // what is on the caption, without its ground
+Rect caption_strip(const Window* w);           // where that is, in screen coordinates
 std::vector<Rect> glass_region(Window* w);      // where that is, in screen coordinates
 // Asks for WM_PAINT now for what is to be painted in w and below.
 void update_now(Call& c, Window* w);
@@ -702,6 +705,7 @@ struct Display {
     ShmEvent changed;
     Rect changed_at[16];
     bool looked_behind = false;  // there is such a window, or was
+    bool flat = false;           // "Transparency effects" is off, as far as a backdrop by DWM needs it
     u32 views = 0;   // how many windows are in views of their own
     u64 front = 0;   // the one that has the input, 0: the desktop
     u32 keyboard_notice = 0;  // KLID to show after a keyboard shortcut, under the user lock

@@ -9,6 +9,7 @@
 #include "../nls.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "backdrop.hpp"
 #include "gpu.hpp"
 #include "window.hpp"
 
@@ -1578,6 +1579,7 @@ void tell_of_devices() {
 NTSYS(NtUserPostMessage) {
     u64 h = c.arg(0);
     if (h == 0xFFFF) {  // HWND_BROADCAST
+        if (c.arg32(1) == 0x1A /*WM_SETTINGCHANGE*/) look_at_transparency();
         post_to_all(c.arg32(1), c.arg(2), c.arg(3));
         return 1;
     }

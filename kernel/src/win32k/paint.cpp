@@ -234,9 +234,9 @@ static i32 caption_buttons(Painter& p, Window* w, i32 x1, i32 y0, i32 height, bo
 }
 
 // The frame where it is extended into the client area, for the compositor to put behind the window.
-void draw_glass(Painter& p, Window* w) {
+void draw_glass(Painter& p, Window* w, bool ground) {
     Rect r = w->rect();
-    p.fill(r, w->dark ? 0x202020 : 0xFFFFFF);
+    if (ground) p.fill(r, w->dark ? 0x202020 : 0xFFFFFF);
     if (w->client().top > r.top || !(w->style() & WS_THICKFRAME)) return;
     u32 line = to_pixel(w->nc_active ? sys_color(13) : 0xAAAAAA);
     p.fill(Rect{r.left, r.top, r.right, r.top + 1}, line);
@@ -295,6 +295,60 @@ bool Window::wizard_caption() const {
     return false;
 }
 
+// The caption of a frame that is drawn up to these edges.
+static void caption(Painter& p, Window* w, i32 x0, i32 y0, i32 x1, i32 y1, bool ground) {
+    const Rect r = w->rect();
+    const u32 style = w->style(), ex = w->exstyle(), face = w->dark ? 0x202020 : 0xFFFFFF;
+    const bool active = w->nc_active, top = !w->child();
+    // Include the top sizing margin in the visible title bar. The menu
+    // and client still start at their original positions.
+    const bool floating = top && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !w->view_w && w->opaque_frame() && !w->has_shape;
+    const i32 cap_top = floating ? r.top + 1 : y0;
+    Rect cap{x0, cap_top, x1, (style & WS_MINIMIZE) ? y1 : y0 + dp(23)};
+    bool small = (ex & WS_EX_TOOLWINDOW) != 0;
+    const bool wizard = w->wizard_caption();
+    if (ground) p.fill(cap, wizard ? face : w->dark ? (active ? 0x202020 : 0x2B2B2B) : floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
+    const i32 content_y = y0 - (y0 - cap_top + 1) / 2;
+    i32 bx = x1, tx = x0 + dp(8);
+    u32 ink = !active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
+    if (style & WS_SYSMENU) {
+        if (!wizard && !small && !(ex & WS_EX_DLGMODALFRAME)) {
+            u64 icon = w->icon_small ? w->icon_small : w->icon ? w->icon : w->cls->icon_small ? w->cls->icon_small : w->cls->icon;
+            const i32 icon_x = x0 + dp(floating ? 8 : 6);
+            Rect ir = offset(p.place(Rect{icon_x, content_y + dp(3), icon_x + dp(16), content_y + dp(19)}), -p.d.top_x, -p.d.top_y);
+            if (!draw_icon(p.d, icon, ir.left, ir.top, dp(16), dp(16))) {
+                p.fill(Rect{icon_x, content_y + dp(4), icon_x + dp(15), content_y + dp(18)}, to_pixel(sys_color(13)));
+                p.fill(Rect{icon_x + dp(1), content_y + dp(7), icon_x + dp(14), content_y + dp(17)}, 0xFFFFFF);
+            }
+            tx = x0 + dp(floating ? 30 : 28);
+        }
+        bx = caption_buttons(p, w, x1, cap_top, floating ? cap.height() : dp(22), floating);
+    }
+    // Segoe UI is drawn from its ascent. Its visible ink sits about one DIP
+    // below centre; shift the text, not the caption or its hit targets.
+    const i32 text_y = content_y + dp(floating ? 3 : 4);
+    if (!wizard) p.text(Rect{tx, cap_top, bx - dp(4), cap.bottom}, tx, text_y, w->title(), ink);
+}
+// As draw_frame has it: the outline and the rest of the frame come first.
+static i32 before_caption(const Window* w) {
+    const u32 style = w->style();
+    if (style & WS_MINIMIZE) return 1;
+    return (style & (WS_THICKFRAME | WS_DLGFRAME | WS_BORDER)) || (w->exstyle() & WS_EX_DLGMODALFRAME) ? std::max(frame_width(w), 1) : 0;
+}
+Rect caption_strip(const Window* w) {
+    const Rect r = w->rect();
+    if ((w->style() & WS_CAPTION) != WS_CAPTION || w->client().top < r.top + dp(23)) return {};
+    const i32 n = before_caption(w);
+    return {r.left + n, r.top + 1, r.right - n, r.top + n + dp(23)};
+}
+void draw_caption(Painter& p, Window* w) {
+    const Rect r = w->rect();
+    const i32 n = before_caption(w);
+    if (mirrored(w)) p.mirror(r);
+    caption(p, w, r.left + n, r.top + n, r.right - n, r.bottom - n, false);
+    p.flip = false;
+}
+
 void draw_frame(Window* w) {
     if (!w || w == desktop() || w->dead || !really_visible(w)) return;
     const Rect r = w->rect(), cl = in_frame(w, w->client());  // laid out from the left; the painter turns it if need be
@@ -324,34 +378,7 @@ void draw_frame(Window* w) {
         if (rest > 0) frame(rest, face);
     }
     if ((style & WS_CAPTION) == WS_CAPTION) {
-        // Include the top sizing margin in the visible title bar. The menu
-        // and client still start at their original positions.
-        const bool floating = top && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !w->view_w && w->opaque_frame() && !w->has_shape;
-        const i32 cap_top = floating ? r.top + 1 : y0;
-        Rect cap{x0, cap_top, x1, (style & WS_MINIMIZE) ? y1 : y0 + dp(23)};
-        bool small = (ex & WS_EX_TOOLWINDOW) != 0;
-        const bool wizard = w->wizard_caption();
-        p.fill(cap, wizard ? face : w->dark ? (active ? 0x202020 : 0x2B2B2B) : floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
-        const i32 content_y = y0 - (y0 - cap_top + 1) / 2;
-        i32 bx = x1, tx = x0 + dp(8);
-        u32 ink = !active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
-        if (style & WS_SYSMENU) {
-            if (!wizard && !small && !(ex & WS_EX_DLGMODALFRAME)) {
-                u64 icon = w->icon_small ? w->icon_small : w->icon ? w->icon : w->cls->icon_small ? w->cls->icon_small : w->cls->icon;
-                const i32 icon_x = x0 + dp(floating ? 8 : 6);
-                Rect ir = offset(p.place(Rect{icon_x, content_y + dp(3), icon_x + dp(16), content_y + dp(19)}), -p.d.top_x, -p.d.top_y);
-                if (!draw_icon(p.d, icon, ir.left, ir.top, dp(16), dp(16))) {
-                    p.fill(Rect{icon_x, content_y + dp(4), icon_x + dp(15), content_y + dp(18)}, to_pixel(sys_color(13)));
-                    p.fill(Rect{icon_x + dp(1), content_y + dp(7), icon_x + dp(14), content_y + dp(17)}, 0xFFFFFF);
-                }
-                tx = x0 + dp(floating ? 30 : 28);
-            }
-            bx = caption_buttons(p, w, x1, cap_top, floating ? cap.height() : dp(22), floating);
-        }
-        // Segoe UI is drawn from its ascent. Its visible ink sits about one DIP
-        // below centre; shift the text, not the caption or its hit targets.
-        const i32 text_y = content_y + dp(floating ? 3 : 4);
-        if (!wizard) p.text(Rect{tx, cap_top, bx - dp(4), cap.bottom}, tx, text_y, w->title(), ink);
+        caption(p, w, x0, y0, x1, y1, true);
         y0 += dp(23);
     }
     if (style & WS_MINIMIZE) return;

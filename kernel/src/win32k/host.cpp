@@ -71,6 +71,7 @@
 #include "../nt/nsi.hpp"
 #include "../nt/pad.hpp"
 #include "../nt/power.hpp"
+#include "backdrop.hpp"
 #include "draw.hpp"
 #include "gpu.hpp"
 #include "window.hpp"
@@ -399,15 +400,48 @@ void copy_window(Window* w, const Rect& r0) {
                     size_t(r.width()) * 4);
 }
 
+void compose(const Rect& dirty, Window* below);
+
+// What the window has asked DWM to draw behind it.
+void show_backdrop(Window* w, const Rect& r) {
+    struct Below : BelowWindow {
+        Window* w;
+        void draw(const Rect& r, u32* pixels) override {
+            const Target to = std::exchange(g_to, Target{pixels, g_to.w, g_to.h, g_to.view});
+            compose(r, w);
+            g_to = to;
+        }
+    } below;
+    below.w = w;
+    draw_backdrop(w, r, frame_pixels(), g_to.w, {0, 0, g_to.w, g_to.h}, below);
+}
+
+// What changes below a window with acrylic changes that as well, and not only where it is; and Mica changes with the wallpaper.
+void reach_backdrops(Rect& dirty) {
+    static std::vector<Window*> all;
+    all.clear();
+    if (!ready() || dirty.empty()) return;
+    bool mica = false;
+    for (Window* w = desktop()->first_child(); w; w = w->next())
+        if (w->visible() && w->surf && !w->destroying && view_of(w) == g_to.view && shows_backdrop(w)) shows_below(w) ? all.push_back(w) : void(mica = true);
+    const Rect screen{0, 0, g_to.w, g_to.h};
+    if (mica && i64(dirty.width()) * dirty.height() * 16 >= i64(screen.width()) * screen.height() && mica_changed()) dirty = screen;
+    auto around = [](const Rect& r) { return Rect{r.left - kBlurReach, r.top - kBlurReach, r.right + kBlurReach, r.bottom + kBlurReach}; };
+    for (size_t i = all.size(); i-- > 0;)
+        if (const Rect near = intersect(around(dirty), all[i]->rect()); !near.empty()) dirty = intersect(unite(dirty, near), screen);
+}
+
 // Where a window's frame extends into its client area it is behind what the program drew, whose
 // colours are multiplied by alpha.
 void show_glass(Window* w, const Rect& r0) {
     const Rect wr = w->rect();
+    const bool backdrop = has_backdrop(w);
     for (const Rect& s : glass_region(w)) {
         Rect r = intersect(intersect(r0, s), Rect{wr.left, wr.top, wr.left + w->surf_w, wr.top + w->surf_h});
         if (r.empty()) continue;
+        if (backdrop) show_backdrop(w, r);
         Painter p(frame_pixels(), g_to.w, g_to.h, r);
-        draw_glass(p, w);
+        draw_glass(p, w, !backdrop);
         r = intersect(r, w->client());
         for (i32 y = r.top; y < r.bottom; ++y) {
             const u32* from = w->surf + size_t(y - wr.top) * w->surf_w - wr.left;
@@ -430,7 +464,7 @@ bool see_through(Window* w) { return w->no_bitmap() && !w->overlays; }
 
 // The same where a tree of visuals is all there is to see: docks, tips and the like have round corners and glass. One with a
 // caption would have a backdrop by DWM (Mica) under its visuals, and has its surface instead.
-bool visuals_alone(Window* w) { return w->no_bitmap() && w->overlays; }
+bool visuals_alone(Window* w) { return w->no_bitmap() && w->overlays && !(w->glass && has_backdrop(w)); }
 
 // A child of the shell's that it has made itself.
 bool shells_own(Window* w) {
@@ -581,7 +615,13 @@ Rect visible_frame(Window* w) {
 void opaque_window(Window* w, const Rect& r) {
     if (w->by_alpha()) blend_window(w, r);
     else copy_window(w, r);
-    show_glass(w, r);
+    const bool backdrop = has_backdrop(w);
+    if (const Rect strip = backdrop ? intersect(r, caption_strip(w)) : Rect{}; !strip.empty()) {
+        show_backdrop(w, strip);
+        Painter p(frame_pixels(), g_to.w, g_to.h, strip);
+        draw_caption(p, w);
+    }
+    if (!backdrop) show_glass(w, r);
     // A WS_EX_NOREDIRECTIONBITMAP window with a DirectComposition overlay has no GDI redirection
     // bitmap; use DWM's backdrop colour (matching draw_glass) so transparent swapchain pixels never
     // expose stale or white kUndrawn / WM_ERASEBKGND regions on resize, move, or restore.
@@ -591,6 +631,7 @@ void opaque_window(Window* w, const Rect& r) {
         for (i32 y = c.top; y < c.bottom; ++y)
             std::fill_n(frame_pixels() + size_t(y) * g_to.w + c.left, c.width(), back);
     }
+    if (backdrop) show_glass(w, r);
     if (w->overlays) lay_over(w, r);
 }
 
@@ -893,7 +934,7 @@ void update_motion(Rect& dirty) {
         if (!part.empty()) {
             const u32* src = w->surf + size_t(part.top - wr.top) * w->surf_w + (part.left - wr.left);
             int stride = w->surf_w;
-            if (w->overlays || has_layers(w) || !glass_region(w).empty()) {
+            if (w->overlays || has_layers(w) || has_backdrop(w) || !glass_region(w).empty()) {
                 scratch.resize(size_t(width) * height);
                 auto saved = std::exchange(g_to.pixels, scratch.data());
                 opaque_window(w, part);
@@ -946,7 +987,7 @@ void update_motion(Rect& dirty) {
 }
 
 // With a window: what is below it, as it is when nothing moves.
-void compose(const Rect& dirty, Window* below = nullptr) {
+void compose(const Rect& dirty, Window* below) {
     Rects left{dirty};
     struct Later { Window* w; Rects r; Rect frame; Picture* image = nullptr; };
     std::vector<Later> later;
@@ -1635,8 +1676,9 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
                     u32* bgra = c->rgba && !c->compose_buf.empty() ? c->compose_buf.data()
                                                                    : reinterpret_cast<u32*>(c->frame + kFrameHeader);
                     g_to = {bgra, c->frame_w, c->frame_h, c->view};
+                    reach_backdrops(part);
                     c->drawn.before(g_to.pixels, g_to.w, g_to.h, c->view, part);
-                    compose(part);
+                    compose(part, nullptr);
                     if (c->drawn.after(g_to.pixels, g_to.w)) ev->notify_all();
                     if (c->rgba && !c->compose_buf.empty())
                         swap_rb_rect(reinterpret_cast<u32*>(c->frame + kFrameHeader), bgra, c->frame_w, part);
@@ -1671,6 +1713,7 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
             }
             g_to = {reinterpret_cast<u32*>(g_frame + kFrameHeader), g_w, g_h, 0};
             if (!defer && (!dirty.empty() || moving)) update_motion(dirty);
+            reach_backdrops(dirty);
             if (!dirty.empty()) {
                 if (ready()) {  // what is beside a maximized window goes with its last column
                     const Rect work = work_area();
@@ -1678,7 +1721,7 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
                     if (dirty.right >= work.right - 1) dirty.right = g_w;
                 }
                 if (drawn) drawn->before(g_to.pixels, g_w, g_h, 0, dirty);
-                compose(dirty);
+                compose(dirty, nullptr);
                 if (drawn && drawn->after(g_to.pixels, g_w)) ev->notify_all();  // to be told of
             }
         }

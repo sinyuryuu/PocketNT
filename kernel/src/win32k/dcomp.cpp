@@ -29,6 +29,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "backdrop.hpp"
 #include "blend.hpp"
 #include "draw.hpp"
 #include "dxgk.hpp"
@@ -1581,45 +1582,6 @@ Image seen_behind(Canvas& cv, const Rect& at, const Matrix& m) {
     return out;
 }
 
-// The wallpaper, blurred: one pixel for a square of so many, as it is the same nearly everywhere around it.
-constexpr i32 kCoarse = 16;
-struct Wallpaper {
-    Image raw;
-    std::shared_ptr<const Image> soft;
-    // A few pixels tell enough of it. True: it is not the one that it was.
-    bool look() {
-        const Display& d = display();
-        const i32 w = d.w, h = d.h;
-        Image now = Image::of({0, 0, (w + kCoarse - 1) / kCoarse, (h + kCoarse - 1) / kCoarse});
-        const u32* const from = gp<u32>(d.background);
-        if (!d.background || u64(w) * u64(h) * 4 > d.background_size) return false;
-        for (i32 y = 0; y < now.at.bottom; ++y)
-            for (i32 x = 0; x < now.at.right; ++x) {
-                u32 n = 0, sum[3]{};
-                for (i32 j = y * kCoarse + 2; j < std::min((y + 1) * kCoarse, h); j += 4)
-                    for (i32 i = x * kCoarse + 2; i < std::min((x + 1) * kCoarse, w); i += 4, ++n)
-                        for (i32 c = 0; c < 3; ++c) sum[c] += from[size_t(j) * size_t(w) + size_t(i)] >> c * 8 & 0xFF;
-                u32& p = now.row(y)[x] = 0xFF000000;
-                for (i32 c = 0; n && c < 3; ++c) p |= (sum[c] + n / 2) / n << c * 8;
-            }
-        if (same_place(now.at, raw.at) && now.px == raw.px) return false;
-        raw = std::move(now), soft = std::make_shared<const Image>(blurred(raw, 120.f / kCoarse, raw.at));
-        return true;
-    }
-    static u32 at(const Image& soft, i32 x, i32 y) {
-        const i32 u = std::max(x * 2 + 1 - kCoarse, 0), v = std::max(y * 2 + 1 - kCoarse, 0);  // in halves of its pixels
-        const i32 x0 = std::min(u / (2 * kCoarse), soft.at.right - 1), y0 = std::min(v / (2 * kCoarse), soft.at.bottom - 1);
-        const i32 x1 = std::min(x0 + 1, soft.at.right - 1), y1 = std::min(y0 + 1, soft.at.bottom - 1);
-        const u32 a = u32(u % (2 * kCoarse)), b = u32(v % (2 * kCoarse)), n = 2 * kCoarse;
-        const u32 *one = soft.row(y0), *two = soft.row(y1);
-        u32 p = 0xFF000000;
-        for (u32 c = 0; c < 24; c += 8) {
-            auto of = [&](u32 q) { return q >> c & 0xFF; };
-            p |= ((of(one[x0]) * (n - a) + of(one[x1]) * a) * (n - b) + (of(two[x0]) * (n - a) + of(two[x1]) * a) * b + n * n / 2) / (n * n) << c;
-        }
-        return p;
-    }
-};
 Wallpaper& wallpaper() {  // under the lock of the channels
     static auto& w = *new Wallpaper;
     return w;

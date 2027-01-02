@@ -1,0 +1,57 @@
+at first: 00000000 0
+type 2: 00000000, 00000000 2
+type 3: 00000000, 00000000 3
+type 4: 00000000, 00000000 4
+type 1: 00000000, 00000000 1
+type 9: 00000000, 00000000 9
+at first: 00000000 9
+-- acrylic
+light: 878787 878787
+light: e3e3e3 e3e3e3
+light: b5b5b5 b5b5b5
+light: ff7b7b ff7b7b
+light: 5fff5f 5fff5f
+light: 8484ff 8484ff
+light: f4f400 f4f400
+light: d19577 d19577
+light: 8bbae8 8bbae8
+dark: 363636 363636
+dark: 929292 929292
+dark: 646464 646464
+dark: ff0707 ff0707
+dark: 00b700 00b700
+dark: 2828ff 2828ff
+dark: 989800 989800
+dark: 834323 834323
+dark: 2c6cac 2c6cac
+blurred: 878787 8c8c8c 9b9b9b b5b5b5 d0d0d0 dfdfdf e3e3e3
+another colour: ff7b7b 8484ff
+another place: ff7b7b ff7b7b 8484ff
+only beside it: 8484ff 8484ff 8484ff
+one between them: 8484ff 8484ff
+gone: ff7b7b 8484ff
+moved: ff7b7b ff7b7b
+-- which windows, and where: the caption, 50 below the top, in the middle
+its caption: ff7b7b 000000 000000
+  not active: d3d3d3 000000 000000
+caption and all of it: ff7b7b ff7b7b ff7b7b
+  not active: d3d3d3 d3d3d3 d3d3d3
+a caption of its own: ff7b7b ff7b7b 000000
+  not active: d3d3d3 d3d3d3 000000
+no frame: d3d3d3 d3d3d3 d3d3d3
+  not active: d3d3d3 d3d3d3 d3d3d3
+only a border: ff7b7b ff7b7b ff7b7b
+  not active: d3d3d3 d3d3d3 d3d3d3
+there is a title: 1
+none: ffffff ffffff
+asked for later: ff7b7b ff7b7b
+the frame taken back: 000000
+-- Mica
+type 2: 6 of 6 as the wallpaper makes it
+  not active: f3f3f3 f3f3f3
+type 2, dark: 6 of 6 as the wallpaper makes it
+  not active: 202020 202020
+type 4: 6 of 6 as the wallpaper makes it
+  not active: e8e8e8 e8e8e8
+type 4, dark: 6 of 6 as the wallpaper makes it
+  not active: 202020 202020
