@@ -1,0 +1,92 @@
+it supplies everything
+  still the owner: 1
+  the order: WM_RENDERALLFORMATS WM_DESTROY WM_NCDESTROY
+  an owner: 0
+  asked: 1 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+only the text
+  still the owner: 1
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: late, the own format: none
+what it finds in the clipboard
+  still the owner: 1
+  one after another: 13 own 16 1 7
+  asked: 1 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+a text, and it had only offered its own format
+  still the owner: 1
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: late, the own format: none
+nothing
+  the number: +1
+  a listener hears of it: 1
+  asked: 1 times. There is 16, 1 in all
+  the text: none, the own format: none
+all was supplied before, and it is asked all the same
+  asked: 0 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+  still the owner: 1
+  asked: 1 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+another window has the clipboard
+  asked: 0 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+another window takes it meanwhile
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: new, the own format: none
+a child goes with its parent
+  still the owner: 1
+  the order of both: WM_DESTROY WM_RENDERALLFORMATS WM_DESTROY WM_NCDESTROY WM_NCDESTROY
+  asked: 1 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+another window of the thread has the clipboard open
+  it cannot open the clipboard: error 5
+  that one goes on: 1 1
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: new, the own format: none
+the thread has it open for no window
+  it cannot open the clipboard: error 5
+  that one goes on: 1 1
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: new, the own format: none
+a window goes when another one empties the clipboard
+  that one goes on: 1 1
+  There is 1 7 13 16, 4 in all
+  the text: new, the own format: none
+a window goes with its owner
+  still the owner: 1
+  asked: 1 times. There is 1 7 13 16 own, 5 in all
+  the text: late, the own format: own, late
+another thread has the clipboard open
+  it cannot open the clipboard: error 5
+  asked: 1 times. There is 16, 1 in all
+  the text: none, the own format: none
+it leaves the clipboard open
+  still the owner: 1
+  another thread can open it: 1
+  asked: 1 times. There is 1 7 13 16, 4 in all
+  the text: late, the own format: none
+the clipboard is open for a window that goes
+  open for a window: 0
+  another thread can open it: 1
+  closed: 0
+a program reads what is late
+  one after another: 13 own 16 1 7
+  still the owner: 1
+who may open it again in the same thread
+  the same window: 1, error 0, closed 1 and once more 0
+  another window: 0, error 5, closed 1 and once more 0
+  a window, then none: 0, error 5, closed 1 and once more 0
+  none, then a window: 0, error 5, closed 1 and once more 0
+  none, then none: 1, error 0, closed 1 and once more 0
+  a window that is gone, then another: 1, error 0, closed 1 and once more 0
+  a window, then one that is gone: 0, error 1400, closed 1 and once more 0
+its thread ends
+  asked: 0 times. There is 16, 1 in all
+  the text: none, the own format: none
+its process ends
+  it has offered them
+  ended: 1
+  There is 16, 1 in all
+  the text: none, the own format: none
+[exit 0]

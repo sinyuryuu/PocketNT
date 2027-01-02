@@ -472,7 +472,7 @@ Glyph render(const FontFile& f, u16 g, float scale, i32 advance, bool bold, bool
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
     for (auto& ct : contours)
         for (auto& p : ct) {
-            if (italic) p.x += p.y * 0.2f;
+            if (italic) p.x += p.y * kFontSlant;
             p = {p.x * turn[0] - p.y * turn[2], p.y * turn[3] - p.x * turn[1], p.on};
             minx = std::min(minx, p.x); maxx = std::max(maxx, p.x);
             miny = std::min(miny, p.y); maxy = std::max(maxy, p.y);
@@ -493,42 +493,32 @@ Glyph render(const FontFile& f, u16 g, float scale, i32 advance, bool bold, bool
     for (auto& ct : contours) {
         size_t n = ct.size();
         if (n < 2) continue;
-        // Start at an on-curve point, or the midpoint of two off-curve ones.
+        // Start at an on-curve point, or between the last and the first of those that are all off it.
         size_t s = 0;
         while (s < n && !ct[s].on) ++s;
-        float sx, sy;
-        if (s == n) {
-            sx = (ct[0].x + ct[1].x) / 2;
-            sy = (ct[0].y + ct[1].y) / 2;
-            s = 0;
-        } else {
-            sx = ct[s].x;
-            sy = ct[s].y;
-        }
-        float px = sx, py = sy;
+        const bool none = s == n;
+        const FontFile::Point start = none ? FontFile::Point{(ct[n - 1].x + ct[0].x) / 2, (ct[n - 1].y + ct[0].y) / 2, true} : ct[s];
+        float px = start.x, py = start.y;
         bool have_ctrl = false;
         float cx = 0, cy = 0;
-        for (size_t k = 1; k <= n; ++k) {
-            const auto& p = ct[(s + k) % n];
-            float x = k == n ? sx : p.x, y = k == n ? sy : p.y;
-            bool on = k == n ? true : p.on;
-            if (k == n && !ct[s].on) on = true;
-            if (on) {
-                if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(x), ty(y));
-                else add_line(edges, tx(px), ty(py), tx(x), ty(y));
-                px = x; py = y;
+        auto next = [&](const FontFile::Point& p) {
+            if (p.on) {
+                if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(p.x), ty(p.y));
+                else add_line(edges, tx(px), ty(py), tx(p.x), ty(p.y));
+                px = p.x; py = p.y;
                 have_ctrl = false;
             } else {
                 if (have_ctrl) {
-                    float mx = (cx + x) / 2, my = (cy + y) / 2;
+                    float mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
                     add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(mx), ty(my));
                     px = mx; py = my;
                 }
-                cx = x; cy = y;
+                cx = p.x; cy = p.y;
                 have_ctrl = true;
             }
-        }
-        if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(sx), ty(sy));
+        };
+        for (size_t k = none ? 0 : 1; k < n; ++k) next(ct[none ? k : (s + k) % n]);
+        next(start);
     }
     rasterize(edges, gl.width, gl.height, gl.alpha);
     if (bold) {  // smear one pixel right

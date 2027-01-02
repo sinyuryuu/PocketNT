@@ -104,6 +104,16 @@ static void grow(const char* device) {
     close(disk), close(files);
 }
 
+// The Mac gets the room of files that are deleted back at once ("discard"). This is for what was there before: of an older version, or
+// of a machine that did not end by itself. Programs need not wait for it.
+static void give_back(void) {
+    if (fork() != 0) return;
+    struct fstrim_range all = {.len = UINT64_MAX, .minlen = 1 << 20};
+    nice(19);
+    if (ioctl(open(DISK, O_RDONLY | O_CLOEXEC), FITRIM, &all) != 0) say("cannot give back the room of", DISK);
+    _exit(0);
+}
+
 static void set_time(uint64_t t) {
     struct timeval now;
     gettimeofday(&now, NULL);
@@ -480,8 +490,9 @@ int main(int argc, char** argv) {
     g_gpu = getenv("pnt_gpu") != NULL;
     if ((value = getenv("pnt_time"))) set_time((uint64_t)atoll(value) * 1000000);
 
-    if (!attach("/dev/vda", DISK, "ext4", MS_NOATIME, NULL)) turn_off();
+    if (!attach("/dev/vda", DISK, "ext4", MS_NOATIME, "discard")) turn_off();
     grow("/dev/vda");
+    give_back();
     chown(DISK, uid, 0);
     attach("shared", PNT_SHARED, "virtiofs", MS_NOSUID | MS_NODEV | MS_NOEXEC, "dax=always");
     // The Mac's own folders, where they are there: so a path means the same on both sides.

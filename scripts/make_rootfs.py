@@ -284,6 +284,9 @@ def main():
     want = ["ntdll.dll", "apisetschema.dll", "kernel32.dll", "kernelbase.dll"] + PROGRAMS + DYNAMIC if a.small else []
     if not a.small:
         copy_tree(os.path.join(stage, "Windows"), os.path.join(a.out, "Windows"))
+        # OneDrive's installer, 80 MB, which nothing here runs. Who wants OneDrive gets a newer one from Microsoft.
+        for f in glob.glob(os.path.join(a.out, "Windows", "System32", "[Oo]ne[Dd]rive[Ss]etup.exe")):
+            os.remove(f)
         # WPF looks for the lists of fonts that make up its own in this directory on every 64-bit Windows.
         net = os.path.join(a.out, "Windows", "Microsoft.NET")
         lists = os.path.join(net, "Framework64", "v4.0.30319", "WPF")

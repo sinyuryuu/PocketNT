@@ -1,0 +1,46 @@
+an icon: made
+as it is on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+as it is on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+as it is on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+as it is on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+twice as large on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+twice as large on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+twice as large on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+twice as large on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+its colours only on ffffff: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 808080: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 204060: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its mask only on ffffff: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 000000: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 808080: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 204060: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+a copy on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+a copy on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+a copy on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+a copy on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+a pointer: made
+as it is on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+as it is on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+as it is on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+as it is on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+twice as large on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+twice as large on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+twice as large on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+twice as large on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+its colours only on ffffff: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 808080: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its colours only on 204060: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+its mask only on ffffff: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 000000: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 808080: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+its mask only on 204060: 1, ffffff ffffff ffffff ffffff 000000 000000 000000 000000
+a copy on ffffff: 1, ffffff 000000 00ffff edcba9 000000 ffffff ff0000 123456
+a copy on 000000: 1, 000000 ffffff ff0000 123456 000000 ffffff ff0000 123456
+a copy on 808080: 1, 808080 7f7f7f 7f8080 92b4d6 000000 ffffff ff0000 123456
+a copy on 204060: 1, 204060 dfbf9f df4060 327436 000000 ffffff ff0000 123456
+the text pointer on ffffff: seen
+the text pointer on 000000: seen
+the text pointer on 808080: seen
+[exit 0]

@@ -352,7 +352,7 @@ static std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier)
     const bool linked = f.is_linked(id);
     const LinkedGlyph other = linked ? linked_glyph(id) : LinkedGlyph{f.file.get(), id};
     const FontFile& file = *other.file;
-    const float scale = linked ? static_cast<float>(f.em) / file.units_per_em : f.scale, slant = f.italic && !file.italic ? 0.2f : 0;
+    const float scale = linked ? static_cast<float>(f.em) / file.units_per_em : f.scale, slant = f.italic && !file.italic ? kFontSlant : 0;
     file.outline(other.glyph, contours);
     float m[4] = {1, 0, 0, 1};
     if (mat)

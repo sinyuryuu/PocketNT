@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <string>
 
+#include "../driver/common/status.hpp"
+
 namespace native {
 
 // What PowerShell, the management console, Windows Forms and WPF load, a library after those it needs.
@@ -46,9 +48,21 @@ static DWORD done() {
     return v;
 }
 
+static bool many_processes() {
+    HANDLE h = CreateFileW(L"\\\\.\\PntAndroid", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    phone_status::Info info{};
+    DWORD got = 0;
+    const bool ok = DeviceIoControl(h, phone_status::kIoctlQuery, nullptr, 0, &info, sizeof info, &got, nullptr) && got >= sizeof info;
+    CloseHandle(h);
+    return ok && (info.flags & phone_status::kManyProcesses);
+}
+
 // Android ends Windows when all apps together have more than 32 processes. The compiler takes two or three, and waits while
-// programs need the room.
+// programs need the room. On Linux, where a desktop has more than that all the time, it would wait for ever.
 static void wait_for_room() {
+    static const bool many = many_processes();
+    if (many) return;
     DWORD ids[128], bytes = 0;
     while (EnumProcesses(ids, sizeof ids, &bytes) && bytes / sizeof *ids > 14) Sleep(10000);
 }

@@ -223,9 +223,15 @@ elif ! adb shell "run-as $ID sh -c 'cat /proc/[0-9]*/environ 2>/dev/null; true'"
 else r=; fi
 result "without the GPU" "$r"
 
-KILL='kill -9 $(pgrep -f "libpocketnt.so.*--session" | head -1)'
-adb shell "run-as $ID sh -c '$KILL'" 2>/dev/null || adb shell "$KILL"  # Android 12 lets only root do it
-wait_for 'lost$' 10 && r= || r="the app does not notice"
+# Only this build's session: the usual app's may be running beside it, and as another user it cannot be killed. The shell cannot
+# kill an app's process on Android 12 either (run-as stays in runas_app, which may not signal the app): then this development
+# build ends its own host, as the system does, by the SIGKILL of the killhost extra.
+KILL="kill -9 \$(pgrep -f \"$ID/files/rootfs.*--session\" | head -1)"
+adb shell "run-as $ID sh -c '$KILL'" 2>/dev/null || adb shell "$KILL" 2>/dev/null
+if wait_for 'lost$' 4; then r=; else
+    more "--ez killhost true"
+    wait_for 'lost$' 10 && r= || r="the app does not notice"
+fi
 result "Windows is killed" "$r"
 start
 wait_for 'shell$' 40 && r= || r="no desktop"

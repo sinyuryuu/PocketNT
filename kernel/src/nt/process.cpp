@@ -511,7 +511,13 @@ NTSYS(NtQueryInformationThread) {
             constexpr u32 kSize = 0x2CC;  // WOW64_CONTEXT
             if (!g_wow || th->remote) return st::NOT_SUPPORTED;
             if (len != kSize) return st::INFO_LENGTH_MISMATCH;
-            if (th.get() != t_self && AddressSpace::get().writable(buf, kSize) && cpu_x86_context(*th, gp<u8>(buf))) {
+            if (!AddressSpace::get().writable(buf, kSize)) return st::ACCESS_VIOLATION;
+            // Where the thread is, as for a 64-bit one.
+            u32 flags = *gp<u32>(buf), where = CONTEXT_SERVICE_ACTIVE;
+            if (Context at; th.get() != t_self && flags & CONTEXT_EXCEPTION_REQUEST && nt_success(thread_context(*th, at))) where = at.ContextFlags;
+            flags = context_flags(flags, where);
+            if (th.get() != t_self && cpu_x86_context(*th, gp<u8>(buf))) {
+                *gp<u32>(buf) = flags;
                 if (ret) *ret = kSize;
                 return st::SUCCESS;
             }
@@ -519,8 +525,12 @@ NTSYS(NtQueryInformationThread) {
             if (!th->teb) return st::THREAD_IS_TERMINATING;
             const u64 cpu = *gp<u64>(th->teb + 0x1488);  // TlsSlots[WOW64_TLS_CPURESERVED]
             if (!cpu || !AddressSpace::get().readable(cpu, 4 + kSize)) return st::NOT_SUPPORTED;
-            const u32 flags = *gp<u32>(buf);
             std::memcpy(gp<void>(buf), gp<void>(cpu + 4), kSize);
+#ifdef __aarch64__
+            // The translator has a thread that computes wait in a call of its own. One that called is at the gate, which TEB32.WOW32Reserved names.
+            const u32 eip = *gp<u32>(buf + 0xB8), gate = *gp<u32>(th->teb + *gp<i32>(th->teb + 0x180C) + 0xC0);
+            if (th.get() != t_self && gate && eip - gate >= 16) flags &= ~CONTEXT_SERVICE_ACTIVE;
+#endif
             *gp<u32>(buf) = flags;
             if (ret) *ret = kSize;
             return st::SUCCESS;

@@ -117,6 +117,9 @@ struct LinkedGlyph {
 };
 LinkedGlyph linked_glyph(u16 id);
 
+// How far GDI slants the letters of a font that has no italic ones.
+constexpr float kFontSlant = 0.34f;
+
 // One face at one pixel size.
 struct FontInstance {
     u32 id = 0;  // differs for every face, size and style; programs cache metrics under it

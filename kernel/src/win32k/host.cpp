@@ -16,6 +16,7 @@
 //                     a 2                                    a program uses the camera: camera permission is needed
 //                     y <0|1>                                whether a program needs the screen to stay on
 //                     s <verb> <path or address>             Android is to open or share a file
+//                     s carried <number> [<effect>]          pntshell.exe carry holds the files and waits for the left button; DROPEFFECT_* here
 //                     x <restart>                            the session has ended
 //   from it:          input lines (input.cpp), and
 //                     z <width> <height> [dpi]             desktop pixels and optional live scale

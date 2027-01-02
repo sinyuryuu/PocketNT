@@ -148,6 +148,10 @@ out=$(printf 'b\r\na\r\n' | "$pnt" sort.exe | tr -d '\r' | tr '\n' ' ')
 [ "$out" = "a b " ] && say 0 "standard input" || say 1 "standard input" "$out"
 [ "$("$pnt" cmd.exe /c 'echo out& echo err>&2' 2>/dev/null | tr -d '\r')" = out ] && [ "$("$pnt" cmd.exe /c 'echo out& echo err>&2' 2>&1 >/dev/null | tr -d '\r ')" = err ] &&
     say 0 "output and errors apart" || say 1 "output and errors apart"
+# The Mac's folders keep no attributes but read-only. That stops no program.
+mkdir -p "$work/names/in"; echo a >"$work/names/plain"; echo c >"$work/names/in/c"
+out=$("$pnt" cmd.exe /c "xcopy /e /i /q $(win "$work/names") C:\\names >nul & robocopy C:\\names $(win "$work/robo") /e /r:0 >nul & cd /d $(win "$work/names") & attrib +h +r plain & attrib plain & (echo b>plain) & attrib -r plain & attrib plain & (echo b>plain) & type plain" </dev/null 2>/dev/null | tr -d '\r' | sed 's/Z:.*//' | xargs)
+[ "$out" = "A R A b" ] && [ -e "$work/robo/in/c" ] && say 0 "attributes on drive Z:" || say 1 "attributes on drive Z:" "$out"
 head -c 100000000 /dev/urandom >"$work/big"
 copy='$i=[Console]::OpenStandardInput();$o=[Console]::OpenStandardOutput();$i.CopyTo($o)'
 cmp -s "$work/big" <("$pnt" powershell.exe -NoProfile -Command "$copy" <"$work/big") && say 0 "100 MB in and out" || say 1 "100 MB in and out"
@@ -200,6 +204,19 @@ full=$(size); wait $! || true; sleep 8; after=$(size)
 
 fi
 if [ "$1" = machine ]; then
+# The Mac gets the room of a file back that is deleted in Windows: at once, or after the next start if the machine ends right then.
+room() { echo $(($(stat -f %b "$POCKETNT_DISK") / 2048)); }
+head -c 300000000 /dev/urandom >"$work/big"
+for how in "" ", turned off at once"; do
+    "$pnt" cmd.exe /c "copy $(win "$work")\\big C:\\big >nul"
+    "$pnt" --stop; full=$(room)
+    "$pnt" cmd.exe /c 'del C:\big'
+    [ -z "$how" ] || { "$pnt" --stop; "$pnt" cmd.exe /c exit; }
+    for _ in $(seq 1 100); do after=$(room); [ "$after" -ge $((full - 200)) ] || break; sleep 0.1; done
+    [ "$after" -lt $((full - 200)) ] && say 0 "room comes back$how: $full MB, then $after" || say 1 "room comes back$how" "$full MB, then $after"
+done
+rm "$work/big"
+
 # The machine ends: when told, by itself, and when it is killed.
 folder=$(folder_of "$POCKETNT_DISK")
 "$pnt" cmd.exe /c exit

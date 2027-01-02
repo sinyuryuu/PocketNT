@@ -43,6 +43,11 @@ final class Link {
         /** A part of the frame changed, or the frame is new. */
         default void onFrame(Bitmap frame) { }
 
+        /** The same, of which only this part is new. */
+        default void onFrame(Bitmap frame, Rect changed) {
+            onFrame(frame);
+        }
+
         /** Where the caret is, and the window it is in; empty when there is none. */
         default void onCaret(Rect caret, Rect window) { }
 
@@ -209,6 +214,11 @@ final class Link {
     /** What the display shows, null before there is anything. */
     Bitmap frame() {
         return frame;
+    }
+
+    /** Whether a part of the desktop comes from the GPU, without a copy. Only a hardware canvas can draw that. */
+    boolean direct() {
+        return directFrame != null;
     }
 
     /** Draws that frame where it is on the desktop, of which one pixel is sx by sy large and begins at x, y. */
@@ -575,7 +585,7 @@ final class Link {
             ringAt = nextIdx;
             frame = target;
         }
-        listener.onFrame(frame);
+        listener.onFrame(frame, changed);
     }
 
     private int buttonsTold;

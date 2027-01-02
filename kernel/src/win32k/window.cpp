@@ -225,6 +225,7 @@ void bury(Window* w) {
     set_link(w, wnd::spwndParent, nullptr);
     set_link(w, wnd::spwndOwner, nullptr);
     handle_free(h);
+    clipboard_window_gone(h);
     scroll_forget(h);
     w->cls->windows--;
     if (w->surf) shm_free(reinterpret_cast<u64>(w->surf));
@@ -987,6 +988,8 @@ void destroy_window(Call& c, Window* w) {
             else set_link(o, wnd::spwndOwner, nullptr);
         }
     }
+    clipboard_render_all(c, w);  // before WM_DESTROY, in which programs free what they would supply
+    if (w->dead) return;
     w->telling = true;
     send_message(c, w, 0x02 /*WM_DESTROY*/, 0, 0);
     if (w->dead) return;

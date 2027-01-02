@@ -34,7 +34,7 @@ struct Channel {
     void refer(DWORD id, DWORD what, DWORD other) { words(16, id, what, other); }
     void commit() {
         DWORD id, more;
-        service<LONG(NTAPI*)(HANDLE, DWORD*, DWORD*, DWORD64, DWORD64, DWORD64, DWORD64, DWORD64)>("NtDCompositionCommitChannel")(h, &id, &more, 0, 0, 0, 0, 0);
+        service<LONG(NTAPI*)(HANDLE, DWORD*, DWORD*, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR, ULONG_PTR)>("NtDCompositionCommitChannel")(h, &id, &more, 0, 0, 0, 0, 0);
         Sleep(30);
     }
     LONG ask(DWORD room, SIZE_T* to, DWORD* n) { return service<LONG(NTAPI*)(HANDLE, DWORD, SIZE_T*, DWORD*)>("NtDCompositionGetDeletedResources")(h, room, to, n); }

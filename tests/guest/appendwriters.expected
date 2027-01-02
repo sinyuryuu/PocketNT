@@ -1,0 +1,18 @@
+the place after it: 6
+... and after one at 0: 8
+append only: 0123abcdefgh
+read 01, then appended: 0123ab
+the place after -1: 6
+-1, and elsewhere: XY23abcdef
+all that is allowed: X123
+append and write: X123
+made shorter: 0efgh
+deleted: 1, 6 bytes
+overlapped, 1, 2 bytes, append only: 0123ab
+overlapped, 1, 2 bytes, -1: 0123ab
+pages at -1: 1, 12288 bytes: acb
+four threads that append: 8000 of 8000 records, 256000 of 256000 bytes
+four threads that write at -1: 8000 of 8000 records, 256000 of 256000 bytes
+two of each: 8000 of 8000 records, 256000 of 256000 bytes
+four processes: 8000 of 8000 records, 256000 of 256000 bytes
+[exit 0]

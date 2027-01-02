@@ -2,6 +2,8 @@
 
 #include <stdio.h>
 
+#include <algorithm>
+
 extern "C" __declspec(dllimport) long WINAPI NtDisplayString(void*);
 void say(const char* f, ...) {
     char s[300];
@@ -23,7 +25,8 @@ struct KmtEscape {  // D3DKMT_ESCAPE
     UINT size, context;
 };
 LONG(WINAPI* g_escape)(const KmtEscape*);
-constexpr u32 kArena = 64u << 20, kLargest = 4u << 20;
+constexpr u32 kFirst = 16u << 20, kArena = 64u << 20, kLargest = 4u << 20;
+constexpr u32 kUnused = 3000, kLook = 500;  // milliseconds
 }  // namespace
 
 bool Client::escape(u32 op, u32 a, u32& b, u64& p) {
@@ -115,6 +118,8 @@ void Client::push() {
 }
 
 u32 Client::flush(bool wake_now) {
+    reclaim();  // even if there is enough: the same pieces are used again, and whole arenas stay free
+    if (GetTickCount() - looked_ >= kLook) give_back();
     auto* c = command<gpu::FlushCmd>(gpu::Op::Flush);
     c->serial = serial_;
     head_ += pending_;
@@ -157,8 +162,10 @@ u32 Client::add_arena(gpu::ArenaKind kind, u64 size) {
         say("[pntd3d] no memory for %u MB", u32(size >> 20));
         return 0;
     }
-    if (bases_.size() <= b) bases_.resize(b + 1);
+    if (bases_.size() <= b) bases_.resize(b + 1), arenas_.resize(b + 1);
     bases_[b] = reinterpret_cast<u8*>(p);
+    arenas_[b] = {size, 0, GetTickCount(), u8(kind)};
+    pools_[kind].size += size;
     return b;
 }
 
@@ -171,6 +178,7 @@ void Client::reclaim() {
         used_head_ = (used_head_ + 1) & mask;
         --used_count_;
         used_bytes_ -= s.size;
+        arenas_[s.arena].used -= s.size;
         Pool& p = pools_[s.kind];
         if (s.size <= kLargest) {
             p.free[__builtin_ctz(s.size) - 8].push_back(s);
@@ -190,6 +198,50 @@ void Client::reclaim() {
     }
 }
 
+// A program needs much at once when it loads something or plays a video, and Android cannot swap that memory out. What has not been used
+// for some seconds goes back to the system.
+void Client::give_back() {
+    looked_ = GetTickCount();
+    if (keeps_ || lost()) return;
+    // The next pieces come from the first arenas, so that the others have a chance to stay free.
+    for (auto& p : pools_)
+        for (auto& f : p.free)
+            if (f.size() <= 4096) std::sort(f.begin(), f.end(), [](const Slice& a, const Slice& b) { return a.arena > b.arena; });
+    for (u32 n = 1; n < arenas_.size(); ++n) {
+        Arena& a = arenas_[n];
+        if (!bases_[n] || a.used || looked_ - a.last < kUnused) continue;
+        u32 b = 0;
+        u64 at = reinterpret_cast<u64>(bases_[n]);
+        if (!escape(gpu::Escape::FreeArena, a.kind, b, at)) {
+            keeps_ = true;
+            return;
+        }
+        bases_[n] = nullptr;
+        Pool& p = pools_[a.kind];
+        p.size -= a.size;
+        if (p.bump.arena == n) p.bump = {};
+        auto there = [n](const auto& s) { return s.arena == n; };
+        for (auto& f : p.free) f.erase(std::remove_if(f.begin(), f.end(), there), f.end());
+        p.big.erase(std::remove_if(p.big.begin(), p.big.end(), there), p.big.end());
+        auto* c = command<gpu::ObjectCmd>(gpu::Op::FreeArena);
+        c->id = n, c->value = 0;
+        head_ += pending_;
+    }
+}
+
+// Of the next arena: as much as the pool has already. Most programs need little, and all of an arena is taken at once.
+u32 Client::next_size(gpu::ArenaKind kind) const {
+    const u64 size = pools_[kind].size;
+    return size < kFirst ? kFirst : size > kArena ? kArena : u32(size);
+}
+
+Slice Client::taken(Slice s) {
+    Arena& a = arenas_[s.arena];
+    a.used += s.size;
+    a.last = GetTickCount();
+    return s;
+}
+
 Slice Client::take(u32 size, gpu::ArenaKind kind) {
     Pool& p = pools_[kind];
     if (size < 256) size = 256;
@@ -202,7 +254,7 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
         if (!f.empty()) {
             Slice s = f.back();
             f.pop_back();
-            return s;
+            return taken(s);
         }
         if (p.bump.size < size) {  // what is left of the old one goes to the lists
             while (p.bump.size >= 256) {
@@ -211,13 +263,13 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
                 p.free[__builtin_ctz(part) - 8].push_back({p.bump.arena, p.bump.offset, part, u8(kind)});
                 p.bump.offset += part, p.bump.size -= part;
             }
-            u32 a = add_arena(kind, kArena);
+            const u32 all = next_size(kind), a = add_arena(kind, all);
             if (!a) return {};
-            p.bump = {a, 0, kArena - gpu::kArenaTail};
+            p.bump = {a, 0, all - gpu::kArenaTail};
         }
         Slice s{p.bump.arena, p.bump.offset, size, u8(kind)};
         p.bump.offset += size, p.bump.size -= size;
-        return s;
+        return taken(s);
     }
     size = (size + 0xFFFF) & ~0xFFFFu;
     for (int pass = 0; pass < 3; ++pass) {
@@ -227,13 +279,13 @@ Slice Client::take(u32 size, gpu::ArenaKind kind) {
             Slice s{r.arena, r.offset, size, u8(kind)};
             r.offset += size, r.size -= size;
             if (!r.size) p.big.erase(p.big.begin() + long(i));
-            return s;
+            return taken(s);
         }
         if (pass == 0) {
             reclaim();
             if (used_bytes_ > 256u << 20 && used_count_) wait(used_[used_head_].serial), reclaim();
         } else if (pass == 1) {
-            u32 room = size > kArena - gpu::kArenaTail ? size : kArena - gpu::kArenaTail;
+            const u32 usual = next_size(kind) - gpu::kArenaTail, room = size > usual ? size : usual;
             u32 a = add_arena(kind, u64(room) + gpu::kArenaTail);
             if (!a) return {};
             p.big.push_back({a, 0, room});

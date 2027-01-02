@@ -89,6 +89,12 @@ END
     sleep 1; tell paste && until_line '^clipboard ansi ' 3 && grep -qxF "clipboard $(cat "$work/ansi.txt")" "$work/out" || { grep '^clipboard' "$work/out"; cat "$work/ansi.txt"; return 1; }
     tell quit; ends 20
 }
+dropped() {  # files that are dragged from the Finder to the desktop of Windows, in one go and after they have left the window once
+    mkdir -p "$work/folder" && echo four >"$work/folder/c.txt" && echo five >"$work/b.txt"
+    start && sleep 2 && tell "drag 900 500 $work/folder|$work/b.txt" && until_line '^< s carried 1 1' && tell dragout 900 10 && sleep 1 &&
+        tell "drag 900 500 $work/folder|$work/b.txt" && tell drop 1200 900 && until_line '^< s carried 2 1' && sleep 4 && tell quit && ends 20 || return
+    [ "$(now_in 'cd /d %USERPROFILE%\Desktop & type b.txt & type folder\c.txt' | xargs)" = "five four" ] && [ -e "$work/b.txt" ] && [ -e "$work/folder/c.txt" ]
+}
 size() {  # the desktop has the size of the window, also after nobody has seen it for a while
     start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
         sleep 1 && tell save "$work/size.png" && until_line 'save ok' && [ "$(sips -g pixelWidth -g pixelHeight "$work/size.png" | awk '/pixel/ { print $2 }' | xargs)" = "1800 1300" ] && tell quit && ends 20
@@ -128,7 +134,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi dropped size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else

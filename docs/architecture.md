@@ -430,6 +430,8 @@ The desktop's connection also carries clipboard text, the list of windows, and r
 **Setup.** `setup/` is `pntsetup`, an Android program that reads Windows images: UDF in ISO files, and WIM with
 its compressions LZX and LZMS. It makes the same root as `scripts/make_rootfs.py`, with one thread for each
 processor, and checks what it unpacks against the image's checksums.
+Names of one file in the image (hard links, above all .NET's libraries) are names of one file in the root, too; on Android, which has none
+for apps, each is a copy.
 In the app, `WindowsImage` knows the files on Microsoft's server with their sizes and SHA-256 sums, and downloads them;
 `Setup` has the pages, and gives the checked file to `pntsetup`. A new root takes the old one's place only when it is
 complete, and then the user's folders move over (`Kernel.replaceRoot`).

@@ -520,10 +520,10 @@ final class PanelView extends View {
     private Doing doing = Doing.NOTHING;
     private float downX, downY;    // where the finger went down, in the view
     private float atX, atY;        // the last place, in the view
-    private long downTime, twoDownTime;
+    private long twoDownTime;
     private float zoom = 1, panX, panY;
     private float span, span0;     // between two fingers
-    private float leftX, leftY;    // of a scroll, less than a step, in desktop pixels
+    private float leftX, leftY;    // of a scroll not yet turned, in wheel units
     private boolean sideways;
     private int kindX = -1, kindY = -1;
     private boolean kindDrags;
@@ -535,14 +535,18 @@ final class PanelView extends View {
     private final Runnable longPress = this::onLongPress;
     private final Runnable decide = this::decide;
 
-    /** A line of text is about 18 pixels high and scrolls by a third of a notch. */
+    /** The wheel turns 10 of a notch's 120 for every 4.5 desktop pixels the finger goes: a line of text is about 18 pixels high. */
     private static final float STEP = 4.5f;
-    private static final int STEP_WHEEL = 10;  // smooth sub-notch wheel ticks
+    private static final int STEP_WHEEL = 10;
 
     void setTouchKind(boolean drags, int x, int y) {
         kindDrags = drags;
         kindX = x;
         kindY = y;
+        if (drags && doing == Doing.SCROLLING && x == (int) toDesktopX(downX) && y == (int) toDesktopY(downY)) {
+            startDrag();  // it went on scrolling until the host said there is something to take hold of
+            return;
+        }
         if (doing == Doing.WAITING && Math.hypot(atX - downX, atY - downY) > slop) decide();
     }
 
@@ -564,7 +568,7 @@ final class PanelView extends View {
         press(atX, atY, 1);
     }
 
-    /** The finger has moved: takes hold of what is there, or scrolls. The host knows which. */
+    /** The finger has moved: scrolls at once. Where there is something to take hold of is told later (setTouchKind). */
     private void decide() {
         removeCallbacks(decide);
         if (doing != Doing.WAITING || link == null) return;
@@ -573,12 +577,8 @@ final class PanelView extends View {
             startDrag();
             return;
         }
-        boolean known = kindX == (int) toDesktopX(downX) && kindY == (int) toDesktopY(downY);
-        if (!known && SystemClock.uptimeMillis() - downTime < 200) {
-            postDelayed(decide, 30);
-            return;
-        }
         removeCallbacks(longPress);
+        boolean known = kindX == (int) toDesktopX(downX) && kindY == (int) toDesktopY(downY);
         if (known && kindDrags) {
             startDrag();
             return;
@@ -589,20 +589,20 @@ final class PanelView extends View {
         scroll(atX - downX, atY - downY);
     }
 
-    /** Moves the content along with the finger: the wheel turned away moves it down. */
+    /** Moves the content along with the finger: the wheel turned away moves it down. What is less than a wheel unit waits for the next move. */
     private void scroll(float dx, float dy) {
         Bitmap b = shown;
         if (b == null || link == null) return;
         updateDst();
         if (dst.width() == 0) return;
-        float each = b.getWidth() / dst.width(), step = STEP * unit;
+        float each = b.getWidth() / dst.width() * STEP_WHEEL / (STEP * unit);  // wheel units for a view pixel
         if (sideways) leftX += dx * each;
         else leftY += dy * each;
-        int nx = (int) (leftX / step), ny = (int) (leftY / step);
-        leftX -= nx * step;
-        leftY -= ny * step;
-        if (ny != 0) link.wheel(ny * STEP_WHEEL);
-        if (nx != 0) link.wheelSideways(-nx * STEP_WHEEL);
+        int nx = (int) leftX, ny = (int) leftY;
+        leftX -= nx;
+        leftY -= ny;
+        if (ny != 0) link.wheel(ny);
+        if (nx != 0) link.wheelSideways(-nx);
     }
 
     @Override
@@ -643,7 +643,6 @@ final class PanelView extends View {
                 speed.addMovement(e);
                 downX = atX = x;
                 downY = atY = y;
-                downTime = SystemClock.uptimeMillis();
                 doing = Doing.WAITING;
                 press(x, y, 0);  // what is there says what a finger does
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout());

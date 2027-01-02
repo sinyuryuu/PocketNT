@@ -1,0 +1,81 @@
+-- colours of a new DC
+red and blue, set: BBRBRRRR RRRRRRRB
+red and blue, stretched: BBRBRRRR RRRRRRRB
+from the top, set: BBRBRRRR RRRRRRRB
+from the top, stretched: BBRBRRRR RRRRRRRB
+two colours used, set: BBRBRRRR RRRRRRRB
+two colours used, stretched: BBRBRRRR RRRRRRRB
+black and white, set: WWKWKKKK KKKKKKKW
+black and white, stretched: WWKWKKKK KKKKKKKW
+white and black, set: KKWKWWWW WWWWWWWK
+white and black, stretched: KKWKWWWW WWWWWWWK
+one colour used, set: RRRRRRRR RRRRRRRR
+one colour used, stretched: RRRRRRRR RRRRRRRR
+core header, set: BBRBRRRR RRRRRRRB
+core header, stretched: BBRBRRRR RRRRRRRB
+version 5 header, set: BBRBRRRR RRRRRRRB
+version 5 header, stretched: BBRBRRRR RRRRRRRB
+twice as large: BBBBRRBBRRRRRRRR BBBBRRBBRRRRRRRR RRRRRRRRRRRRRRBB RRRRRRRRRRRRRRBB
+inverted: YYCYCCCC CCCCCCCY
+a part of the upper line, set: BRB.. .....
+a part of the upper line, stretched: BRB.. .....
+only the upper line given: BBRBRRRR ........
+half as wide, HALFTONE: red and blue mixed
+clipped: ..RBRR.. ..RRRR..
+colours of the palette, set: right right
+colours of the palette, stretched: right right
+CreateDIBitmap: BBRBRRRR RRRRRRRB
+SetDIBits: BBRBRRRR RRRRRRRB
+a brush of a DIB: BBRBRRRR RRRRRRRB
+a monochrome bitmap: WWKWKKKK KKKKKKKW
+black and white into a monochrome bitmap, set: WWKWKKKK KKKKKKKW
+black and white into a monochrome bitmap, stretched: WWKWKKKK KKKKKKKW
+a DIB section: BBRBRRRR RRRRRRRB
+a DIB section, twice as wide: BBBBRRBBRRRRRRRR RRRRRRRRRRRRRRBB
+a DIB section, without the red: BB.B.... .......B
+2 colours changed
+a DIB section, white and black now: KKWKWWWW WWWWWWWK
+LoadImage: BBRBRRRR RRRRRRRB
+LoadImage, as a section: BBRBRRRR RRRRRRRB
+an icon: KKKKKKKK........BBBBBBBB........
+-- text green, background yellow
+red and blue, set: BBRBRRRR RRRRRRRB
+red and blue, stretched: BBRBRRRR RRRRRRRB
+from the top, set: BBRBRRRR RRRRRRRB
+from the top, stretched: BBRBRRRR RRRRRRRB
+two colours used, set: BBRBRRRR RRRRRRRB
+two colours used, stretched: BBRBRRRR RRRRRRRB
+black and white, set: WWKWKKKK KKKKKKKW
+black and white, stretched: WWKWKKKK KKKKKKKW
+white and black, set: KKWKWWWW WWWWWWWK
+white and black, stretched: KKWKWWWW WWWWWWWK
+one colour used, set: RRRRRRRR RRRRRRRR
+one colour used, stretched: RRRRRRRR RRRRRRRR
+core header, set: BBRBRRRR RRRRRRRB
+core header, stretched: BBRBRRRR RRRRRRRB
+version 5 header, set: BBRBRRRR RRRRRRRB
+version 5 header, stretched: BBRBRRRR RRRRRRRB
+twice as large: BBBBRRBBRRRRRRRR BBBBRRBBRRRRRRRR RRRRRRRRRRRRRRBB RRRRRRRRRRRRRRBB
+inverted: YYCYCCCC CCCCCCCY
+a part of the upper line, set: BRB.. .....
+a part of the upper line, stretched: BRB.. .....
+only the upper line given: BBRBRRRR ........
+half as wide, HALFTONE: red and blue mixed
+clipped: ..RBRR.. ..RRRR..
+colours of the palette, set: right right
+colours of the palette, stretched: right right
+CreateDIBitmap: BBRBRRRR RRRRRRRB
+SetDIBits: BBRBRRRR RRRRRRRB
+a brush of a DIB: BBRBRRRR RRRRRRRB
+a monochrome bitmap: YYGYGGGG GGGGGGGY
+black and white into a monochrome bitmap, set: WWKWKKKK KKKKKKKW
+black and white into a monochrome bitmap, stretched: WWKWKKKK KKKKKKKW
+a DIB section: BBRBRRRR RRRRRRRB
+a DIB section, twice as wide: BBBBRRBBRRRRRRRR RRRRRRRRRRRRRRBB
+a DIB section, without the red: BB.B.... .......B
+2 colours changed
+a DIB section, white and black now: KKWKWWWW WWWWWWWK
+LoadImage: BBRBRRRR RRRRRRRB
+LoadImage, as a section: BBRBRRRR RRRRRRRB
+an icon: KKKKKKKK........BBBBBBBB........
+[exit 0]

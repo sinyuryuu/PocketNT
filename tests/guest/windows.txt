@@ -85,3 +85,5 @@ servicedeps   needs services or rights that are set up in another way there
 servicelife   needs services or rights that are set up in another way there
 serviceorder  needs services or rights that are set up in another way there
 services      needs services or rights that are set up in another way there
+desktops      about PocketNT's own desktop or its drivers
+bartip        about PocketNT's own desktop or its drivers

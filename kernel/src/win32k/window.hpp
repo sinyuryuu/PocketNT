@@ -734,13 +734,16 @@ private:
     struct State;
     State* s_;
 };
-u32 clipboard_sequence();
+u32 clipboard_sequence();  // for the outside: another number when new text or a new picture has come
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_set_files(const std::u16string& paths);  // one on each line
+void clipboard_render_all(Call& c, Window* w);  // w is about to go: if the clipboard is its own, it is asked for what it only offered
+void clipboard_owner_gone(u64 hwnd);            // the clipboard is nobody's now, and what was not supplied is no longer there
+void clipboard_window_gone(u64 hwnd);           // the same, and it is no longer open for that window
 void clipboard_gone(u32 pid);
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);

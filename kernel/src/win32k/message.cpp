@@ -354,8 +354,11 @@ void find_narrow_procedures() {
     if (!g_pfn_a || !g_pfn_w) return;
     // The same addresses: the 32-bit ntdll.dll is at the same place in every process, and nobody else reads these.
     const u64 psi = server_info();
-    std::memcpy(gp<void>(psi + srv::apfnClientA), gp<void>(g_pfn_a), 24 * 8);
-    std::memcpy(gp<void>(psi + srv::apfnClientW), gp<void>(g_pfn_w), 24 * 8);
+    // What user32 finds in these it takes for both kinds of program, and does not ask for the other's: on Windows that is so for DefWindowProc alone.
+    for (u32 i : {1, 4, 5}) {
+        *gp<u64>(psi + srv::apfnClientA + 8 * i) = *gp<u64>(g_pfn_a + 8 * i);
+        *gp<u64>(psi + srv::apfnClientW + 8 * i) = *gp<u64>(g_pfn_w + 8 * i);
+    }
     std::memcpy(gp<void>(psi + srv::apfnClientWorker), gp<void>(g_pfn_w + 24 * 8), 11 * 8);
     std::memcpy(gp<void>(psi + srv::apfnClientNtdll), gp<void>(g_pfn_w + 24 * 8), 18 * 8);
 }
@@ -867,8 +870,8 @@ u32 g_beeps = 0;
 
 void touch_does(Window* w, u64 hit, i32 x, i32 y) {
     // A finger that moves scrolls, but not where there is something to take hold of.
-    // The last one is PocketNT's viewer of pictures, where a swipe is to the next one.
-    static const char16_t* const kHandles[] = {u"msctls_trackbar32", u"SysHeader32", u"ScrollBar", u"SysTabControl32", u"PntPictures"};
+    // The last two are PocketNT's viewer of pictures (swipe to next) and Quick Settings (brightness/volume sliders).
+    static const char16_t* const kHandles[] = {u"msctls_trackbar32", u"SysHeader32", u"ScrollBar", u"SysTabControl32", u"PntPictures", u"PntQuickStatus"};
     bool drag = hit != 1;
     const std::u16string name = w->cls ? str(w->cls->name) : u"";
     for (auto* k : kHandles) drag = drag || name == k;

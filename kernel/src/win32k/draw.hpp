@@ -88,7 +88,7 @@ void touched(Dc& d, const Rect& r);
 // Fills r (device coordinates) with a solid pixel value, ternary raster op applied.
 void fill(Dc& d, const Rect& r, u32 pixel, u32 rop = 0xF00021 /*PATCOPY*/);
 void fill_brush(Dc& d, const Rect& r, u64 hbrush, u32 rop = 0xF00021);
-void draw_line(Dc& d, i32 x0, i32 y0, i32 x1, i32 y1, u32 pixel);
+void draw_line(Dc& d, i32 x0, i32 y0, i32 x1, i32 y1, u32 pixel, u32 rop = 0xF00021);
 // Copies or combines a source rectangle (null: none), stretching. op: a pixel function of
 // (source, destination) in place of the raster operation.
 using PixelOp = std::function<u32(u32, u32)>;

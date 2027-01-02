@@ -591,6 +591,8 @@ public final class MainActivity extends PanelActivity {
         if (turned != null) setRequestedOrientation("up".equals(turned) ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 : "aside".equals(turned) ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         if (alone != null) startActivity(ProgramActivity.starter(this, alone));
+        if (debug && intent.getBooleanExtra("killhost", false))  // as the system ends it, for tests
+            panel.postDelayed(session.kernel::killHost, 300);  // after this launch, which would start it again
         return debug ? intent.getStringExtra("run") : null;
     }
 

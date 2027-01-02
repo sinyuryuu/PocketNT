@@ -12,6 +12,7 @@
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "draw.hpp"
+#include "menu.hpp"
 #include "refresh.hpp"
 #include "window.hpp"
 #include "../boot.hpp"
@@ -255,6 +256,51 @@ NTSYS(NtUserDestroyAcceleratorTable) {
     return 1;
 }
 
+// A shortcut whose command is in a menu is another way to choose that item: the window hears of the menu as if it was opened, because many
+// programs gray their items only then, and an item that is grayed gets no command. What is told, and when there is no command, is as
+// Windows 11 does it; Microsoft's page has it otherwise for a window that is disabled or minimized and for a captured mouse.
+static void run_shortcut(Call& c, u64 hwnd, u32 cmd) {
+    Window* w = window(hwnd);
+    // The item, and at which place of the menu itself the submenu is that it is in, or -1.
+    const auto find = [&](Menu* m, i32& in) -> MenuItem* {
+        in = -1;
+        MenuItem* x = find_menu_item(m, cmd, false);
+        if (!x || x->separator()) return nullptr;
+        for (size_t i = 0; i < m->items.size() && in < 0; ++i)
+            if (m->items[i].sub && find_menu_item(menu_of(m->items[i].sub), cmd, false) == x) in = static_cast<i32>(i);
+        return x;
+    };
+    const auto tell = [&](u32 msg, u64 wp, u64 lp) { send_message(c, window(hwnd), msg, wp, lp); };
+    i32 in = -1;
+    bool system = false;
+    Menu* m = w->child() ? nullptr : menu_of(w->menu);  // a child window has no menu bar
+    MenuItem* x = find(m, in);
+    if (!x && (w->has_sysmenu || (w->style() & WS_SYSMENU))) {
+        // Only for Windows' own commands is the menu made, and brought up to date: that takes back what the program grayed in it.
+        const bool none = cmd >= 0xF000 && !system_menu(c, w);
+        x = find(m = menu_of(w->sysmenu), in);
+        system = x || none;  // without room for the menu, the command goes on without it
+    }
+    u64 popup = 0;
+    bool refused = false, kept = false;
+    if (x) {
+        const u64 root = m->h;
+        popup = system ? root : in >= 0 ? m->items[static_cast<size_t>(in)].sub : 0;
+        const u64 place = system ? 0 : static_cast<u64>(in);
+        tell(0x116 /*WM_INITMENU*/, root, 0);
+        if (popup) tell(0x117 /*WM_INITMENUPOPUP*/, popup, place);
+        // The program can do anything to the window and its menus while it has a message, so nothing from before is used after one.
+        if (!(w = window(hwnd)) || w->dead) return;
+        m = menu_of(root);
+        x = find(m, in);
+        kept = x || !m || !menu_of(popup);  // a popup that lost the item is not told of its end, one that is gone is
+        const bool gray = x && ((x->state | (in >= 0 && !system ? m->items[static_cast<size_t>(in)].state : 0)) & MFS_GRAYED);
+        refused = gray || !enabled(w) || queue_of(w32(c).tid).capture || (!system && (w->style() & WS_MINIMIZE));
+    }
+    if (!refused) tell(system ? 0x112 /*WM_SYSCOMMAND*/ : 0x111 /*WM_COMMAND*/, system ? cmd : (1ull << 16) | cmd, system ? 0x10000 : 0);
+    if (popup && kept) tell(0x125 /*WM_UNINITMENUPOPUP*/, popup, system ? 0x20000000 : 0);
+}
+
 // NtUserTranslateAccelerator(hwnd, haccel, MSG*): WM_KEYDOWN / WM_SYSKEYDOWN with the
 // modifiers held -> WM_COMMAND (HIWORD 1).
 NTSYS(NtUserTranslateAccelerator) {
@@ -276,10 +322,7 @@ NTSYS(NtUserTranslateAccelerator) {
             if (want != mods) continue;
         }
         // Alt and a menu's letter come here too when the key matches; menus are told first.
-        if (enabled(w)) {
-            bool sys = (a.cmd & 0xF000) == 0xF000 && a.cmd >= 0xF000;
-            send_message(c, w, sys ? 0x112 : 0x111 /*WM_COMMAND*/, sys ? a.cmd : (1ull << 16) | a.cmd, 0);
-        }
+        run_shortcut(c, w->hwnd, a.cmd);
         return 1;
     }
     return 0;

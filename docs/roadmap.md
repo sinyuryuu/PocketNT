@@ -365,7 +365,7 @@ there are four habits, in every version:
    minutes: does one end, how much memory does it take, how fast is it. First on the Pixel 10 Pro, then on the Pixel 6, and in part with other languages of
    Windows and as on older phones.
 3. **Fewer changes at a time.** What every program depends on, such as processes, threads, memory, waiting and window messages, is changed early in a version, each
-   change by itself, and only a few in one version. Each repair brings a test. Volunteers try a version for a day before it is published.
+   change by itself, and only a few in one version. Each repair brings a test. A version is published as soon as our own tests pass.
 4. **The most frequent first.** Calls that are not there yet are counted over all logs that people send, and those that most programs make come first. A table of
    a fixed size that is full refuses one request, and no longer ends a program.
 
@@ -393,14 +393,32 @@ there are four habits, in every version:
 
 ## 0.6.6: Storage, and touch
 
-- **USB drives and the SD card** as drive letters came with 0.6.5; what is left is drives that Android does not mount ([#453](https://github.com/everettjf/PocketNT/issues/453), [#795](https://github.com/everettjf/PocketNT/issues/795), [#1186](https://github.com/everettjf/PocketNT/issues/1186)), and network drives ([#446](https://github.com/everettjf/PocketNT/issues/446), [#929](https://github.com/everettjf/PocketNT/issues/929), [#1008](https://github.com/everettjf/PocketNT/issues/1008)). Other USB devices, as adb and fastboot need them, are a larger step and not promised for this version.
-- Touches that reach programs as touches, and zooming with two fingers ([#698](https://github.com/everettjf/PocketNT/issues/698), [#529](https://github.com/everettjf/PocketNT/issues/529), [#1148](https://github.com/everettjf/PocketNT/issues/1148)), and the virtual mouse's wheel to the left and right ([#1414](https://github.com/everettjf/PocketNT/issues/1414)).
-- .msi packages on Linux ([#1070](https://github.com/everettjf/PocketNT/issues/1070)).
+In this order, so that what many programs depend on is in early and is tried the longest:
 
-**Done when** a USB drive can be opened in File Explorer, and a file be copied to it and back.
+1. **The core**, each in a merge of its own, with the set of programs tried in between: lines lost when several append to one file ([#1494](https://github.com/everettjf/PocketNT/pull/1494)), threads that wait at a closed completion port
+   ([#1518](https://github.com/everettjf/PocketNT/pull/1518)), a mapped file is not cut ([#1454](https://github.com/everettjf/PocketNT/pull/1454)), and `start /machine` for .NET programs ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
+2. **USB drives that appear as they are plugged in.** Drive letters are given only as Windows starts, so a stick that comes later is not there until the next start ([#1536](https://github.com/everettjf/PocketNT/issues/1536)).
+   Then drives that Android does not mount ([#453](https://github.com/everettjf/PocketNT/issues/453), [#795](https://github.com/everettjf/PocketNT/issues/795), [#1186](https://github.com/everettjf/PocketNT/issues/1186)), and network drives ([#446](https://github.com/everettjf/PocketNT/issues/446), [#929](https://github.com/everettjf/PocketNT/pull/929), [#1008](https://github.com/everettjf/PocketNT/issues/1008)).
+3. **Touch**: scrolling starts with the finger ([#1534](https://github.com/everettjf/PocketNT/pull/1534)), the touchpad's gestures in mouse mode ([#1531](https://github.com/everettjf/PocketNT/pull/1531)), touches that reach programs as touches, zooming with two fingers
+   ([#698](https://github.com/everettjf/PocketNT/issues/698), [#529](https://github.com/everettjf/PocketNT/issues/529), [#1148](https://github.com/everettjf/PocketNT/issues/1148)), the wheel to the left and right ([#1414](https://github.com/everettjf/PocketNT/issues/1414)), and windows that take no clicks, as KuGou Music's ([#1465](https://github.com/everettjf/PocketNT/issues/1465)).
+4. **The small pull requests** listed below, then battery and signal ([#1532](https://github.com/everettjf/PocketNT/pull/1532)), and room that the Mac gets back ([#1533](https://github.com/everettjf/PocketNT/pull/1533)).
+5. **A GPU that is there and not found**: an Exynos 1580, whose driver tells PocketNT of no device ([#1528](https://github.com/everettjf/PocketNT/issues/1528)). First the log says more about it.
+
+Left for a later version if time is short: network drives, .msi packages on Linux ([#1070](https://github.com/everettjf/PocketNT/issues/1070)), snap layouts ([#1535](https://github.com/everettjf/PocketNT/pull/1535)), and the taskbar at any side ([#1537](https://github.com/everettjf/PocketNT/pull/1537)).
+Other USB devices, as adb and fastboot need them, are a larger step and not promised for this version.
+
+**Done when** a USB stick that is plugged in while Windows runs can be opened in File Explorer, and a file be copied to it and back.
 
 Found while 0.6.5 was made:
 
+- **Pull requests that came as 0.6.5 was finished**: [#1492](https://github.com/everettjf/PocketNT/pull/1492), [#1495](https://github.com/everettjf/PocketNT/pull/1495), [#1503](https://github.com/everettjf/PocketNT/pull/1503), [#1504](https://github.com/everettjf/PocketNT/pull/1504), [#1508](https://github.com/everettjf/PocketNT/pull/1508), [#1509](https://github.com/everettjf/PocketNT/pull/1509), [#1510](https://github.com/everettjf/PocketNT/pull/1510), [#1511](https://github.com/everettjf/PocketNT/pull/1511), [#1512](https://github.com/everettjf/PocketNT/pull/1512), [#1513](https://github.com/everettjf/PocketNT/pull/1513), [#1515](https://github.com/everettjf/PocketNT/pull/1515), [#1516](https://github.com/everettjf/PocketNT/pull/1516), [#1517](https://github.com/everettjf/PocketNT/pull/1517), [#1519](https://github.com/everettjf/PocketNT/pull/1519), [#1520](https://github.com/everettjf/PocketNT/pull/1520), [#1525](https://github.com/everettjf/PocketNT/pull/1525), [#1526](https://github.com/everettjf/PocketNT/pull/1526), [#1527](https://github.com/everettjf/PocketNT/pull/1527).
+  Direct presents for Direct3D 9 and Vulkan ([#1505](https://github.com/everettjf/PocketNT/pull/1505)) are measured on both phones first. [#1502](https://github.com/everettjf/PocketNT/pull/1502) now comes in four parts. The keyboard's second APK ([#1491](https://github.com/everettjf/PocketNT/pull/1491)) waits until signing, and how the two apps trust each other, are settled.
+- Once in some 60 starts on a Pixel 6, Task Manager showed no window in `scripts/test_app.sh`. It could not be repeated, and there is no log of it.
+- Edge lags as it is dragged by its title bar with File Explorer beside it ([#1498](https://github.com/everettjf/PocketNT/issues/1498)).
+- GTA San Andreas: a white menu on an Adreno 610 with a driver of the user's ([#1496](https://github.com/everettjf/PocketNT/issues/1496)). M7P files with Japanese names in a YAMAHA tool ([#1521](https://github.com/everettjf/PocketNT/issues/1521)), to be tried with 0.6.5 first.
+- The app stood still for one user as they chose *Report a problem* in 0.6.5. Asked for details; if it can be repeated, it comes first.
+- NetEase Cloud Music (x64) ends after ten seconds in `dwmapi.dll`, and a service of Tencent Video gets a DLL for another processor (both in the log of [#1465](https://github.com/everettjf/PocketNT/issues/1465)). WPS ended once with a damaged heap ([#1161](https://github.com/everettjf/PocketNT/issues/1161)).
+- Custom PanVK drivers fail the check that memory is shared, on a Mali with `mali_kbase` ([#1507](https://github.com/everettjf/PocketNT/issues/1507)).
 - The Network List Manager says that the phone is on the internet, and keeps the name "Identifying..." for its network. It also lists the loopback interface, which Windows does not.
 - GDI draws with the scale of a world transform and the extents of a map mode only for text, so some metafiles are not drawn right ([#1436](https://github.com/everettjf/PocketNT/issues/1436), [#1437](https://github.com/everettjf/PocketNT/issues/1437)).
 - With a Chinese Windows, UltraISO shows its texts in the wrong characters ([#1453](https://github.com/everettjf/PocketNT/issues/1453)).
@@ -408,19 +426,45 @@ Found while 0.6.5 was made:
 - The first encrypted connection fails in about one of five cases when it is made within the first seconds of Windows: the service that keeps keys (KeyIso) has not started yet.
   Programs that start with Windows may say that they are offline. On Windows the one who asks waits for the service.
 
+- Screen readers say "unknown" for the taskbar's Start button and clock: its parts have no names that programs can ask for ([#1370](https://github.com/everettjf/PocketNT/issues/1370)). NVDA's settings do
+  not close when *start after I sign in* is checked ([#1244](https://github.com/everettjf/PocketNT/issues/1244)).
+- A Huawei phone gives a session no first thread ([#1461](https://github.com/everettjf/PocketNT/issues/1461)); the log of 0.6.5 says why.
+- MetaTrader 4's candles miss their left and right borders ([#1457](https://github.com/everettjf/PocketNT/issues/1457)).
+- Where a real Windows 11 answers otherwise, from the run of 2027-01-02 on GitHub's Windows for Arm, each to be looked at and then repaired with its test: the bounds of a metafile leave out the last
+  row and column (`metafile`), a dialog outside the screen stays there (`placement`), a layout can be unloaded while others use it (`loadlayout`), a registry key that is
+  made again has its parent's rights and not those of before (`keysecurity`), the priority class with which a program starts (`threads`), how deep windows can send messages
+  to each other (`nesting`), what a busy thread is told of a change of settings (`messages`), pictures of 32 bits (`pictures`), and the length of a combo box's chosen item (`ansilengths`).
+- **`start /machine amd64`** does nothing for .NET programs for any processor: they run as ARM64 programs and cannot load their x64 libraries, as RTCV with SlimDX ([#1046](https://github.com/everettjf/PocketNT/issues/1046)). `boot()` looks at
+  the wanted processor only for programs that are for ARM64. Early in the version, with a test that is compared with a real Windows, for x86, too.
+- Films in MPEG-1 of older games and visual novels: [#1476](https://github.com/everettjf/PocketNT/pull/1476), after it has shown that it decodes.
+- An installer says that its own file is damaged, though its hash is right ([#1362](https://github.com/everettjf/PocketNT/issues/1362)); Eurofly, from its maker's site, ends at *Training* ([#1370](https://github.com/everettjf/PocketNT/issues/1370)).
+- KuGou Music 20 starts all its processes and then does not answer ([#1465](https://github.com/everettjf/PocketNT/issues/1465)); Huorong's store and Winhance stay white ([#1301](https://github.com/everettjf/PocketNT/issues/1301)).
+- Horizon Chase Turbo (x86, Unity with Mono) ends by illegal instructions in the code that Mono makes ([#1466](https://github.com/everettjf/PocketNT/issues/1466)).
+- RTCV's x64 .NET part that is loaded into pcsx2 ends with a `MarshalDirectiveException` ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
+- Metrolist ends at its start, as `ColorPrevalence` of the window manager is not in the registry ([#1489](https://github.com/everettjf/PocketNT/issues/1489)).
+- KakaoTalk ends in its own memory allocator after about two minutes ([#1486](https://github.com/everettjf/PocketNT/issues/1486)). Downloads in a browser are slow for one user; the cause is not known ([#1483](https://github.com/everettjf/PocketNT/issues/1483)).
+- WPS, Feishu and Doubao at the same time: whether the larger table of 0.6.5 was enough ([#1464](https://github.com/everettjf/PocketNT/issues/1464)).
+- Printing: the spooler ends as it cannot open `SwDevice`, and the files of *Microsoft Print to PDF* are not there ([#969](https://github.com/everettjf/PocketNT/issues/969)).
+
 Pull requests that came too late for 0.6.5, to be merged early in this version: a mapped file is not cut ([#1454](https://github.com/everettjf/PocketNT/pull/1454)), the pointer on an external display
-without drawing the desktop again ([#1317](https://github.com/everettjf/PocketNT/pull/1317)), and, as an experiment, OpenGL 3.3 in place of Vulkan ([#1438](https://github.com/everettjf/PocketNT/pull/1438)).
+without drawing the desktop again ([#1317](https://github.com/everettjf/PocketNT/pull/1317)), and, as an experiment, OpenGL 3.3 in place of Vulkan ([#1438](https://github.com/everettjf/PocketNT/pull/1438)). Also [#1484](https://github.com/everettjf/PocketNT/pull/1484) and
+[#1485](https://github.com/everettjf/PocketNT/pull/1485).
 
 ## 0.6.7: Games, Vulkan and Steam
 
 - **Steam** stays open and starts games ([#529](https://github.com/everettjf/PocketNT/issues/529)). People ask for it more than for anything else.
 - **Vulkan for Windows programs** in real games ([#717](https://github.com/everettjf/PocketNT/issues/717), [#1038](https://github.com/everettjf/PocketNT/issues/1038)).
-- **Playing by touch**: the mouse in first-person games ([#1203](https://github.com/everettjf/PocketNT/issues/1203)), games that do not react to the gamepad on the screen ([#971](https://github.com/everettjf/PocketNT/issues/971)), and layouts of it that can be saved ([#1010](https://github.com/everettjf/PocketNT/issues/1010)).
+- **Playing by touch**: looking around with the right button held, and keys on the screen that can be chosen freely (from Telegram), the mouse in first-person games ([#1203](https://github.com/everettjf/PocketNT/issues/1203)), games that do not react to the gamepad on the screen ([#971](https://github.com/everettjf/PocketNT/issues/971)), and layouts of it that can be saved ([#1010](https://github.com/everettjf/PocketNT/issues/1010)).
 - **Wrong pictures**: characters in Dark Souls III ([#1198](https://github.com/everettjf/PocketNT/issues/1198)), launchers made with WPF ([#1184](https://github.com/everettjf/PocketNT/issues/1184)), a game that is white after coming back ([#1204](https://github.com/everettjf/PocketNT/issues/1204)).
 - **Fewer pauses while playing**: shaders and pipelines made on several threads ([#1067](https://github.com/everettjf/PocketNT/issues/1067)), and kept between runs.
 - **For players**: a counter of frames ([#738](https://github.com/everettjf/PocketNT/issues/738)), and Task Manager in front of a game in full screen ([#964](https://github.com/everettjf/PocketNT/issues/964)).
 - **Games that stay white or have no window**: Need for Speed Most Wanted ([#1407](https://github.com/everettjf/PocketNT/issues/1407)), Plants vs. Zombies ([#1409](https://github.com/everettjf/PocketNT/issues/1409)), RailWorks ([#808](https://github.com/everettjf/PocketNT/issues/808)), and Scrap Mechanic, which gets no graphics device ([#1398](https://github.com/everettjf/PocketNT/issues/1398)). The log is to say what Direct3D refused.
+- **Games that end**: Universe Sandbox in our own Vulkan driver, `pntvk.dll` ([#1285](https://github.com/everettjf/PocketNT/issues/1285)), and Age of Empires, always at the same place ([#1122](https://github.com/everettjf/PocketNT/issues/1122)).
+  Card-en-Ciel, whose demo is free, takes memory until Android ends it ([#1105](https://github.com/everettjf/PocketNT/issues/1105)). Stranded Deep has no water and no shadows ([#1092](https://github.com/everettjf/PocketNT/issues/1092)).
 - **Slow Direct3D 9** on Mali ([#1274](https://github.com/everettjf/PocketNT/issues/1274)), and games that became slower with 0.6.2 ([#1353](https://github.com/everettjf/PocketNT/issues/1353)).
+- **Brawlhalla** ran with 0.6.1 and not since 0.6.2 ([#1332](https://github.com/everettjf/PocketNT/issues/1332)): its own protection says that a debugger is running. 0.6.2 brought support for debuggers; what is answered directly about a debugger is the same as before when there is none, so the cause is in something else. Compare the versions, and repair only where the answer is not the one Windows gives.
+- **Rigs of Rods** crashes as it starts in a Visual C++ runtime from 2020 ([#1545](https://github.com/everettjf/PocketNT/issues/1545)): try it with the current one.
+- Half-Life has no window on an Adreno 660, and Steam's `gldriverquery.exe` (x86) misses a DLL ([#1250](https://github.com/everettjf/PocketNT/issues/1250)).
 - **From Steam**: Resident Evil 4 ([#1393](https://github.com/everettjf/PocketNT/issues/1393)) and GTA V's components ([#1401](https://github.com/everettjf/PocketNT/issues/1401)).
 - GPUs that end or stand still: Mali-G610 and G68 ([#404](https://github.com/everettjf/PocketNT/issues/404)), Adreno ([#966](https://github.com/everettjf/PocketNT/issues/966), [#405](https://github.com/everettjf/PocketNT/issues/405), [#1188](https://github.com/everettjf/PocketNT/issues/1188)). There is no such phone here, so this needs those who have one.
 
@@ -436,6 +480,7 @@ One program after the other, those first that several people reported, ARM64 ver
 - **Chromium, Kodi** and others that end ([#1364](https://github.com/everettjf/PocketNT/issues/1364), [#1367](https://github.com/everettjf/PocketNT/issues/1367), [#1370](https://github.com/everettjf/PocketNT/issues/1370)).
 - **Programs with OpenVINO inside**, such as Topaz Video AI ([#1413](https://github.com/everettjf/PocketNT/issues/1413)).
 - **Edge's** sign-in and updates ([#681](https://github.com/everettjf/PocketNT/issues/681), [#992](https://github.com/everettjf/PocketNT/issues/992)), and the uninstaller of Office 2007 ([#1206](https://github.com/everettjf/PocketNT/issues/1206)).
+- Vocaloid 4 stands still at its first picture ([#1529](https://github.com/everettjf/PocketNT/issues/1529)).
 - **Slow tablets**: less memory and work for the desktop ([#409](https://github.com/everettjf/PocketNT/issues/409), [#1065](https://github.com/everettjf/PocketNT/issues/1065), [#1207](https://github.com/everettjf/PocketNT/issues/1207)).
 
 ## 0.6.9: Direct3D 12
@@ -452,7 +497,7 @@ Settings, Paint, and apps from .msix packages ([#131](https://github.com/everett
 DICloak ([#660](https://github.com/everettjf/PocketNT/issues/660)), MetaTrader's Expert Advisors ([#605](https://github.com/everettjf/PocketNT/issues/605)), Douyin and Soda Music ([#627](https://github.com/everettjf/PocketNT/issues/627), [#448](https://github.com/everettjf/PocketNT/issues/448)), Steam's window ([#529](https://github.com/everettjf/PocketNT/issues/529)), pictures from the phone's camera ([#644](https://github.com/everettjf/PocketNT/issues/644)), UltraViewer ([#909](https://github.com/everettjf/PocketNT/issues/909)), and what packers find
 different from Windows ([#613](https://github.com/everettjf/PocketNT/issues/613), [#433](https://github.com/everettjf/PocketNT/issues/433)), as far as it is a plain fault of ours. Protections are not worked around.
 
-**Without a version yet,** though people ask for them: MIDI ([#379](https://github.com/everettjf/PocketNT/issues/379)), DVD drives ([#124](https://github.com/everettjf/PocketNT/issues/124)), printing ([#969](https://github.com/everettjf/PocketNT/issues/969)), several
+**Without a version yet,** though people ask for them: virtual files as Nextcloud and OneDrive make them, for which Windows has a driver ([#1477](https://github.com/everettjf/PocketNT/issues/1477)), tessellation in OpenGL ([#1285](https://github.com/everettjf/PocketNT/issues/1285)), MIDI ([#379](https://github.com/everettjf/PocketNT/issues/379), someone with a device has offered to help), pens with pressure, DVD drives ([#124](https://github.com/everettjf/PocketNT/issues/124)), printing ([#969](https://github.com/everettjf/PocketNT/issues/969)), several
 desktops ([#696](https://github.com/everettjf/PocketNT/issues/696)), programs in windows of their own on Linux ([#859](https://github.com/everettjf/PocketNT/issues/859)), virtual network adapters for VPN programs ([#892](https://github.com/everettjf/PocketNT/issues/892)), USB devices for adb, fastboot and the like ([#1330](https://github.com/everettjf/PocketNT/issues/1330)),
 frames made up between two real ones ([#1411](https://github.com/everettjf/PocketNT/issues/1411)), and more settings for the taskbar and Start ([#1412](https://github.com/everettjf/PocketNT/issues/1412)). Not looked into yet: a smeared edge in Brave's videos ([#1408](https://github.com/everettjf/PocketNT/issues/1408)).
 

@@ -243,6 +243,16 @@ static NSCursor* own_cursor(const char* s) {
     const int b = e.deltaX > 0 ? 8 : 16;
     [self button:b down:true of:e], [self button:b down:false of:e];
 }
+- (void)pointAt:(NSPoint)inWindow held:(bool)held {
+    const NSPoint p = [self convertPoint:inWindow fromView:nil];
+    [_session send:[NSString stringWithFormat:@"m %d %d %d", (int)(p.x * _scale), (int)(p.y * _scale), held]];
+}
+- (void)setTaker:(id<NSDraggingDestination>)t { _taker = t, [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; }
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)d { return [_taker draggingEntered:d]; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)d { return [_taker draggingUpdated:d]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)d { return [_taker performDragOperation:d]; }
+- (void)draggingExited:(id<NSDraggingInfo>)d { [_taker draggingExited:d]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)d { [_taker draggingEnded:d]; }
 - (void)scrollWheel:(NSEvent*)e {
     // A notch of a wheel is 120 for Windows. A touchpad says how many points the page is to move, of which a notch is about 48.
     const double unit = e.hasPreciseScrollingDeltas ? 2.5 : 120, by[2] = {e.scrollingDeltaY * unit, -e.scrollingDeltaX * unit};

@@ -31,6 +31,7 @@ struct Clip {
     u64 viewer = 0;
     svector<u64> listeners;
     u32 sequence = 1;
+    u32 unseen = 0;  // the part of it that is no news for the outside: late formats, others than text and pictures, the same data again
     bool changed = false;
     bool closed = true;  // since it was emptied. Only then are there formats that Windows makes of others
 };
@@ -180,14 +181,37 @@ Picture smaller(Picture p, double most) {
     return q;
 }
 
+// CF_LOCALE, which goes with a text. It stays when that was late and is never supplied.
+void add_locale() {
+    if (find(16) || !source(13)) return;
+    auto* i = shm_new<ClipItem>();
+    i->format = 16;
+    i->global = i->made = true;
+    i->handle = mem_handle(&g_config.lcid, 4);
+    clip().items.push_back(i);
+}
+
+bool same(const ClipItem& a, const ClipItem& b) {
+    if (a.format == 2) return !a.pixels.empty() && a.bmp_w == b.bmp_w && a.pixels == b.pixels;
+    const u64 x = a.global ? handle_object(a.handle, TYPE_CLIPDATA) : 0, y = b.global ? handle_object(b.handle, TYPE_CLIPDATA) : 0;
+    return x && y && *gp<u64>(x + 8) == *gp<u64>(y + 8) && !std::memcmp(gp<void>(x + 16), gp<void>(y + 16), *gp<u64>(x + 8));
+}
+
 void put(ClipItem* n) {
-    std::erase_if(clip().items, [n](ClipItem* i) {
-        if (i->format != n->format && !(i->made && is_picture(i->format) && is_picture(n->format))) return false;
+    auto& items = clip().items;
+    // In the place of the one it replaces: a program goes through the formats (EnumClipboardFormats) as it supplies them, or has them supplied.
+    const auto at = std::find_if(items.begin(), items.end(), [n](ClipItem* i) { return i->format == n->format; });
+    const bool again = at != items.end() && same(**at, *n);
+    if (at == items.end()) items.push_back(n);
+    else drop(*at), *at = n;
+    std::erase_if(items, [n](ClipItem* i) {
+        if (i == n || !i->made || !is_picture(i->format) || !is_picture(n->format)) return false;
         drop(i);
         return true;
     });
-    clip().items.push_back(n);
     ++clip().sequence;
+    if (n->delayed || again || (source(13) != n && source(8) != n)) ++clip().unseen;
+    if (clip().closed) add_locale();
     clip().changed = true;
     display().ev.notify_all();
 }
@@ -201,11 +225,26 @@ void announce() {
     if (Window* v = window(k.viewer)) send_notify(v, 0x308 /*WM_DRAWCLIPBOARD*/, 0, 0);
 }
 
+// Nobody can supply any more what is late now: it is not there.
+void drop_late() {
+    Clip& k = clip();
+    const auto gone = std::erase_if(k.items, [](ClipItem* i) {
+        if (!i->delayed) return false;
+        drop(i);
+        return true;
+    });
+    if (!gone) return;
+    ++k.sequence;
+    ++k.unseen;
+    k.changed = true;
+    if (!k.open_thread || !find_queue(k.open_thread)) announce();  // else when it is closed
+}
+
 std::vector<u32> formats() {
     std::vector<u32> v;
     bool text = false, pictures = false;
     for (ClipItem* i : clip().items) {
-        if (i->made) continue;
+        if (i->made && i->format != 16) continue;
         v.push_back(i->format);
         text = text || is_text(i->format);
         pictures = pictures || is_picture(i->format);
@@ -215,7 +254,7 @@ std::vector<u32> formats() {
         for (u32 f : all)
             if (std::find(v.begin(), v.end(), f) == v.end()) v.push_back(f);
     };
-    if (text) add({16 /*CF_LOCALE*/, 1, 7, 13});
+    if (text) add({1, 7, 13});
     if (pictures) add({2, 8, 17});
     return v;
 }
@@ -226,15 +265,9 @@ void close() {
     if (k.closed) return;
     const size_t before = formats().size();
     k.closed = true;
+    add_locale();
     const size_t more = formats().size() - before;
     if (!more) return;
-    if (!find(16) && source(13)) {
-        auto* i = shm_new<ClipItem>();
-        i->format = 16;
-        i->global = i->made = true;
-        i->handle = mem_handle(&g_config.lcid, 4);
-        k.items.push_back(i);
-    }
     k.sequence += static_cast<u32>(more);
     k.changed = true;
     display().ev.notify_all();
@@ -242,16 +275,38 @@ void close() {
 
 }  // namespace
 
-u32 clipboard_sequence() { return clip().sequence; }
+static void let_go() {
+    clip().open_thread = 0;
+    clip().open_window = 0;
+    close();
+    announce();
+}
+
+u32 clipboard_sequence() { return clip().sequence - clip().unseen; }
+
+void clipboard_render_all(Call& c, Window* w) {
+    const u64 h = w->hwnd;
+    if (clip().owner != h) return;
+    send_message(c, w, 0x306 /*WM_RENDERALLFORMATS*/, 0, 0);  // also if nothing is late, as Windows does
+    clipboard_owner_gone(h);
+}
+
+// Another window may have taken the clipboard meanwhile. Windows drops what is late of that one, too, which loses a part of a new copy.
+void clipboard_owner_gone(u64 hwnd) {
+    if (clip().owner != hwnd) return;
+    drop_late();
+    clip().owner = 0;
+}
+
+void clipboard_window_gone(u64 hwnd) {
+    clipboard_owner_gone(hwnd);
+    if (clip().open_thread && clip().open_window == hwnd) let_go();  // else nobody could open it until that thread ends
+}
 
 void clipboard_gone(u32 pid) {
     Clip& k = clip();
     if (Queue* q = find_queue(k.open_thread); k.open_thread && (!q || q->pid == pid)) k.open_thread = 0, close();
-    std::erase_if(k.items, [](ClipItem* i) {
-        if (!i->delayed || window(clip().owner)) return false;
-        drop(i);
-        return true;
-    });
+    if (!window(k.owner)) drop_late();
     std::erase_if(k.listeners, [](u64 h) { return !window(h); });
 }
 
@@ -370,14 +425,20 @@ void clipboard_set_files(const std::u16string& paths) {
 NTSYS(NtUserOpenClipboard) {
     Clip& k = clip();
     u32 me = w32(c).tid;
+    const u64 h = c.arg(0);
     if (c.arg(1)) *gp<u32>(c.arg(1)) = 1;  // forget handles user32 cached
-    if (k.open_thread && k.open_thread != me && find_queue(k.open_thread)) {
+    if (h && !window(h)) {
+        set_last_error(c, 1400);  // ERROR_INVALID_WINDOW_HANDLE
+        return 0;
+    }
+    // As Windows does, who has it open keeps others out also in its own thread: another window, or who opens it for none. Else a window that goes
+    // and is asked for its formats (WM_RENDERALLFORMATS), while the program copies something new, would close the clipboard under that.
+    if (k.open_thread && (k.open_thread != me || h != k.open_window) && find_queue(k.open_thread)) {
         set_last_error(c, 5);
         return 0;
     }
-    if (c.arg(0) && !window(c.arg(0))) return 0;
     k.open_thread = me;
-    k.open_window = c.arg(0);
+    k.open_window = h;
     return 1;
 }
 
@@ -387,10 +448,7 @@ NTSYS(NtUserCloseClipboard) {
         set_last_error(c, 1418);  // ERROR_CLIPBOARD_NOT_OPEN
         return 0;
     }
-    k.open_thread = 0;
-    k.open_window = 0;
-    close();
-    announce();
+    let_go();
     return 1;
 }
 
@@ -401,6 +459,10 @@ NTSYS(NtUserEmptyClipboard) {
         return 0;
     }
     if (Window* o = window(k.owner)) send_message(c, o, 0x307 /*WM_DESTROYCLIPBOARD*/, 0, 0, 2000);
+    if (k.open_thread != w32(c).tid) {  // the window that has it open went meanwhile
+        set_last_error(c, 1418);
+        return 0;
+    }
     clear();
     k.closed = false;
     k.owner = k.open_window;

@@ -32,6 +32,19 @@ static void press(BYTE key, BYTE with = 0) {
     if (with) keybd_event(with, 0, KEYEVENTF_KEYUP, 0);
 }
 
+// Popups slide in, and a phone with much to do takes longer for it: until one has stayed where it is while the taskbar answered some times.
+static void settle(HWND popup) {
+    RECT last = place_of(popup);
+    for (int same = 0, tries = 0; same < 6 && tries < 100; ++tries) {
+        DWORD_PTR answer;
+        SendMessageTimeoutW(popup, WM_NULL, 0, 0, SMTO_NORMAL, 10000, &answer);
+        rest(60);
+        const RECT now = place_of(popup);
+        same = EqualRect(&now, &last) ? same + 1 : 0;
+        last = now;
+    }
+}
+
 static void say(const char *what, HWND popup) {
     RECT r = place_of(popup), work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
@@ -48,7 +61,7 @@ static void change(HWND popup, const char *to) {
     fclose(f);
     wait(20000, [&] { return place_of(bar()).right != screen.right; });
     wait(3000, [&] { const RECT now = place_of(popup); return !EqualRect(&now, &before); });
-    rest(200);
+    settle(popup);
 }
 static void turn(HWND popup) { change(popup, place_of(bar()).right == 412 ? "915 412" : "412 915"); }
 
@@ -60,7 +73,7 @@ static void close(HWND popup) {
 static HWND look(const char *what, const wchar_t *name) {
     HWND popup = FindWindowW(name, nullptr);
     if (!wait(10000, [&] { return IsWindowVisible(popup); })) printf("%s did not open\n", what);
-    rest(300);  // it may slide in
+    settle(popup);
     say(what, popup);
     turn(popup);
     say(what, popup);

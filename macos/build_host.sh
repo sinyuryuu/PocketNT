@@ -48,7 +48,7 @@ app=$out/PocketNT.app
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 xcrun clang -std=gnu2x -fobjc-arc -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-parentheses -I "$out/src/libkrun/include" macos/app/*.m macos/host/{client,machine,sound,gpu}.c \
-    -framework Cocoa -framework Metal -framework QuartzCore -framework Carbon -framework AudioToolbox -o "$app/Contents/MacOS/PocketNT"
+    -framework Cocoa -framework Metal -framework QuartzCore -framework Carbon -framework AudioToolbox -framework IOKit -o "$app/Contents/MacOS/PocketNT"
 version=$(sed -nE 's/.*versionName="([^"]*)".*/\1/p' app/AndroidManifest.xml) code=$(sed -nE 's/.*versionCode="([^"]*)".*/\1/p' app/AndroidManifest.xml)
 sed -e "s/@VERSION@/$version/" -e "s/@CODE@/$code/" macos/app/Info.plist > "$app/Contents/Info.plist"
 icons=$(mktemp -d)/icon.iconset

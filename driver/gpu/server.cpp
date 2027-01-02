@@ -491,6 +491,9 @@ void init_device() {
         log("[gpu] unpacks%s%s%s itself", g_decode_bc ? " BC1-3" : "", g_decode_rgtc ? " BC4-5" : "", g_decode_bptc ? " BC6-7" : "");
     if (tell && g_astc_bc1) log("[gpu] has BC1 as ASTC");
     if (tell && g_no_d24) log("[gpu] depth of 24 bits is of 32");
+    // Direct3D 11.0 asks that every SNORM format be a render target with blending, and the runtime makes no device without them.
+    // Maleoon has no colour attachment for them at all (and draws wrong to them when told to): they are reported as targets anyway.
+    bool fake_snorm = false;
     for (u32 i = 1; i < 132; ++i) {
         Format x = format_of(i);
         u8 r = 0;
@@ -502,6 +505,8 @@ void init_device() {
         if (o & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) r |= Filtered;
         if (o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) r |= Target;
         if (o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) r |= Blendable;
+        if (i == 13 || i == 31 || i == 37 || i == 51 || i == 58 || i == 63)
+            if (g_props.vendorID == 0x19E5 && !(o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) r |= Target | Blendable, fake_snorm = true;
         if (o & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) r |= Storage;
         if (d.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) r |= Depth;
         if (p.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) r |= Vertex;
@@ -511,6 +516,7 @@ void init_device() {
         g_header->formats[i] = r;
         if (x.block > 1 && !(r & Sampled)) log("[gpu] block format %u is missing", i);
     }
+    if (tell && fake_snorm) log("[gpu] SNORM is called a target, though drawing to it is wrong");
     auto s = g_props.limits.framebufferColorSampleCounts & g_props.limits.framebufferDepthSampleCounts;
     g_header->max_samples = s & 0xE;
     g_header->level_11_1 = g_can.logicOp && g_can.fragmentStoresAndAtomics;
@@ -531,6 +537,7 @@ struct Arena {
     u64 size;
     bool cached;
     bool sync_cache;  // exported memory that needs explicit CPU cache maintenance
+    u64 mapped;       // of these bytes here, if not by Vulkan
 };
 std::mutex g_arena_mu;
 Arena g_arenas[1024];
@@ -701,6 +708,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     if (way == Host) {
         if (a.cached) return fail("the processor's cache is not looked at");
         a.map = static_cast<u8*>(given_at);
+        a.mapped = given_size;
         return fd;
     }
     void* m = nullptr;
@@ -718,6 +726,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     if (!m) {
         if (theirs) AHardwareBuffer_release(theirs);  // Vulkan has its own hold on it
         a.map = static_cast<u8*>(other);
+        a.mapped = q.size;
         return fd;
     }
     // Is it the same memory? The file of some drivers has something of their own at the start.
@@ -740,7 +749,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     return fd;
 }
 
-int make_arena(const ArenaRequest& q) {
+int make_arena(const ArenaRequest& q, u32* number = nullptr) {
     static u32 way = kWays;  // the first that works is the one from then on; only one thread comes here
     if (q.size < 4) return -1;
     Arena a;
@@ -769,17 +778,30 @@ int make_arena(const ArenaRequest& q) {
     }
     if (fd < 0) return -1;
     std::lock_guard lk(g_arena_mu);
-    u32 n = g_arena_count;
-    if (n >= std::size(g_arenas) - 1) {  // the arena stays: this is the end of what a program can have
+    u32 n = 1;  // number 0 is none
+    while (n <= g_arena_count && g_arenas[n].buffer) ++n;
+    if (n >= std::size(g_arenas)) {  // the arena stays: this is the end of what a program can have
         close(fd);
         return -1;
     }
     // On an Adreno 610, the program's mapping and the GPU can see stale data in either direction even though Vulkan
     // reports HOST_COHERENT: seen with the drivers 0x8026705d and 0x80267068 (#382), so no driver of it is trusted.
     a.sync_cache |= way == Exported && g_props.vendorID == 0x5143 && g_props.deviceID >> 16 == 0x0601;
-    g_arenas[n + 1] = a;  // number 0 is none
-    g_arena_count = n + 1;
+    g_arenas[n] = a;
+    g_arena_count = std::max(g_arena_count.load(), n);
+    if (number) *number = n;
     return fd;
+}
+
+// Nothing that the GPU still has to do needs it: the program's driver has waited for that.
+void free_arena(u32 n) {
+    std::lock_guard lk(g_arena_mu);
+    if (!n || n >= std::size(g_arenas) || !g_arenas[n].buffer) return;
+    Arena& a = g_arenas[n];
+    vkDestroyBuffer(g_dev, a.buffer, nullptr);
+    vkFreeMemory(g_dev, a.memory, nullptr);
+    if (a.mapped) munmap(a.map, a.mapped);
+    a = {};
 }
 
 struct DirectSlot {
@@ -832,9 +854,10 @@ void socket_thread() {
         } else {
             g_files.push_back(r.file);
             g_file = r.file;
-            const int fd = make_arena({r.kind, 0, r.size});
+            u32 number = 0;
+            const int fd = make_arena({r.kind, 0, r.size}, &number);
             if (fd >= 0) close(fd);
-            g_header->answer = fd < 0 ? 0 : g_arena_count.load();
+            g_header->answer = number;
             __atomic_fetch_add(&g_header->answers, 1, __ATOMIC_SEQ_CST);
             wake(nullptr);
         }
@@ -942,8 +965,8 @@ void socket_thread() {
             continue;
         }
 #endif
-        int fd = make_arena(q);
-        u32 number = fd < 0 ? 0 : g_arena_count.load();
+        u32 number = 0;
+        int fd = make_arena(q, &number);
         msghdr m{};
         iovec io{&number, sizeof number};
         m.msg_iov = &io;
@@ -1253,6 +1276,7 @@ struct Submission {
     std::vector<Place> read_at;
     std::vector<u64> read_size;
     std::vector<Depths> depths;
+    u64 held = 0;  // bytes of staging, of dropped images and of what the driver took for copies (holds_copy) that wait for this one
     u32 serial = 0;
 };
 std::mutex g_mu;
@@ -1339,6 +1363,16 @@ void completion_thread() {
 }
 
 Submission* g_now;
+u64 g_held = 0;  // of all submissions, also of those that are done and wait to be used again
+void hold(u64 size) { g_now->held += size, g_held += size; }
+void let_go(Submission* s) {
+    release_staging(s->staging);
+    for (auto& t : s->trash) t();
+    s->trash.clear();
+    if (s->held) vkResetCommandPool(g_dev, s->pool, 0);
+    g_held -= s->held;
+    s->held = 0;
+}
 u64 g_begun = 0;  // submissions so far: g_now may be the same object again, and its serial too (flush_and_wait)
 
 // Clean even a destination before submitting: a dirty CPU line must not evict
@@ -1355,12 +1389,16 @@ Buffer* use_buffer(u32 id, bool written = false) {
 }
 
 void start_submission() {
+    std::vector<Submission*> idle;
     Submission* s = nullptr;
     {
         std::unique_lock lk(g_mu);
         g_cv.wait(lk, [] { return !g_idle.empty() || g_running.size() < 6; });
+        for (Submission* i : g_idle) idle.push_back(i);
         if (!g_idle.empty()) s = g_idle.back(), g_idle.pop_back();
     }
+    for (Submission* i : idle)
+        if (i->held) let_go(i);  // with little to do it is always the same one that is used again
     if (!s) {
         s = new Submission;
         VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -1370,9 +1408,7 @@ void start_submission() {
         VkFenceCreateInfo fi{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         VK(vkCreateFence(g_dev, &fi, nullptr, &s->fence));
     } else {
-        release_staging(s->staging);
-        for (auto& t : s->trash) t();
-        s->trash.clear();
+        let_go(s);
         s->queries.clear();
         s->read_at.clear();
         s->read_size.clear();
@@ -3199,6 +3235,7 @@ ScratchSlice scratch(u64 size) {
     slab.map = static_cast<u8*>(mapped);
     slab.used = need;
     g_now->staging.push_back(slab);
+    hold(slab.size);
     return {slab.buffer, 0, slab.map};
 }
 
@@ -3515,6 +3552,34 @@ void flush_and_wait() {
     g_cv.wait(lk, [&] { return std::find(g_running.begin(), g_running.end(), s) == g_running.end(); });
 }
 
+// A program that loads all its textures at once gives the processor no time in between: what they were unpacked into, and
+// the images that others with more levels took the place of, would stay until the end, and were as much again as the textures.
+constexpr u64 kMostHeld = 256u << 20;
+void hold_less() {
+    if (g_held <= kMostHeld) return;
+    auto done = [] {
+        std::vector<Submission*> idle;
+        {
+            std::lock_guard lk(g_mu);
+            idle = g_idle;  // only this thread takes one away
+        }
+        for (Submission* s : idle) let_go(s);
+    };
+    done();
+    if (g_held <= kMostHeld) return;
+    flush_and_wait();
+    done();
+}
+
+// Adreno's drivers copy between an image that may have views of other formats and one that may not, and between the latter and a buffer,
+// by way of a picture of their own, as large as the image however small the part is. It stays until the command buffer is reset: with
+// 40 updates of a screen in each submission that was 400 MB, and up to six are on their way. Here those without are the pairs of create_image.
+void holds_copy(const Image& im) {
+    if (!im.other) return;
+    if (g_now->held > 32u << 20) flush(g_flushed);  // no waiting: start_submission lets no more than six be on their way
+    hold(im.memory.size);
+}
+
 // ---- transfers ----
 
 VkBufferImageCopy region(const TransferCmd& c, const Image& im) {
@@ -3777,6 +3842,7 @@ void generate_mips(const View& v) {
 }
 
 void drop_image(const std::shared_ptr<Image>& im) {
+    hold(im->memory.size);
     later([im] {
         vkDestroyImage(g_dev, im->image, nullptr);
         vkDestroyImage(g_dev, im->other, nullptr);
@@ -3894,7 +3960,7 @@ void direct_present(const DirectPresentCmd& c) {
         std::lock_guard lk(g_direct_mu);
         if (const auto& s = g_direct.slots[f.slot % kDirectSlots]; g_direct.id && g_direct.id == f.swap_id && s.w == f.width && s.h == f.height && s.layout == VK_IMAGE_LAYOUT_GENERAL) from = s.image;
     }
-    if (from) {
+    if (from && g_arenas[f.at.arena].buffer) {
         outside();
         const u64 bytes = u64(f.pitch) * f.height;
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -4064,8 +4130,23 @@ void run(const Command* c) {
         present(as<PresentCmd>(c));
         break;
     case Op::DirectPresent: direct_present(as<DirectPresentCmd>(c)); break;
+    case Op::FreeArena: {
+        const u32 n = as<ObjectCmd>(c).id;
+        for (auto& v : g_views.at) {
+            if (!v || v->texels.empty() || v->texels_at.arena != n) continue;
+            for (VkBufferView t : v->texels)
+                if (t) vkDestroyBufferView(g_dev, t, nullptr);
+            v->texels.clear();
+        }
+        free_arena(n);
+        touch_all();  // the next buffer may have the same handle
+        break;
+    }
 
-    case Op::CreateImage: create_image(as<ImageCmd>(c)); break;
+    case Op::CreateImage:
+        hold_less();
+        create_image(as<ImageCmd>(c));
+        break;
     case Op::DestroyImage: {
         u32 id = as<ObjectCmd>(c).id;
         flush_clears();
@@ -4165,10 +4246,11 @@ void run(const Command* c) {
         Image* im = g_images.get(k.image);
         if (!im) break;
         bool up = c->op == Op::ImageUpload;
+        holds_copy(*im);
         outside();
         if (im->format.decode) {
             if (im->format.decode == 8) transfer_padded(k, *im, up), g_dirty = true;
-            else if (up) upload_decoded(k, *im, g_arenas[k.at.arena].map + k.at.offset), g_dirty = true;
+            else if (up) hold_less(), upload_decoded(k, *im, g_arenas[k.at.arena].map + k.at.offset), g_dirty = true;
             else log("[gpu] reading back format %u is not implemented", im->is.format);
             break;
         }
@@ -4225,6 +4307,9 @@ void run(const Command* c) {
         auto& k = as<CopyImageCmd>(c);
         Image *to = g_images.get(k.to), *from = g_images.get(k.from);
         if (!to || !from) break;
+        // A blit needs no picture of the driver's (holds_copy), and is faster. Between two of this format it changes no bit.
+        const bool kinds = !to->other != !from->other, blit = kinds && to->vk() == VK_FORMAT_B8G8R8A8_UNORM && from->vk() == to->vk() && to->is.samples <= 1 && from->is.samples <= 1;
+        if (kinds && !blit) holds_copy(to->other ? *to : *from);
         outside();
         if (to->format.astc || from->format.astc) {
             copy_astc(k, *to, *from);
@@ -4238,7 +4323,13 @@ void run(const Command* c) {
             transition_batch(tr, 2);
         }
         VkImageCopy r{{from->aspects(), k.from_mip, k.from_layer, 1}, {int(k.fx), int(k.fy), int(k.fz)}, {to->aspects(), k.to_mip, k.to_layer, 1}, {int(k.x), int(k.y), int(k.z)}, {k.w, k.h, k.d}};
-        vkCmdCopyImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &r);
+        if (blit) {
+            auto end = [&](const VkOffset3D& o) { return VkOffset3D{o.x + int(k.w), o.y + int(k.h), o.z + int(k.d)}; };
+            const VkImageBlit b{r.srcSubresource, {r.srcOffset, end(r.srcOffset)}, r.dstSubresource, {r.dstOffset, end(r.dstOffset)}};
+            vkCmdBlitImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &b, VK_FILTER_NEAREST);
+        } else {
+            vkCmdCopyImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &r);
+        }
         g_dirty = true;
         break;
     }
@@ -4676,10 +4767,9 @@ bool draws_right() {
     constexpr u32 kSide = 64, kTop = 8, kBgra = 87, kFloat2 = 16, kRgba = 28;
     u32 arena[2];
     for (u32 kind : {u32(Upload), u32(Readback)}) {
-        int fd = make_arena({kind, 0, 4 * kArenaTail});
+        int fd = make_arena({kind, 0, 4 * kArenaTail}, &arena[kind]);
         if (fd < 0) return false;
         close(fd);
-        arena[kind] = g_arena_count;
     }
     u8* in = g_arenas[arena[Upload]].map;
     auto send = [](auto c, Op op, const void* more = nullptr, u32 bytes = 0) {

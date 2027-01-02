@@ -61,7 +61,9 @@ static int g_unread;
 
 static HWND g_toast, g_list, g_overflow;
 static bool g_list_shown, g_overflow_shown;
-static int g_step, g_shown_ms;
+static int g_shown_ms;
+static ULONGLONG g_toast_opened;
+static bool g_toast_there, g_toast_sliding;  // drawn at its place; the timer is the fast one
 static constexpr UINT_PTR kTick = 1;
 
 static std::vector<int> visible() {
@@ -107,6 +109,12 @@ static void draw_note(Canvas &c, const Note &n, const RECT &r) {
     c.text(n.text.c_str(), {r.left + px(52), r.top + px(40), r.right - px(12), r.bottom - px(8)}, ui::kFaint, ui::font(12), DT_WORDBREAK);
 }
 
+// How far a notification still is from its place, in steps: by the time, not by the ticks, so that it does not stop half way while the taskbar has other work.
+static constexpr int kToastSteps = 4, kToastStep = 15;
+static int toast_step() {
+    return std::max(0, kToastSteps - static_cast<int>(std::min<ULONGLONG>((GetTickCount64() - g_toast_opened) / kToastStep, kToastSteps)));
+}
+
 static void draw_toast() {
     if (g_notes.empty()) return;
     const Note &n = g_notes.back();
@@ -117,7 +125,9 @@ static void draw_toast() {
     c.symbol(0xE711, {w - px(36), px(8), w - px(8), px(36)}, ui::kFaint, 10);
     c.panel(px(8), ui::kBorder);
     RECT work = ui::work_area();
-    c.show(g_toast, work.right - px(12) - w + g_step * px(24), work.bottom - px(12) - h, 255 - g_step * 50);
+    const int step = toast_step();
+    c.show(g_toast, work.right - px(12) - w + step * px(24), work.bottom - px(12) - h, 255 - step * 50);
+    g_toast_there = !step;
 }
 
 static void end_toast() {
@@ -128,10 +138,11 @@ static void end_toast() {
 static LRESULT CALLBACK toast_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
         case WM_TIMER:
-            if (g_step > 0) {  // it comes in from the side
-                g_step--;
-                draw_toast();
-                if (!g_step) SetTimer(w, kTick, 250, nullptr);
+            if (!g_toast_there) draw_toast();  // it comes in from the side
+            if (!g_toast_there) return 0;
+            if (g_toast_sliding) {
+                g_toast_sliding = false;
+                SetTimer(w, kTick, 250, nullptr);
             } else if ((g_shown_ms += 250) >= 6000) {
                 end_toast();
                 if (!g_notes.empty()) tell_about(g_notes.back(), NIN_BALLOONTIMEOUT);
@@ -166,11 +177,12 @@ static void notify(const Icon &i, const wchar_t *title, const wchar_t *text, DWO
     GetLocalTime(&n.at);
     g_notes.push_back(n);
     g_unread++;
-    g_step = 4;
+    g_toast_opened = GetTickCount64();
+    g_toast_sliding = true;
     g_shown_ms = 0;
     draw_toast();
     ShowWindow(g_toast, SW_SHOWNOACTIVATE);
-    SetTimer(g_toast, kTick, 15, nullptr);
+    SetTimer(g_toast, kTick, kToastStep, nullptr);
     tell(i, NIN_BALLOONSHOW, {0, 0});
     taskbar::changed();
 }

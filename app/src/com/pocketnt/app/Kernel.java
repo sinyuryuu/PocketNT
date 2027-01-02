@@ -426,6 +426,30 @@ final class Kernel {
         killStrays();
     }
 
+    /** For development: ends the session's process with SIGKILL, as the system does; the watcher and the link tell the rest. */
+    void killHost() {
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return;
+        int self = android.os.Process.myPid();
+        String exe = binary().getAbsolutePath();
+        for (File p : procs) {
+            int pid;
+            try {
+                pid = Integer.parseInt(p.getName());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (pid == self) continue;
+            try {
+                if (!exe.equals(new File(p, "exe").getCanonicalPath())) continue;
+                String stat = new String(Files.readAllBytes(new File(p, "stat").toPath()), StandardCharsets.UTF_8);
+                String[] after = stat.substring(stat.lastIndexOf(')') + 2).split(" ", 3);
+                if (after.length > 1 && Integer.parseInt(after[1]) == self) android.os.Process.killProcess(pid);
+            } catch (IOException | SecurityException | NumberFormatException ignored) {
+            }
+        }
+    }
+
     /** Ends kernel processes left behind by an app process that died. */
     void killStrays() {
         List<String> ours = Arrays.asList(binary().getAbsolutePath(),

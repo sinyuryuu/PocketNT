@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.5 (not released yet)
+## 0.6.5
 
 - **Virus warnings**: some scanners report the APK since 0.5.2, and a browser may then delete it. PocketNT's drivers and its desktop now say who made them, what they are for
   and which version they are, as Windows' own files do; most of them said nothing before ([#1423](https://github.com/everettjf/PocketNT/issues/1423)). Whether that is enough is for the scanners to say.
@@ -26,6 +26,10 @@
 - **BITS downloads and the firewall's service run**: setups and updates that load with BITS, as Office's and Edge's do, no longer wait for minutes before they try another way,
   and setups can add their firewall rules. A service now has its own identity, which others ask for.
 - **Networks**: programs see the gateway of the phone's network, and who is there.
+- **x64 programs made with .NET** start every time. About one start in six failed, as there was no room in one piece for what .NET reserves; the game RelaySunder then
+  closed by itself.
+- **Games that load many large textures at once** need much less memory of the GPU while they do. What the textures were unpacked into, and images that were replaced,
+  were kept until all was loaded. On a phone with 8 GB, Android ended PocketNT at the start of RelaySunder; now it can be played there.
 - **Games**: DiRT Showdown lists its resolutions, and a game that shows a picture of another thread while it loads, as Insane 2, hears that it is in front again. By The412Banner,
   [#1455](https://github.com/everettjf/PocketNT/pull/1455), [#1456](https://github.com/everettjf/PocketNT/pull/1456).
 - **Programs that draw with OpenGL and name no version** get the newest there is. WordCraft and GridCraft ended at their start ([#1444](https://github.com/everettjf/PocketNT/issues/1444)).
@@ -39,6 +43,8 @@
 - **Windows move as they open, close and are minimized**, unless a program or the setting says no. By JamieJiami, [#1271](https://github.com/everettjf/PocketNT/pull/1271), [#1275](https://github.com/everettjf/PocketNT/pull/1275).
 - **Programs of older kinds**, by sinyuryuu: Chinese, Japanese and Korean in ANSI programs, with their dialogs, trees and the clipboard ([#1389](https://github.com/everettjf/PocketNT/pull/1389), [#1390](https://github.com/everettjf/PocketNT/pull/1390), [#1402](https://github.com/everettjf/PocketNT/pull/1402), [#1403](https://github.com/everettjf/PocketNT/pull/1403), [#1404](https://github.com/everettjf/PocketNT/pull/1404), [#1441](https://github.com/everettjf/PocketNT/pull/1441), [#1442](https://github.com/everettjf/PocketNT/pull/1442));
   sizes of fonts, and glyphs that are put together ([#1391](https://github.com/everettjf/PocketNT/pull/1391), [#1348](https://github.com/everettjf/PocketNT/pull/1348), [#1347](https://github.com/everettjf/PocketNT/pull/1347)); windows that are see-through or have a shape of their own ([#1286](https://github.com/everettjf/PocketNT/pull/1286), [#1346](https://github.com/everettjf/PocketNT/pull/1346)); files that are dropped on another program ([#1440](https://github.com/everettjf/PocketNT/pull/1440)).
+- **Chinese, Japanese and Korean Windows** use their own fonts in title bars and messages, as Windows does, and a text that does not fit no longer ends with half a character.
+  By kmsrepo, [#1462](https://github.com/everettjf/PocketNT/pull/1462).
 - **Turning the phone** no longer flashes, and Start and the tips of the taskbar stay where they belong. By VdanielVPL, [#1397](https://github.com/everettjf/PocketNT/pull/1397), [#1415](https://github.com/everettjf/PocketNT/pull/1415), [#1443](https://github.com/everettjf/PocketNT/pull/1443).
 - **The mouse**: the buttons at its side lead back and forward ([#1345](https://github.com/everettjf/PocketNT/pull/1345)), the middle one has its pictures ([#1416](https://github.com/everettjf/PocketNT/pull/1416)), and the title bar's buttons work where they are seen ([#1434](https://github.com/everettjf/PocketNT/pull/1434)). By sinyuryuu.
 - **Languages**: the taskbar says which one you type in and switches it ([#1316](https://github.com/everettjf/PocketNT/pull/1316)), and programs can load a keyboard layout ([#1358](https://github.com/everettjf/PocketNT/pull/1358)). By MosheL and ptrinh.

@@ -9,8 +9,19 @@
 #import "desk.h"
 #import "session.h"
 #import "setup.h"
+#import "status.h"
 
-@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, SessionWatcher>
+@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, NSDraggingDestination, SessionWatcher>
+@end
+
+// What the system says of a drag, for tests
+@interface Dragged : NSObject
+@property NSPasteboard* draggingPasteboard;
+@property NSPoint draggingLocation;
+@property(readonly) NSDragOperation draggingSourceOperationMask;
+@end
+@implementation Dragged
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationEvery; }
 @end
 
 @implementation App {
@@ -23,6 +34,15 @@
     bool _there, _ended, _again, _asked;
     NSInteger _copied;  // which state of the Mac's clipboard both sides have
     id _awake;
+    // Files that are dragged over the window: which ones, counted from 1, and the list of them that pntshell.exe has.
+    int _carry;
+    NSString* _list;
+    NSPoint _at;
+    NSTimeInterval _since;
+    bool _held, _dropped;     // Windows has them in its hand; the user has let go
+    NSDragOperation _effect;  // of the window under the pointer
+    NSTimer* _statusTimer;
+    NSString *_lastBattery, *_lastStatus;
 }
 
 // Tests (scripts/test_macos_app.sh) must not disturb who works at this Mac meanwhile: they have a clipboard of their own, and a window that
@@ -53,7 +73,15 @@ static void failed(const char* text) {
     [self makeMenus];
 }
 
+// Lists of files that were dragged when an app before this one did not end by itself
+static void tidy(void) {
+    NSFileManager* m = NSFileManager.defaultManager;
+    for (NSString* n in [m contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
+        if ([n hasPrefix:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:@".carry."]] && kill((pid_t)[n componentsSeparatedByString:@"."].lastObject.intValue, 0))
+            [m removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:n] error:nil];
+}
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
+    tidy();
     _home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"pocketnt"];
     const char* disk = getenv("POCKETNT_DISK");
     NSURL* support = [NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
@@ -75,7 +103,7 @@ static void failed(const char* text) {
     [_window center];
     _window.frameAutosaveName = @"Desktop";
     _desk = [[Desk alloc] initWithFrame:_window.contentView.bounds];
-    _window.contentView = _desk;
+    _window.contentView = _desk, _desk.taker = self;
     [_window makeFirstResponder:_desk];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(woken:) name:NSWorkspaceDidWakeNotification object:nil];
     [self say:@"Starting Windows…"];
@@ -132,6 +160,20 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
 - (void)pictureWidth:(int)w height:(int)h stride:(int)stride start:(int)start { [_desk pictureWidth:w height:h stride:stride start:start]; }
 - (void)pictureChanged:(NSRect)part { [_desk pictureChanged:part]; }
 
+- (void)pushHostStatus:(BOOL)force {
+    if (g_test || !_there || !_session) return;
+    NSString* bat = @"B 0", *st = @"";
+    host_status_query(&bat, &st);
+    if (force || ![bat isEqual:_lastBattery]) {
+        _lastBattery = bat;
+        [_session send:bat];
+    }
+    if (force || ![st isEqual:_lastStatus]) {
+        _lastStatus = st;
+        [_session send:st];
+    }
+}
+
 - (void)sessionSays:(NSString*)line {
     if (g_test) printf("< %s\n", [line substringToIndex:MIN(line.length, 300)].UTF8String), fflush(stdout);
     if ([_desk says:line]) return;
@@ -139,6 +181,14 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
         _there = true;
         [self say:nil];
         [self giveClipboard];
+        [self pushHostStatus:YES];
+        if (!g_test && !_statusTimer) {
+            __weak App* weakSelf = self;
+            _statusTimer = [NSTimer scheduledTimerWithTimeInterval:5.0 repeats:YES block:^(NSTimer* t) {
+                (void)t;
+                [weakSelf pushHostStatus:NO];
+            }];
+        }
         for (NSArray* p in _later) [_session run:p];
         [_later removeAllObjects];
     } else if ([line hasPrefix:@"p "]) {
@@ -169,10 +219,13 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
     } else if ([line hasPrefix:@"s menu"]) {
         // Not from here: the menu stays until something is chosen, and the session has to be read meanwhile.
         if (!g_test) [self performSelector:@selector(openMenu) withObject:nil afterDelay:0];
+    } else if ([line hasPrefix:@"s status"]) {
+        [self pushHostStatus:YES];
     } else if ([line hasPrefix:@"s open http://"] || [line hasPrefix:@"s open https://"]) {
         NSURL* u = [NSURL URLWithString:[line substringFromIndex:7]];
         if (u) [NSWorkspace.sharedWorkspace openURL:u];
-    } else if ([line hasPrefix:@"x "]) {
+    } else if ([line hasPrefix:@"s carried "]) [self carried:line];
+    else if ([line hasPrefix:@"x "]) {
         _ended = true, _again = ![line isEqual:@"x 0"];
     }
 }
@@ -263,16 +316,20 @@ static NSString* on_disk(NSString* path) {
     return @((const char*)&is.at + is.at.attr_dataoffset) ?: path;
 }
 // Files that were copied in the Finder, which has their names there as text, too. Windows sees those on drive Z: (folders in macos/host/machine.c).
-- (bool)giveFiles:(NSPasteboard*)b {
+static NSArray<NSString*>* files_in(NSPasteboard* b) {
     NSMutableArray<NSString*>* paths = [NSMutableArray array];
     for (NSURL* u in [b readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]) {
         NSString* p = u.filePathURL.path;
         if (p) p = on_disk(p);
-        if ([p hasPrefix:@"/Users/"] || [p hasPrefix:@"/Volumes/"] || [p hasPrefix:@"/private/"])
-            [paths addObject:[on_z(p) stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]];
+        if ([p hasPrefix:@"/Users/"] || [p hasPrefix:@"/Volumes/"] || [p hasPrefix:@"/private/"]) [paths addObject:on_z(p)];
     }
-    if (paths.count) [_session send:[@"P " stringByAppendingString:[paths componentsJoinedByString:@"\\n"]]];
-    return paths.count;
+    return paths;
+}
+- (bool)giveFiles:(NSPasteboard*)b {
+    NSString* s = [files_in(b) componentsJoinedByString:@"\n"];
+    s = [[s stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    if (s.length) [_session send:[@"P " stringByAppendingString:s]];
+    return s.length;
 }
 - (void)givePicture:(NSPasteboard*)b {
     NSData* d = [b dataForType:NSPasteboardTypePNG] ?: [b dataForType:NSPasteboardTypeTIFF];
@@ -304,6 +361,60 @@ static NSString* on_disk(NSString* path) {
     *at = 0;
     [_session send:@(s)];
     free(s);
+}
+
+// ---- files that are dragged from the Finder ----
+
+// A program of ours in Windows drags the same files there, with this pointer (shell/carry.cpp). So each window gets them as from File Explorer,
+// and says whether it takes them. It hears that the user has gone elsewhere by the list, which is deleted then.
+- (void)letFilesGo {
+    if (!_list) return;
+    [NSFileManager.defaultManager removeItemAtPath:_list error:nil], _list = nil;
+    [_desk pointAt:_at held:false];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)d {
+    [self letFilesGo];
+    NSArray<NSString*>* paths = _there ? files_in(d.draggingPasteboard) : nil;
+    if (!paths.count) return NSDragOperationNone;
+    char folder[PATH_MAX];
+    if (!realpath(NSTemporaryDirectory().fileSystemRepresentation, folder)) return NSDragOperationNone;
+    NSString* list = [NSString stringWithFormat:@"%s/%@.carry.%d.%d", folder, NSBundle.mainBundle.bundleIdentifier, ++_carry, getpid()];
+    if (![[[paths componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF16LittleEndianStringEncoding] writeToFile:list atomically:YES]) return NSDragOperationNone;
+    _list = list, _held = _dropped = false, _effect = NSDragOperationCopy, _since = NSProcessInfo.processInfo.systemUptime;
+    [_session run:@[@"pntshell.exe", @"carry", @(_carry).stringValue, on_z(list)]];
+    return [self draggingUpdated:d];
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)d {
+    if (!_list) return NSDragOperationNone;
+    _at = d.draggingLocation;
+    [_desk pointAt:_at held:_held];
+    // Windows is not ready as long as it copies others that were dropped before.
+    if (!_held && NSProcessInfo.processInfo.systemUptime - _since > 1.5) return NSDragOperationNone;
+    return _effect & d.draggingSourceOperationMask;
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)d {
+    if (!_list) return NO;
+    _at = d.draggingLocation, _dropped = true;
+    if (_held) return [self drop], YES;
+    // They come a moment later, but not when something else may be there.
+    NSString* list = _list;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self->_list == list) [self letFilesGo]; });
+    return YES;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)d { if (!_dropped) [self letFilesGo]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)d { if (!_dropped) [self letFilesGo]; }
+- (void)drop {
+    [_desk pointAt:_at held:true], [_desk pointAt:_at held:false];
+    _list = nil;  // it is read, and deleted there
+}
+- (void)carried:(NSString*)line {
+    int number = 0, effect = -1;
+    if (sscanf(line.UTF8String, "s carried %d %d", &number, &effect) < 1 || number != _carry || !_list) return;
+    if (effect >= 0) _effect = effect & 1 ? NSDragOperationCopy : effect & 4 ? NSDragOperationLink : NSDragOperationNone;
+    if (_held) return;
+    _held = true;
+    if (_dropped) [self drop];
+    else [_desk pointAt:_at held:true];
 }
 
 // ---- the window ----
@@ -447,6 +558,24 @@ static NSString* on_disk(NSString* path) {
         for (int i = 0; i < 3; i++)
             [_window sendEvent:[NSEvent mouseEventWithType:i == 0 ? NSEventTypeMouseMoved : i == 1 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp location:p modifierFlags:0
                 timestamp:t windowNumber:_window.windowNumber context:nil eventNumber:i clickCount:1 pressure:1]];
+    } else if ([verb isEqual:@"drag"] || [verb isEqual:@"drop"] || [verb isEqual:@"dragout"]) {  // X Y FILE|FILE, as the Finder does it
+        static Dragged* d;
+        if (f.count < 2) return;
+        const bool first = f.count > 2;
+        if (first) {
+            d = [Dragged new];
+            NSMutableArray<NSURL*>* files = [NSMutableArray array];
+            for (NSString* p in [[[f subarrayWithRange:NSMakeRange(2, f.count - 2)] componentsJoinedByString:@" "] componentsSeparatedByString:@"|"]) [files addObject:[NSURL fileURLWithPath:p]];
+            d.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+            [d.draggingPasteboard clearContents], [d.draggingPasteboard writeObjects:files];
+        }
+        const double scale = _desk.dpi / 96.0;
+        d.draggingLocation = [_desk convertPoint:NSMakePoint(f[0].doubleValue / scale, f[1].doubleValue / scale) toView:nil];
+        const NSDragOperation o = first ? [_desk draggingEntered:(id)d] : [_desk draggingUpdated:(id)d];
+        if ([verb isEqual:@"dragout"]) [_desk draggingExited:(id)d];
+        else if ([verb isEqual:@"drop"] && o) [_desk performDragOperation:(id)d];
+        if (![verb isEqual:@"drag"]) [_desk draggingEnded:(id)d];
+        printf("dragged %lu\n", (unsigned long)o);
     } else printf("? %s\n", line.UTF8String);
     fflush(stdout);
 }

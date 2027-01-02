@@ -40,6 +40,7 @@ struct Node {  // a file or directory
     u32 attributes = 0;
     u64 written = 0;  // 100 ns since 1601
     Sha1 hash{};
+    u64 link = 0;  // the same number: names of one file (hard links); 0: its only name
     std::vector<std::unique_ptr<Node>> children;
     bool directory() const { return attributes & 0x10; }
     const Node* child(const std::string& name) const;  // whatever its case

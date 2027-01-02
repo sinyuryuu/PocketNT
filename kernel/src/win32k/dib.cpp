@@ -266,8 +266,9 @@ std::shared_ptr<Bitmap> decode(const Dib& d, u64 bits, i32 rows, u32 bytes) {
     return b;
 }
 
-// A memory DC around a bitmap, for one blit; not in the handle table.
-void around(Dc& d, const std::shared_ptr<Bitmap>& b) {
+// A memory DC around the pixels of a DIB, for one blit; not in the handle table.
+void around(Dc& d, const std::shared_ptr<Bitmap>& b, const Dib& from) {
+    b->colors = from.palette;  // without them one of 1 bit would be drawn in the text and the background colour
     d.surface = b;
     d.memory = true;
     d.clips.push_back(Rect{0, 0, b->width, b->height});
@@ -491,7 +492,7 @@ NTSYS(NtGdiSetDIBitsToDeviceInternal) {
     i32 start = i32(c.arg32(7)), scans = std::min(i32(c.arg32(8)), f.height);
     auto b = decode(f, c.arg(9), scans, c.arg32(12));
     Dc src;
-    around(src, b);
+    around(src, b, f);
     i32 cx = i32(c.arg32(3)), cy = i32(c.arg32(4));
     // ySrc counts from the bottom of a bottom-up image; `start` is the first line given.
     i32 top = f.bottom_up ? f.height - i32(c.arg32(6)) - cy : i32(c.arg32(6));
@@ -508,7 +509,7 @@ NTSYS(NtGdiStretchDIBitsInternal) {
     i32 cys = i32(c.arg32(8)), ys = i32(c.arg32(6));
     auto b = decode(f, c.arg(9), f.height, c.arg32(14));
     Dc src;
-    around(src, b);
+    around(src, b, f);
     if (f.bottom_up && cys > 0) ys = f.height - ys - cys;
     blit(*d, i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4)), &src, i32(c.arg32(5)), ys,
          i32(c.arg32(7)), cys, c.arg32(12));

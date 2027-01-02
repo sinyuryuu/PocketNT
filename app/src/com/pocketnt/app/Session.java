@@ -494,7 +494,12 @@ final class Session implements Link.Listener {
 
     @Override
     public void onFrame(Bitmap frame) {
-        if (external.isActive()) external.onFrame(frame);
+        onFrame(frame, null);
+    }
+
+    @Override
+    public void onFrame(Bitmap frame, Rect changed) {
+        if (external.isActive()) external.onFrame(frame, changed);
         MainActivity d = desktop;
         if (d != null) d.onFrame(frame);
     }
