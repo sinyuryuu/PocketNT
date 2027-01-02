@@ -1,9 +1,14 @@
-a dialog of CreateDialogA: Unicode 0, a procedure that can be called 1
-  text through it: abc
-a dialog of CreateDialogW: Unicode 1, a procedure that can be called 1
-  text through it: abc
-an MDI client of CreateWindowExA: Unicode 0, a procedure that can be called 1
-  text through it: abc
-an MDI client of CreateWindowExW: Unicode 1, a procedure that can be called 1
-  text through it: abc
+a dialog of CreateDialogA: Unicode 0, procedures that can be called 1 1, two
+  text through that for ANSI: abc
+  text through that for Unicode: def
+a dialog of CreateDialogW: Unicode 1, procedures that can be called 1 1, two
+  text through that for ANSI: abc
+  text through that for Unicode: def
+an MDI client of CreateWindowExA: Unicode 0, procedures that can be called 1 1, two
+  text through that for ANSI: abc
+  text through that for Unicode: def
+an MDI client of CreateWindowExW: Unicode 1, procedures that can be called 1 1, two
+  text through that for ANSI: abc
+  text through that for Unicode: def
+windows of DefWindowProc: abc def
 [exit 0]
