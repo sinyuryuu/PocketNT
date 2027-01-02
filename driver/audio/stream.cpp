@@ -327,11 +327,30 @@ void Stream::wait() {
     if (!control(sound::kWait, &r, &s, sizeof s)) Sleep(10);
 }
 
-sound::Master master(bool recording, sound::Request change) {
+static HANDLE common_device() {
     static HANDLE device = open_device();
+    return device;
+}
+
+sound::Master master(bool recording, sound::Request change) {
     if (recording) change.value |= 4;
     sound::Master m{1, 0, {}};
     DWORD n;
-    DeviceIoControl(device, sound::kMaster, &change, sizeof change, &m, sizeof m, &n, nullptr);
+    DeviceIoControl(common_device(), sound::kMaster, &change, sizeof change, &m, sizeof m, &n, nullptr);
     return m;
+}
+
+std::vector<sound::AppLevel> programs() {
+    std::vector<sound::AppLevel> all(sound::kStreams);
+    sound::Request r{};
+    DWORD n = 0;
+    if (!DeviceIoControl(common_device(), sound::kAppVolume, &r, sizeof r, all.data(), static_cast<DWORD>(all.size() * sizeof all[0]), &n, nullptr)) n = 0;
+    all.resize(n / sizeof all[0]);
+    return all;
+}
+
+void program_gain(DWORD pid, float gain) {
+    sound::Request r{1, pid, {gain, gain}};
+    DWORD n;
+    DeviceIoControl(common_device(), sound::kAppVolume, &r, sizeof r, nullptr, 0, &n, nullptr);
 }

@@ -318,7 +318,7 @@ program that the session's host starts when there is something to hear, mixes th
 stream and fills the rings of those that record. A program's event for a stream is set as its buffers run
 down, so nothing goes through system calls while it plays.
 
-Each device has its own sessions, and who asks to hear of one is told of its volume and when it starts or stops; the sessions of other processes are not seen.
+Each device has its own sessions, and who asks to hear of one is told of its volume and when it starts or stops. The list of sessions has those of other programs that play, too, with their volume and mute, which is what Windows' volume mixer shows; those that record are not told of.
 Windows' canceller of echoes (`mfwmaaec.dll`, the one that records by itself) works on top of this.
 
 ## Graphics

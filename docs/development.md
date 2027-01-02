@@ -223,6 +223,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `timer` | The frequency that the processor says is the one that Windows says, whichever core a program runs on, and locks hold that many threads fight for, as ntdll counts on that frequency there |
 | `sound` | Playing by WASAPI, waveOut, DirectSound and Media Foundation, and what comes out; what a program is told that hands over nothing, or with flags that are not for playing |
 | `wavenames` | A wave device says which audio endpoint it is, as `waveOutMessage` and `waveInMessage` ask |
+| `mixer` | What a volume mixer sees of other programs that play: when they start, stop and end, their volume and mute, and that it can change these |
 | `loopback` | Low-latency WASAPI buffers, loopback capture of what plays, smooth start/stop ramps, and no sound from memory that a program never wrote |
 | `speech` | Windows speaks a text aloud |
 | `shortdib` | Bitmaps with less memory than their headers say |
