@@ -1080,26 +1080,34 @@ static void to_8_bits(const decltype(Object::what)& a, u64 memory, std::vector<u
     }
 }
 
+namespace {
+void show_later(u32 serial, u64 hwnd, std::function<void()> show);
+}
+
 // A present to DirectComposition. The token at 0x168 {model, ...} says how: 2 is a frame of a swap
 // chain {fence value@0x178, surface handle@0x180}, 7 the end of drawing on textures that surfaces are in: a commit follows.
-static NTSTATUS present_composed(u64 p, u32 flags, const std::shared_ptr<Object>& src, bool rgba, const std::vector<u32>& made) {
+static NTSTATUS present_composed(u64 p, u32 flags, const std::shared_ptr<Object>& src, bool rgba, std::vector<u32> made, std::optional<u32> serial = {}) {
     u32 model = *gp<u32>(p + 0x168);
     if (model == 7) return st::SUCCESS;
     if (model != 2) {
         PN_INFO("[dxgk] present flags %x with token model %u is not supported", flags, model);
         return st::NOT_SUPPORTED;
     }
-    auto& a = src->what;
-    const auto last = shown_frame(*gp<u64>(p + 0x180));
-    Stamp has;
-    auto f = new_frame(size_t(a.width) * a.height, last ? last->surface : 0, has);
-    f->width = static_cast<i32>(a.width);
-    f->height = static_cast<i32>(a.height);
+    const u64 surface = *gp<u64>(p + 0x180);
     // The program may have drawn only some rectangles {count@0x494, up to 16 of them}; the rest stays as it was.
-    std::vector<Rect> parts{{0, 0, f->width, f->height}};
-    if (u32 n = *gp<u32>(p + 0x494); n && n <= 16) {
-        if (last && last->width == f->width && last->height == f->height && !last->pixels.empty()) {
-            parts.assign(gp<Rect>(p + 0x498), gp<Rect>(p + 0x498) + n);
+    std::vector<Rect> drawn;
+    if (u32 n = *gp<u32>(p + 0x494); n && n <= 16) drawn.assign(gp<Rect>(p + 0x498), gp<Rect>(p + 0x498) + n);
+    // By value: with a `serial` it runs after this call has returned. src keeps its memory until then.
+    auto show = [src, rgba, surface, made = std::move(made), drawn = std::move(drawn)] {
+        auto& a = src->what;
+        const auto last = shown_frame(surface);
+        Stamp has;
+        auto f = new_frame(size_t(a.width) * a.height, last ? last->surface : 0, has);
+        f->width = static_cast<i32>(a.width);
+        f->height = static_cast<i32>(a.height);
+        std::vector<Rect> parts{{0, 0, f->width, f->height}};
+        if (!drawn.empty() && last && last->width == f->width && last->height == f->height && !last->pixels.empty()) {
+            parts = drawn;
             // What the memory has of the last one is not to be copied, nor what is drawn now, as all of a page that scrolls.
             Rect old = last->changed_since(has);
             for (auto& r : parts)
@@ -1107,20 +1115,22 @@ static NTSTATUS present_composed(u64 p, u32 flags, const std::shared_ptr<Object>
             for (i32 y = old.top; y < old.bottom; ++y)
                 std::copy_n(last->pixels.data() + size_t(y) * a.width + old.left, old.width(), f->pixels.data() + size_t(y) * a.width + old.left);
         }
-    }
-    Rect changed;
-    for (Rect r : parts) {
-        r = intersect(r, {0, 0, f->width, f->height});
-        changed = unite(changed, r);
-        for (i32 y = r.top; y < r.bottom; ++y) {
-            const u32* in = made.empty() ? gp<u32>(src->memory + u64(y) * a.pitch) : made.data() + size_t(y) * a.width;
-            u32* out = f->pixels.data() + size_t(y) * a.width;
-            if (!rgba) std::copy(in + r.left, in + std::max(r.left, r.right), out + r.left);
-            else swap_rb_row(out + r.left, in + r.left, std::max(0, r.right - r.left), 0);
+        Rect changed;
+        for (Rect r : parts) {
+            r = intersect(r, {0, 0, f->width, f->height});
+            changed = unite(changed, r);
+            for (i32 y = r.top; y < r.bottom; ++y) {
+                const u32* in = made.empty() ? gp<u32>(src->memory + u64(y) * a.pitch) : made.data() + size_t(y) * a.width;
+                u32* out = f->pixels.data() + size_t(y) * a.width;
+                if (!rgba) std::copy(in + r.left, in + std::max(r.left, r.right), out + r.left);
+                else swap_rb_row(out + r.left, in + r.left, std::max(0, r.right - r.left), 0);
+            }
         }
-    }
-    f->opaque = a.format == 88;
-    if (!show_frame(*gp<u64>(p + 0x180), f, changed)) return st::INVALID_HANDLE;
+        f->opaque = a.format == 88;
+        return show_frame(surface, f, changed);
+    };
+    if (serial) show_later(*serial, 0, [show = std::move(show)] { show(); });
+    else if (!show()) return st::INVALID_HANDLE;
     sleep_until(frame_done(p));
     return st::SUCCESS;
 }
@@ -1362,10 +1372,13 @@ NTSYS(NtGdiDdDDIPresent) {
         }
     }
     const bool later = gpu && has_win && !other_bits && (was_direct || (!(flags & 1) && !gpu_done(serial)));
-    if (gpu && !later) frames_shown(), gpu_wait(serial);
+    // A frame of a swap chain for DirectComposition goes there later too, except the first: that one is there when the program commits.
+    const bool composed = !(flags & 1) && !*gp<u64>(p + 8) && !whole;
+    const bool composed_later = composed && gpu && !other_bits && *gp<u32>(p + 0x168) == 2 && !gpu_done(serial) && shown_frame(*gp<u64>(p + 0x180));
+    if (gpu && !later && !composed_later) frames_shown(), gpu_wait(serial);
     std::vector<u32> made;
     if (other_bits) to_8_bits(a, src->memory, made);
-    if (!(flags & 1) && !*gp<u64>(p + 8) && !whole) return present_composed(p, flags, src, rgba, made);  // not Blt
+    if (composed) return present_composed(p, flags, src, rgba, std::move(made), composed_later ? std::optional(serial) : std::nullopt);  // not Blt
     std::optional<UserGuard> lock(std::in_place);
     Window* w = whole ? whole_screen_window() : window(*gp<u64>(p + 8));
     if (!w && !whole) return st::INVALID_PARAMETER;
