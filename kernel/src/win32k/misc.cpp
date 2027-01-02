@@ -116,7 +116,19 @@ NTSYS(NtUserCreateWindowStation) {
     return make_place(name.empty() ? u"Service-0x0-3e7$" : name, true);
 }
 NTSYS(NtUserCreateDesktopEx) { return make_place(last_name(c.arg(0)), false); }
-NTSYS(NtUserOpenWindowStation) { return kWinStaHandle; }
+// NtUserOpenWindowStation(OBJECT_ATTRIBUTES*, access): one that the process has made gets one more handle, as each is closed by itself
+NTSYS(NtUserOpenWindowStation) {
+    const std::u16string name = last_name(c.arg(0)), key = upcase(name);
+    if (key == u"WINSTA0") return kWinStaHandle;
+    bool made = false;
+    {
+        std::lock_guard lk(g_places_mutex);
+        for (auto& p : g_places) made |= p.open && p.station && upcase(p.name) == key;
+    }
+    if (made) return make_place(name, true);
+    set_last_error(c, 2);  // ERROR_FILE_NOT_FOUND
+    return 0;
+}
 NTSYS(NtUserCloseWindowStation) { return close_place(c.arg(0), true); }
 NTSYS(NtUserOpenDesktop) { return kDesktopHandle; }
 NTSYS(NtUserOpenInputDesktop) { return kDesktopHandle; }  // the one the person sees
