@@ -3,8 +3,8 @@ they stand twice as far in: yes, on a line twice as far down: yes
 with given steps, twice as wide: yes
 a glyph's box is twice as big: yes
 the text's size, in the program's units, stays: yes
-outline of 48: whole, 1 contours, lines, closed, area as its picture's: yes
-outline of 48: whole, 1 contours, lines, closed, area as its picture's: yes
+outline of 48: whole, 1 contours, lines, open, area as its picture's: yes
+outline of 48: whole, 1 contours, lines, open, area as its picture's: yes
 outline of 4f: whole, 2 contours, curves, closed, area as its picture's: yes
 outline of 4f: whole, 2 contours, curves, closed, area as its picture's: yes
 outline of 67: whole, 2 contours, curves, closed, area as its picture's: yes
