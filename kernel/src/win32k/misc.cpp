@@ -1091,8 +1091,9 @@ NTSYS(NtUserSetWindowCompositionAttribute) {
         redraw_title(w);
         damage(w);
     }
-    // 19 is DWMWA_USE_HOSTBACKDROPBRUSH. Windows goes on with it when a program takes it back.
-    if (what == 19 && data && size >= 4 && *gp<u32>(data) && !w->looks_behind) w->looks_behind = true, damage(w);
+    // 19 is {how the window's ground is drawn, flags, colour, animation}, and 5 there is DWMWA_USE_HOSTBACKDROPBRUSH: nothing is drawn by
+    // that alone, but a brush may show what is behind. Windows goes on with it when a program takes it back.
+    if (what == 19 && data && size >= 4 && *gp<u32>(data) == 5 && !w->looks_behind) w->looks_behind = true, damage(w);
     return 1;
 }
 // NtUserGetWindowCompositionAttribute(hwnd, {u32 attribute; void* data@8; u32 size@0x10, with anything behind it}): 1 is whether
