@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <mutex>
@@ -408,9 +409,9 @@ void add_line(std::vector<Edge>& e, float x0, float y0, float x1, float y1) {
     else e.push_back(Edge{x1, y1, x0, y0, -1});
 }
 
-void add_quad(std::vector<Edge>& e, float x0, float y0, float cx, float cy, float x1, float y1) {
+void add_quad(std::vector<Edge>& e, float x0, float y0, float cx, float cy, float x1, float y1, float detail) {
     float dd = std::fabs(x0 - 2 * cx + x1) + std::fabs(y0 - 2 * cy + y1);
-    int n = std::clamp(static_cast<int>(std::sqrt(dd) * 1.5f), 1, 24);
+    int n = std::clamp(static_cast<int>(std::sqrt(dd) * detail), 1, static_cast<int>(16 * detail));
     float px = x0, py = y0;
     for (int i = 1; i <= n; ++i) {
         float t = static_cast<float>(i) / n, u = 1 - t;
@@ -463,16 +464,76 @@ void rasterize(const std::vector<Edge>& edges, i32 w, i32 h, std::vector<u8>& ou
     for (size_t i = 0; i < out.size(); ++i) out[i] = static_cast<u8>(std::min(1.0f, acc[i]) * 255.0f + 0.5f);
 }
 
+// Calls `is_in` for each sample of w x h that has its middle in the polygon or on its side edges, and for the nearest where it is too thin to have any.
+template <class F>
+void sample(const std::vector<Edge>& edges, i32 w, i32 h, F&& is_in) {
+    std::vector<std::pair<float, int>> xs;
+    for (i32 y = 0; y < h; ++y) {
+        const float sy = static_cast<float>(y) + 0.5f;
+        xs.clear();
+        for (const Edge& e : edges)
+            if (sy >= e.y0 && sy < e.y1) xs.emplace_back(e.x0 + (sy - e.y0) * (e.x1 - e.x0) / (e.y1 - e.y0), e.dir);
+        std::sort(xs.begin(), xs.end());
+        int wind = 0;
+        float from = 0;
+        for (const auto& [x, dir] : xs) {
+            if (!wind) from = x;
+            if (wind += dir) continue;
+            i32 a = static_cast<i32>(std::ceil(from - 0.5f)), z = static_cast<i32>(std::floor(x - 0.5f));
+            if (z < a) a = z = static_cast<i32>(std::floor((from + x) / 2));
+            for (a = std::max(a, 0); a <= z && a < w; ++a) is_in(a, y);
+        }
+    }
+}
+
+// The contours in bitmap space: x right from `left`, y down from `top`.
+std::vector<Edge> edges_of(const Contours& contours, float scale, i32 left, i32 top, float detail = 1.5f) {
+    auto tx = [&](float x) { return x * scale - left; };
+    auto ty = [&](float y) { return top - y * scale; };
+    std::vector<Edge> edges;
+    for (auto& ct : contours) {
+        size_t n = ct.size();
+        if (n < 2) continue;
+        // Start at an on-curve point, or between the last and the first of those that are all off it.
+        size_t s = 0;
+        while (s < n && !ct[s].on) ++s;
+        const bool none = s == n;
+        const FontFile::Point start = none ? FontFile::Point{(ct[n - 1].x + ct[0].x) / 2, (ct[n - 1].y + ct[0].y) / 2, true} : ct[s];
+        float px = start.x, py = start.y;
+        bool have_ctrl = false;
+        float cx = 0, cy = 0;
+        auto next = [&](const FontFile::Point& p) {
+            if (p.on) {
+                if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(p.x), ty(p.y), detail);
+                else add_line(edges, tx(px), ty(py), tx(p.x), ty(p.y));
+                px = p.x; py = p.y;
+                have_ctrl = false;
+            } else {
+                if (have_ctrl) {
+                    float mx = (cx + p.x) / 2, my = (cy + p.y) / 2;
+                    add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(mx), ty(my), detail);
+                    px = mx; py = my;
+                }
+                cx = p.x; cy = p.y;
+                have_ctrl = true;
+            }
+        };
+        for (size_t k = none ? 0 : 1; k < n; ++k) next(ct[none ? k : (s + k) % n]);
+        next(start);
+    }
+    return edges;
+}
+
 Glyph render(const FontFile& f, u16 g, float scale, i32 advance, bool bold, bool italic, const float* turn) {
     Glyph gl;
     gl.advance = advance + (bold ? 1 : 0);
-    std::vector<std::vector<FontFile::Point>> contours;
+    Contours contours;
     f.outline(g, contours);
     if (contours.empty()) return gl;
     float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
     for (auto& ct : contours)
         for (auto& p : ct) {
-            if (italic) p.x += p.y * 0.2f;
+            if (italic) p.x += p.y * kFontSlant;
             p = {p.x * turn[0] - p.y * turn[2], p.y * turn[3] - p.x * turn[1], p.on};
             minx = std::min(minx, p.x); maxx = std::max(maxx, p.x);
             miny = std::min(miny, p.y); maxy = std::max(maxy, p.y);
@@ -486,51 +547,7 @@ Glyph render(const FontFile& f, u16 g, float scale, i32 advance, bool bold, bool
     gl.width = right - left;
     gl.height = top - bottom;
     if (gl.width <= 0 || gl.height <= 0 || gl.width > 1024 || gl.height > 1024) return Glyph{0, 0, 0, 0, gl.advance, {}};
-    // To bitmap space: x right from `left`, y down from `top`.
-    auto tx = [&](float x) { return x * scale - left; };
-    auto ty = [&](float y) { return top - y * scale; };
-    std::vector<Edge> edges;
-    for (auto& ct : contours) {
-        size_t n = ct.size();
-        if (n < 2) continue;
-        // Start at an on-curve point, or the midpoint of two off-curve ones.
-        size_t s = 0;
-        while (s < n && !ct[s].on) ++s;
-        float sx, sy;
-        if (s == n) {
-            sx = (ct[0].x + ct[1].x) / 2;
-            sy = (ct[0].y + ct[1].y) / 2;
-            s = 0;
-        } else {
-            sx = ct[s].x;
-            sy = ct[s].y;
-        }
-        float px = sx, py = sy;
-        bool have_ctrl = false;
-        float cx = 0, cy = 0;
-        for (size_t k = 1; k <= n; ++k) {
-            const auto& p = ct[(s + k) % n];
-            float x = k == n ? sx : p.x, y = k == n ? sy : p.y;
-            bool on = k == n ? true : p.on;
-            if (k == n && !ct[s].on) on = true;
-            if (on) {
-                if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(x), ty(y));
-                else add_line(edges, tx(px), ty(py), tx(x), ty(y));
-                px = x; py = y;
-                have_ctrl = false;
-            } else {
-                if (have_ctrl) {
-                    float mx = (cx + x) / 2, my = (cy + y) / 2;
-                    add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(mx), ty(my));
-                    px = mx; py = my;
-                }
-                cx = x; cy = y;
-                have_ctrl = true;
-            }
-        }
-        if (have_ctrl) add_quad(edges, tx(px), ty(py), tx(cx), ty(cy), tx(sx), ty(sy));
-    }
-    rasterize(edges, gl.width, gl.height, gl.alpha);
+    rasterize(edges_of(contours, scale, left, top), gl.width, gl.height, gl.alpha);
     if (bold) {  // smear one pixel right
         for (i32 y = 0; y < gl.height; ++y)
             for (i32 x = gl.width - 1; x > 0; --x) {
@@ -654,14 +671,91 @@ u16 FontInstance::glyph_id(u32 cp, bool any) const {
 const Glyph& FontInstance::glyph_by_id(u16 id) {
     auto it = cache.find(id);
     if (it != cache.end()) return it->second;
-    const LinkedGlyph other = is_linked(id) ? linked_glyph(id) : LinkedGlyph{nullptr, 0};
-    const FontFile& f = other.file ? *other.file : *file;
-    const u16 g = other.file ? other.glyph : id;
-    const float k = other.file ? static_cast<float>(em) / f.units_per_em : scale;
-    i32 advance = own_widths ? f.advance_at(g, em) : -1;
-    if (advance < 0) advance = static_cast<i32>((i64(2) * f.advance_units(g) * em + f.units_per_em) / (2 * f.units_per_em));
-    Glyph gl = render(f, g, k, advance, bold_synth, italic && (other.file || !f.italic), turn);
+    const LinkedGlyph own = glyph_source(id);
+    const bool other = own.file != file.get();
+    Glyph gl = render(*own.file, own.glyph, other ? static_cast<float>(em) / own.file->units_per_em : scale, advance_for(id, em), bold_synth,
+                      italic && (other || !own.file->italic), turn);
     return cache.emplace(id, std::move(gl)).first->second;
+}
+
+LinkedGlyph FontInstance::glyph_source(u16 id) const { return is_linked(id) ? linked_glyph(id) : LinkedGlyph{file.get(), id}; }
+
+i32 FontInstance::advance_for(u16 id, i32 size) const {
+    const auto [f, g] = glyph_source(id);
+    const i32 own = own_widths ? f->advance_at(g, size) : -1;
+    return own >= 0 ? own : static_cast<i32>((i64(2) * f->advance_units(g) * size + f->units_per_em) / (2 * f->units_per_em));
+}
+
+Contours FontInstance::outline(u16 id, const float m[4], bool bold) const {
+    const auto [f, g] = glyph_source(id);
+    const bool other = f != file.get();
+    const float k = other ? static_cast<float>(em) / f->units_per_em : scale, slant = italic && (other || !f->italic) ? kFontSlant : 0;
+    Contours contours;
+    f->outline(g, contours);
+    // First to its size, then turned and slanted: Windows rounds after each.
+    auto round64 = [](float v) { return std::floor(v * 64 + 0.5f) / 64; };
+    float wide = std::hypot(m[0], m[1]), high = wide > 0 ? std::fabs(m[0] * m[3] - m[1] * m[2]) / wide : 0;
+    if (!(high > 0)) wide = high = 1;
+    for (auto& ct : contours) {
+        for (auto& p : ct) p = {round64((p.x + p.y * slant) * k * wide), round64(p.y * k * high), p.on};
+        if (bold) {  // the right side of every stroke goes a pixel on: there the contour goes down
+            const Contours::value_type thin = ct;
+            const size_t n = thin.size();
+            auto moved = [](float dy, float other) { return (dy ? dy : other) < 0 ? 0.5f : 0.0f; };
+            for (size_t i = 0; i < n; ++i) {
+                const float in = thin[i].y - thin[(i + n - 1) % n].y, out = thin[(i + 1) % n].y - thin[i].y;
+                ct[i].x += moved(in, out) + moved(out, in);
+            }
+        }
+        for (auto& p : ct) {
+            const float x = p.x / wide, y = p.y / high;
+            p = {round64(x * m[0] + y * m[2]), round64(x * m[1] + y * m[3]), p.on};
+        }
+    }
+    return contours;
+}
+
+Glyph outline_picture(const Contours& contours, i32 fine, i32 bold_x, i32 bold_y, bool draw) {
+    float minx = 1e9f, miny = 1e9f, maxx = -1e9f, maxy = -1e9f;
+    for (auto& ct : contours)
+        if (ct.size() > 1)
+            for (auto& p : ct) {
+                minx = std::min(minx, p.x); maxx = std::max(maxx, p.x);
+                miny = std::min(miny, p.y); maxy = std::max(maxy, p.y);
+            }
+    if (!(maxx >= minx) || std::max({-minx, -miny, maxx, maxy}) > 1e8f) return {};
+    // What has the middle of a sample in it counts, and something always does.
+    const float n = static_cast<float>(fine);
+    auto from = [&](float v) { return static_cast<i32>(std::floor(std::ceil(v * n - 0.5f) / n)); };
+    auto to = [&](float v) { return static_cast<i32>(std::ceil(std::floor(v * n + 0.5f) / n)); };
+    Glyph g;
+    const i32 left = from(minx), bottom = from(miny);
+    g.width = std::max(to(maxx) - left, 1) + std::abs(bold_x);
+    g.height = std::max(to(maxy) - bottom, 1) + std::abs(bold_y);
+    g.left = left + std::min(bold_x, 0);
+    g.top = bottom + std::min(bold_y, 0) + g.height;
+    const size_t pixels = size_t(g.width) * g.height;
+    if (!draw || pixels > 1 << 24) return g;
+    // Along the rows and along the columns, for lines that are thin either way.
+    std::vector<u64> in(pixels);
+    auto mark = [&](i32 x, i32 y) { in[size_t(y / fine) * g.width + x / fine] |= u64(1) << (y % fine * fine + x % fine); };
+    sample(edges_of(contours, n, g.left * fine, g.top * fine, 6), g.width * fine, g.height * fine, mark);
+    Contours across = contours;
+    for (auto& ct : across)
+        for (auto& p : ct) p = {-p.y, -p.x, p.on};
+    sample(edges_of(across, n, -g.top * fine, -g.left * fine, 6), g.height * fine, g.width * fine, [&](i32 x, i32 y) { mark(y, x); });
+    g.alpha.resize(pixels);
+    for (size_t i = 0; i < pixels; ++i) g.alpha[i] = static_cast<u8>(std::popcount(in[i]));
+    if (!bold_x && !bold_y) return g;
+    const std::vector<u8> thin = g.alpha;
+    for (i32 y = 0; y < g.height; ++y)
+        for (i32 x = 0; x < g.width; ++x) {
+            const i32 fx = x - bold_x, fy = y + bold_y;
+            if (fx < 0 || fy < 0 || fx >= g.width || fy >= g.height) continue;
+            u8& a = g.alpha[size_t(y) * g.width + x];
+            a = static_cast<u8>(std::min(a + thin[size_t(fy) * g.width + fx], fine * fine));
+        }
+    return g;
 }
 
 constexpr size_t kOwnFonts = 1024;  // that a program may add: the list has room for them, and never moves
