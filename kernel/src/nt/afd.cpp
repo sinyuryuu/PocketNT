@@ -1019,7 +1019,7 @@ NTSTATUS poll_request(const Io& io, u64 in, u32 in_len, u64 out, u32 out_len) {
         r->timed = true;
         int64_t rel = t <= 0 ? -t : std::max<int64_t>(0, t - static_cast<int64_t>(system_time_100ns()));
         r->deadline = Clock::now() + std::chrono::nanoseconds(std::min<int64_t>(rel, 864000000000ll * 365) * 100);
-        if (rel == 0) r->deadline = Clock::now();
+        r->deadline = rel ? on_tick(r->deadline) : Clock::now();
     }
     r->attempt = [items, out, out_len, each, deadline = r->deadline, timed = r->timed](NTSTATUS& s, u64& info, NTSTATUS end) {
         u32 got = 0;
