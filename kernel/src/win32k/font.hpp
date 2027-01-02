@@ -60,10 +60,11 @@ public:
         float x, y;
         bool on;
     };
-    // The glyph's contours in font units (y up).
-    bool outline(u16 g, std::vector<std::vector<Point>>& contours, int depth = 0) const;
+    // The glyph's contours in font units (y up), from where the pen is.
+    void outline(u16 g, std::vector<std::vector<Point>>& contours) const;
     i32 advance_units(u16 g) const;
-    i32 left_units(u16 g) const;
+    // Where the pen is among the coordinates of a glyph: the left side bearing says how far before the glyph's start.
+    i32 pen_units(u16 g, int depth = 0) const;
     // Where the data of a glyph is, and how much.
     u32 glyph_offset(u16 g, u32& len) const;
     // The points of a glyph that is not made of others, and after which each contour ends; returns where its instructions are (their
@@ -102,10 +103,12 @@ private:
     u32 cmap_ = 0, cmap_format_ = 0, glyf_ = 0, loca_ = 0, hmtx_ = 0;
     u16 num_hmetrics_ = 0;
     bool long_loca_ = false;
+    u32 hmtx_end_ = 0;
 
     mutable std::once_flag code_read_;
     mutable std::unique_ptr<FontCode> code_;
     void read_names(u32 name);
+    void raw_outline(u16 g, std::vector<std::vector<Point>>& contours, int depth) const;
 };
 
 using Contours = std::vector<std::vector<FontFile::Point>>;
