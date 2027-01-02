@@ -458,7 +458,8 @@ void init_device() {
         if (draws_streamed) proc(p_draw_xfb, "vkCmdDrawIndirectByteCountEXT");
     }
     g_no_streams = !p_begin_xfb;
-    g_one_stream = !xfb.geometryStreams || g_props.vendorID == 0x13B5;  // Mali says that it has more, and loses most of what goes to them
+    // Mali says that it has more, and loses most of what goes to them. Adreno writes other things than it should, and counts all of them as one.
+    g_one_stream = !xfb.geometryStreams || g_props.vendorID == 0x13B5 || g_props.vendorID == 0x5143;
     g_strips_turn = g_props.vendorID == 0x13B5;
     if (g_no_streams) g_stream_queries = false;
 #ifdef __ANDROID__
