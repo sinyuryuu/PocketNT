@@ -140,6 +140,7 @@ if command -v zig >/dev/null; then
     guest ansilengths -luser32
     guest msgwait -luser32
     guest lostsignal -luser32
+    guest quitposted -luser32
     guest dispatchidle -luser32
     guest signals -luser32
     guest threads -lgdi32 -luser32

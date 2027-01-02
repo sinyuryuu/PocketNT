@@ -214,6 +214,9 @@ void bury(Window* w) {
         if (q->track_hwnd == h) q->track_hwnd = 0;
         std::erase_if(q->timers, [&](const Timer& t) { return t.hwnd == h; });
         std::erase(q->idle, h);
+        // What was posted to it goes, but a WM_QUIT is for the thread then, and comes before what PostQuitMessage said.
+        const auto quit = std::ranges::find_if(q->posted, [&](const Msg& m) { return m.hwnd == h && m.message == 0x12 /*WM_QUIT*/; });
+        if (quit != q->posted.end()) q->quit = true, q->exit_code = static_cast<i32>(quit->wParam), q->notify(0x8 /*QS_POSTMESSAGE*/);
         std::erase_if(q->posted, [&](const Msg& m) { return m.hwnd == h; });
         std::erase_if(q->input, [&](const Msg& m) { return m.hwnd == h; });
     }

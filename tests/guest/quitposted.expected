@@ -1,0 +1,26 @@
+in WM_DESTROY:
+  posted in WM_DESTROY: 1
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+two of them:
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+after PostQuitMessage:
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+before PostQuitMessage:
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+among others:
+  message 8001 (2, 0), GetMessage 1, for the other window, status 108
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+another message:
+  posted to a window that is gone: 0
+in WM_NCDESTROY:
+  posted in WM_NCDESTROY: 1
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+to a window that stays:
+  message 12 (29, 2a), GetMessage 0, for the window, status 108
+before the window is destroyed:
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+to the thread:
+  message 12 (29, 2a), GetMessage 0, for the thread, status 108
+to a child of the window:
+  message 12 (29, 0), GetMessage 0, for the thread, status 108
+[exit 0]
