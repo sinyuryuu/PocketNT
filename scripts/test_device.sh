@@ -255,6 +255,8 @@ if command -v zig >/dev/null; then
     guest todesktop -luser32
     guest reframe -luser32 -lgdi32
     guest visualtransforms -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
+    guest spacevisuals -lole32 -luser32 -lgdi32
+    guest deepvisuals -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest groupopacity -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest smoothpictures -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32
     guest visualfilters -ld3d11 -ldxgi -ldxguid -ldcomp -luser32 -lgdi32

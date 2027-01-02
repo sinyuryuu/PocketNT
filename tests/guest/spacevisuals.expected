@@ -1,0 +1,92 @@
+turned around an axis
+as it is: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+y by 60: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+y by -60: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+y by 120: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+y by 90: nothing
+x by 60: 60,55 to 159,84; 60-159 60-159 60-159, 0,0,0
+x and y by 50: 64,37 to 155,102; 64-77 71-148 142-155, 0,0,0
+the same, longer: 64,37 to 155,102; 64-77 71-148 142-155, 0,0,0
+all by 60: 65,13 to 154,126; 99-103 77-141 116-120, 0,0,0
+z by 30: 52,19 to 167,120; 80-85 53-167 134-139, 0,0,0
+around nothing: nothing
+not turned around nothing: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+y by 60 around its edge: 60,40 to 109,99; 60-109 60-109 60-109, 0,0,0
+y by 60 around a point behind it: 50,40 to 99,99; 50-99 50-99 50-99, 0,0,0
+made smaller before: 97,40 to 122,99; 97-122 97-122 97-122, 0,0,0
+and the centre behind it: 0,40 to 18,99; 0-18 0-18 0-18, 0,0,0
+orientation, y by 60: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+the same, longer: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+x by 35 and the orientation: 70,45 to 149,94; 71-120 85-134 99-148, 0,0,0
+no orientation: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+nearer, and no depth: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+the depth is its own
+alone: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+y by 60: 60,40 to 109,99; 60-109 60-109 60-109, 0,0,0
+y by 60 around its middle: 85,40 to 134,99; 85-134 85-134 85-134, 0,0,0
+nearer: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+moved and deep: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+slanted in x: 60,40 to 126,99; 60-126 60-126 60-67, 0,0,0
+  around its corner: 60,40 to 126,99; 60-126 60-126 60-67, 0,0,0
+halved by the last number: 60,40 to 109,69; 60-109 60-109 60-109, 0,0,0
+only x and z mixed: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+turned by 90 twice: 60,40 to 159,99; 60-159 60-159 60-159, 0,0,0
+  and back: 0,40 to 59,99; 0-59 0-59 0-59, 0,0,0
+the depth is the parent's
+alone: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+nearer: 117,73 to 249,152; 117-249 117-249 117-249, 0,0,0
+farther: 83,47 to 149,86; 83-149 83-149 83-149, 0,0,0
+almost at the eye: nothing
+behind the eye: nothing
+y by 60: 146,54 to 152,142; 151-152 146-152 146-146, 0,0,0
+x by 60: 94,69 to 221,117; 95-184 101-202 107-220, 0,0,0
+in part behind the eye: 251,180 to 299,199; 253-299 260-299 268-299, 0,0,0
+the parent's centre: 146,54 to 152,142; 151-152 146-152 146-146, 0,0,0
+the parent is a little transparent: 129,54 to 164,139; 159-164 129-164 129-131, 2,2,2
+the parent is clipped: 129,54 to 164,140; 159-164 129-164 129-131, 0,0,0
+the parent is turned, too: 100,65 to 192,112; 158-167 113-190 141-151, 0,0,0
+one in the other
+by 90 and back: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+by 40 and 20: 125,60 to 174,119; 125-174 125-174 125-174, 0,0,0
+by 60 and back: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+with depth: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+the one in the middle by 60, with depth: 146,54 to 152,142; 151-152 146-152 146-146, 0,0,0
+and nearer: 204,57 to 229,171; 204-206 205-229 229-229, 0,0,0
+the one in the middle is a little transparent: 204,57 to 229,170; 204-206 205-229 228-229, 2,2,2
+it is clipped: 204,57 to 229,171; 204-206 205-229 229-229, 0,0,0
+it is clipped and has depth, too: 210,60 to 244,195; 210-212 214-244 243-244, 0,0,0
+from behind
+seen: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+not seen: nothing
+what is in it is: 170,70 to 189,89; 170-189 170-189 170-189, 0,0,8
+by 60: 125,60 to 174,119; 125-174 125-174 125-174, 0,0,0
+by 120: nothing
+by 90: nothing
+mirrored: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+the parent from behind: nothing
+both: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+turned inside out: nothing
+  and mirrored: nothing
+with depth, by 60: nothing
+with depth, by 80: nothing
+with depth, by 85: nothing
+with depth, by 100: nothing
+with depth, by 120: nothing
+with depth, by -60: 153,53 to 272,146; 153-169 153-272 265-272, 0,0,0
+with depth, by -80: 163,52 to 260,152; 163-174 168-260 257-260, 0,0,0
+with depth, by -85: 167,52 to 255,152; 167-176 171-255 251-255, 0,0,0
+with depth, by -105: 181,52 to 230,151; 181-186 182-230 228-230, 0,0,0
+with depth, by -120: 194,54 to 209,147; 194-196 194-209 209-209, 0,0,0
+the parent's matrix turns the depth: nothing
+the parent's matrix mirrors: 50,60 to 149,119; 50-149 50-149 50-149, 0,0,0
+its own matrix turns the depth: nothing
+which one is in front
+as they are: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+the first one is nearer: 100,60 to 199,119; 100-199 100-199 100-199, 0,0,0
+  with depth: 110,70 to 249,152; 110-189 117-249 117-249, 0,0,0
+the second one is farther: 98,60 to 199,119; 98-199 98-199 100-199, 0,0,0
+the first one goes through the second one: on the left: 110,57 to 189,128; 155-177 110-189 117-125, 0,0,0
+  on the right: 110,57 to 189,128; 155-177 110-189 117-125, 0,0,0
+  without depth, on the left: 110,60 to 189,119; 112-187 110-189 112-187, 0,0,0
+  on the right: 110,60 to 189,119; 112-187 110-189 112-187, 0,0,0
+[exit 0]

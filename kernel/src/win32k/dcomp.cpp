@@ -68,11 +68,12 @@ u32 known_type(u32 t) {
 namespace vis { enum : u32 {
     OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Interpolation = 8, Border = 9, Mode = 10,
     Content = 11, Matrix = 12, ClipRect = 13, OpacityMode = 14, Opacity = 26,
+    FromBehind = 20,  // 0: it is seen, 1: it is not, -1: as the parent
     Visible = 38, Root = 52,
     // Vectors of Windows.UI.Composition. The shares are of the parent's size, and the others come on top of them.
     Offset = 28, Size = 29, OffsetShare = 30, SizeShare = 31 }; }
 // The anchor is a share of the visual's size; the scale and the angle are around the centre.
-namespace turn { enum : u32 { Anchor = 1, Centre = 2, Angle = 5, Axis = 7, Scale = 8, Matrix = 9 }; }
+namespace turn { enum : u32 { Anchor = 1, Centre = 2, Orientation = 4, Angle = 5, Axis = 7, Scale = 8, Matrix = 9 }; }
 // Insets are from the edges of what is clipped: four floats, and each by itself where an edge has its place.
 // The two radii of each corner begin at the one of the top left; top right, bottom left and bottom right follow.
 namespace clip { enum : u32 { Left = 5, Top = 6, Right = 7, Bottom = 8, Radii = 9, Insets = 17, IsInset = 21 }; }
@@ -855,6 +856,7 @@ struct Canvas {
     std::vector<Under> under;  // what is below each group that is being put together
     std::vector<Rect> parts;              // and the part that is drawn, for those with a filter
     bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
+    bool only_front = false;  // and whether one that is seen from behind is not
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Rect part;  // that is drawn
     Rect window = {0, 0, w, h};  // the canvas can go on around it
@@ -1444,15 +1446,6 @@ Matrix transform_of(const Resource& t, Canvas& cv, float w, float h, int depth =
                 if (one) all = all.then(transform_of(*one, cv, w, h, depth + 1));
         return all;
     }
-    case kTransform: {
-        float anchor[2]{}, centre[2]{}, scale[2]{1, 1}, axis[3]{0, 0, 1}, f[16]{1, 0, 0, 0, 0, 1};
-        t.vector(turn::Anchor, anchor), t.vector(turn::Centre, centre), t.vector(turn::Scale, scale), t.vector(turn::Axis, axis);
-        t.vector(turn::Matrix, f);
-        const float r = axis[2] < 0 ? -n(turn::Angle) : n(turn::Angle), c = std::cos(r), s = std::sin(r);
-        return Matrix{f[0], f[1], f[4], f[5], f[12] - anchor[0] * w - centre[0], f[13] - anchor[1] * h - centre[1]}
-            .then({scale[0], 0, 0, scale[1]})
-            .then({c, s, -s, c, centre[0], centre[1]});
-    }
     }
     return {};
 }
@@ -1460,6 +1453,32 @@ Matrix transform_of(const Resource& t, Canvas& cv, float w, float h, int depth =
 // In three dimensions, by rows, for a point as a row before it.
 struct Space {
     float f[16]{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    Space() = default;
+    Space(const Matrix& m) : f{m.a, m.b, 0, m.p, m.c, m.d, 0, m.q, 0, 0, 1, 0, m.x, m.y, 0, m.r} {}
+    static Space move(float x, float y, float z) {
+        Space o;
+        return o.f[12] = x, o.f[13] = y, o.f[14] = z, o;
+    }
+    static Space scale(float x, float y, float z) {
+        Space o;
+        return o.f[0] = x, o.f[5] = y, o.f[10] = z, o;
+    }
+    static Space nothing() {
+        Space o;
+        return std::fill(o.f, o.f + 16, 0.f), o;
+    }
+    // By an angle around an axis.
+    static Space turn(float r, float x, float y, float z) {
+        const float length = std::sqrt(x * x + y * y + z * z), c = std::cos(r), s = std::sin(r), k = 1 - c;
+        if (!(length > 0)) return nothing();
+        x /= length, y /= length, z /= length;
+        Space o;
+        const float rows[3][3]{{x * x * k + c, x * y * k + z * s, x * z * k - y * s},
+                               {x * y * k - z * s, y * y * k + c, y * z * k + x * s},
+                               {x * z * k + y * s, y * z * k - x * s, z * z * k + c}};
+        for (int i = 0; i < 9; ++i) o.f[i / 3 * 4 + i % 3] = rows[i / 3][i % 3];
+        return o;
+    }
     Space then(const Space& n) const {
         Space o;
         for (int i = 0; i < 16; ++i) {
@@ -1473,6 +1492,20 @@ struct Space {
         Matrix m{f[0], f[1], f[4], f[5], f[12], f[13], f[3], f[7], f[15]};
         if (m.p == 0 && m.q == 0 && m.r > 0) m = {m.a / m.r, m.b / m.r, m.c / m.r, m.d / m.r, m.x / m.r, m.y / m.r};
         return m;
+    }
+    // Whether one looks at the back of what is flat before it. What is only mirrored is seen from the front.
+    bool from_behind() const {
+        double all = 0;
+        for (int i = 0; i < 4; ++i) {  // along the row of z: the others, without its column i
+            double m[3][3];
+            for (int r = 0; r < 3; ++r)
+                for (int k = 0; k < 3; ++k) m[r][k] = f[(r < 2 ? r : 3) * 4 + k + (k >= i)];
+            const double d = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+                             m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+            all += (i % 2 ? -1 : 1) * double(f[8 + i]) * d;
+        }
+        const Matrix m{f[0], f[1], f[4], f[5], f[12], f[13], f[3], f[7], f[15]};
+        return all * double(m.det()) < 0;
     }
 };
 Space space_of(const Resource& t, Canvas& cv, float w, float h, int depth = 0) {
@@ -1488,14 +1521,18 @@ Space space_of(const Resource& t, Canvas& cv, float w, float h, int depth = 0) {
     switch (t.type) {
     case kMove3: o.f[12] = n(1), o.f[13] = n(2), o.f[14] = n(3); break;
     case kScale3: o.f[0] = n(1, 1), o.f[5] = n(2, 1), o.f[10] = n(3, 1), around(4); break;
-    case kTurn3: {
-        float x = n(2), y = n(3), z = n(4, 1);
-        const float long_ = std::sqrt(x * x + y * y + z * z), r = n(1) * 3.14159265f / 180, c = std::cos(r), s = std::sin(r), k = 1 - c;
-        if (!(long_ > 0)) return {{}};  // around nothing: nothing is seen
-        x /= long_, y /= long_, z /= long_;
-        o = {{x * x * k + c, x * y * k + z * s, x * z * k - y * s, 0, x * y * k - z * s, y * y * k + c, y * z * k + x * s, 0,
-              x * z * k + y * s, y * z * k - x * s, z * z * k + c, 0, 0, 0, 0, 1}};
-        around(5);
+    case kTurn3:
+        o = Space::turn(n(1) * 3.14159265f / 180, n(2), n(3), n(4, 1));  // around nothing: nothing is seen
+        if (o.f[15]) around(5);
+        break;
+    case kTransform: {
+        float anchor[2]{}, centre[3]{}, scale[3]{1, 1, 1}, axis[3]{0, 0, 1}, q[4]{0, 0, 0, 1};
+        t.vector(turn::Anchor, anchor), t.vector(turn::Centre, centre), t.vector(turn::Scale, scale), t.vector(turn::Axis, axis);
+        t.vector(turn::Matrix, o.f), t.vector(turn::Orientation, q);
+        o = o.then(Space::move(-anchor[0] * w - centre[0], -anchor[1] * h - centre[1], -centre[2])).then(Space::scale(scale[0], scale[1], scale[2]));
+        if (const float r = n(turn::Angle)) o = o.then(Space::turn(r, axis[0], axis[1], axis[2]));
+        if (const float s = std::hypot(q[0], q[1], q[2])) o = o.then(Space::turn(2 * std::atan2(s, q[3]), q[0], q[1], q[2]));
+        o = o.then(Space::move(centre[0], centre[1], centre[2]));
         break;
     }
     case kMatrix3:
@@ -1507,10 +1544,7 @@ Space space_of(const Resource& t, Canvas& cv, float w, float h, int depth = 0) {
             for (auto& one : l->second)
                 if (one) o = o.then(space_of(*one, cv, w, h, depth + 1));
         break;
-    default: {
-        const Matrix m = transform_of(t, cv, w, h);
-        o.f[0] = m.a, o.f[1] = m.b, o.f[4] = m.c, o.f[5] = m.d, o.f[12] = m.x, o.f[13] = m.y;
-    }
+    default: return transform_of(t, cv, w, h);
     }
     return o;
 }
@@ -1812,24 +1846,24 @@ std::shared_ptr<Filtered> filter_of(Canvas& cv, const Resource& r, const Matrix&
     return out->at.empty() ? nullptr : out;
 }
 
-// w and h: the size of the parent. each: a parent said that each of its pictures has the opacity by itself, and this is it.
-void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float h, Box clip, int depth, std::optional<float> each = {}) {
+// w and h: the size of the parent. It is flat on the screen, but not before: what is in a visual is where that is in space. each: a parent said that each of its pictures has the opacity by itself, and this is it.
+void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h, Box clip, int depth, std::optional<float> each = {}) {
     if (depth > 64 || !v.whole(vis::Visible, 1)) return;
-    float size[2]{}, share[2]{}, offset[2]{}, offset_share[2]{};
+    float size[2]{}, share[2]{}, offset[3]{}, offset_share[2]{};
     v.vector(vis::Size, size), v.vector(vis::SizeShare, share), v.vector(vis::Offset, offset), v.vector(vis::OffsetShare, offset_share);
     const float x = w * offset_share[0] + offset[0], y = h * offset_share[1] + offset[1];
     w = w * share[0] + size[0], h = h * share[1] + size[1];
-    Matrix m;
-    if (float f[16]; v.vector(vis::Matrix, f)) m = {f[0], f[1], f[4], f[5], f[12], f[13]};
-    else if (auto t = v.ref(vis::Transform)) m = transform_of(*t, cv, w, h);
-    m.x += x + cv.of(v, vis::OffsetX);
-    m.y += y + cv.of(v, vis::OffsetY);
-    m = m.then(parent);
+    Space space;
+    if (float f[16]; v.vector(vis::Matrix, f)) space = Matrix{f[0], f[1], f[4], f[5], f[12], f[13]};
+    else if (auto t = v.ref(vis::Transform)) space = space_of(*t, cv, w, h);
+    space = space.then(Space::move(x + cv.of(v, vis::OffsetX), y + cv.of(v, vis::OffsetY), offset[2])).then(parent);
+    Matrix m = space.flat();
     const auto outer = cv.cut;
-    const bool smooth = cv.smooth, soft = cv.soft;
+    const bool smooth = cv.smooth, soft = cv.soft, only_front = cv.only_front;
     if (const i32 i = static_cast<i32>(v.whole(vis::Interpolation, -1)); i == 0 || i == 1) cv.smooth = i;
     if (const i32 i = static_cast<i32>(v.whole(vis::Border, -1)); i == 0 || i == 1) cv.soft = !i;
-    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft; };
+    if (const i32 i = static_cast<i32>(v.whole(vis::FromBehind, -1)); i == 0 || i == 1) cv.only_front = i;
+    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft, cv.only_front = only_front; };
     float radii[8]{};
     if (Box b; v.vector(vis::ClipRect, b)) {
         cut(cv, b, radii, m, clip);
@@ -1846,27 +1880,33 @@ void visual(Canvas& cv, const Resource& v, const Matrix& parent, float w, float 
     auto e = v.ref(vis::Effect);
     if (e && e->type == kEffectGroup) opacity *= std::min(cv.of(*e, effect::Opacity, 1), 1.f), e = e->ref(effect::Transform);
     const bool filter = e && filter_type(e->type);
-    if (e && !filter) m = space_of(*e, cv, w, h).flat().then(m);
+    bool behind = space.from_behind();
+    if (e && !filter) {  // it is flat after that, and has a back only before
+        const Space by = space_of(*e, cv, w, h);
+        behind = by.then(space).from_behind();
+        space = Space(by.flat()).then(space), m = space.flat();
+    }
     if (opacity <= 0 || clip.empty()) return leave();
     const Box shown = clip;
     const auto within_this = cv.cut;
     if (filter) {  // all of what is in there counts, and it begins with a pixel
         clip = {0, 0, float(cv.w), float(cv.h)}, cv.cut = nullptr;
-        m.x = std::floor(m.x + .5f), m.y = std::floor(m.y + .5f);
+        space = space.then(Space::move(std::floor(m.x + .5f) - m.x, std::floor(m.y + .5f) - m.y, 0)), m = space.flat();
     }
     const i64 mode = static_cast<i32>(v.whole(vis::OpacityMode, -1));
     each = !filter && (mode == 1 || (mode != 0 && each)) ? std::optional(opacity) : std::nullopt;
     const float own = each.value_or(1);
     const size_t first = cv.all.size();
-    if (v.type == kSprite) {
+    const bool seen = !cv.only_front || !behind;
+    if (v.type == kSprite && seen) {
         Box in = moved({0, 0, w, h}, m);
         if (cv.soft && !on_pixels(in)) in = {in.l - .5f, in.t - .5f, in.r + .5f, in.b + .5f};
         in = within(clip, in);
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, own, v.whole(vis::Mode, 0) == kInvert);
     }
-    if (auto r = v.ref(vis::Content)) surface(cv, *r, kAll, kAll, m, clip, own);
+    if (auto r = v.ref(vis::Content); r && seen) surface(cv, *r, kAll, kAll, m, clip, own);
     for (auto& k : v.children)
-        if (k) visual(cv, *k, m, w, h, clip, depth + 1, each);
+        if (k) visual(cv, *k, space, w, h, clip, depth + 1, each);
     if (filter) {
         Rect group;
         for (size_t i = first; i < cv.all.size(); ++i) group = unite(group, cv.all[i].at);
@@ -2037,7 +2077,7 @@ bool Channel::draw() {
         if (sheet.size() < size_t(wide) * size_t(high)) sheet.resize(size_t(wide) * size_t(high));
         Canvas cv{sheet.data(), wide, high, display_clock()};
         cv.window = inside;
-        visual(cv, *root, {1, 0, 0, 1, float(around), float(around)}, float(cx), float(cy),
+        visual(cv, *root, Space::move(float(around), float(around), 0), float(cx), float(cy),
                {float(inside.left), float(inside.top), float(inside.right), float(inside.bottom)}, 0);
         moves |= cv.moves;
         const auto [before, first] = shown.try_emplace(hwnd);
