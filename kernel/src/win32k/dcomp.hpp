@@ -26,6 +26,7 @@ struct Frame {
     const u8* live = nullptr;
     u32 pitch = 0;
     bool opaque = false;  // alpha is to be ignored
+    bool rgba = false;    // red comes first, in a texture of that format
     u64 surface = 0, serial = 0;  // see Stamp; a texture that the program draws on has none, as it is another one each time
     Rect recent[4];               // where it is not like the one before, like that and the one before it...
     Stamp stamp() const { return {surface, serial, width, height}; }
