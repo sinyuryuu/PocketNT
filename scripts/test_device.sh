@@ -152,6 +152,7 @@ if command -v zig >/dev/null; then
     guest shorter
     guest assemblies tests/guest/src/assemblies.rc
     guest regfree -lole32 -loleaut32 -luuid tests/guest/src/regfree.rc
+    guest winrtclasses
     guest hotkeys -luser32
     guest idle -luser32
     guest clip -luser32
