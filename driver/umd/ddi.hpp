@@ -53,9 +53,21 @@ static_assert(kFunctions11_1 == 155 && kFunctions == 168);
 // program that asks for D3D11_CREATE_DEVICE_VIDEO_SUPPORT, as video players do.
 enum VideoFn {
     VideoDecoderProfileCount = 0, CheckVideoDecoderFormat = 2, VideoDecoderConfigCount = 3, VideoDecoderBufferTypeCount = 5,
-    CheckVideoProcessorFormat = 17, VideoProcessorCaps = 18, ContentProtectionCaps = 58, kVideoFunctions = 81,
-    QueryVideoCapabilities = 84, CheckVideoProcessorFormatConversion = 85, GetCryptoSessionPrivateDataSize = 93, kVideoFunctions2 = 94  // WDDM 2.0
+    CalcPrivateVideoProcessorEnumSize = 14, CreateVideoProcessorEnum, DestroyVideoProcessorEnum, CheckVideoProcessorFormat, VideoProcessorCaps,
+    VideoProcessorRateConversionCaps, VideoProcessorCustomRate, VideoProcessorFilterRange, CalcPrivateVideoProcessorSize, CreateVideoProcessor,
+    DestroyVideoProcessor, VpSetOutputTargetRect, VpSetOutputBackgroundColor, VpSetOutputColorSpace, VpSetOutputAlphaFillMode,
+    VpSetOutputConstriction, VpSetOutputStereoMode, VpSetOutputExtension, VpGetOutputExtension, VpSetStreamFrameFormat, VpSetStreamColorSpace,
+    VpSetStreamOutputRate, VpSetStreamSourceRect, VpSetStreamDestRect, VpSetStreamAlpha, VpSetStreamPalette, VpSetStreamPixelAspectRatio,
+    VpSetStreamLumaKey, VpSetStreamStereoFormat, VpSetStreamAutoProcessingMode, VpSetStreamFilter, VpSetStreamExtension, VpGetStreamExtension,
+    VideoProcessorBlt, CalcPrivateVideoProcessorInputViewSize = 51, CreateVideoProcessorInputView, DestroyVideoProcessorInputView,
+    CalcPrivateVideoProcessorOutputViewSize, CreateVideoProcessorOutputView, DestroyVideoProcessorOutputView, VideoProcessorInputViewHazard,
+    ContentProtectionCaps, VpSetStreamRotation = 79, kVideoFunctions = 81,
+    // WDDM 2.0
+    QueryVideoCapabilities = 84, CheckVideoProcessorFormatConversion, VpSetStreamMirror = 88, VpSetOutputColorSpace1, VpSetStreamColorSpace1,
+    VpSetOutputShaderUsage, VpGetBehaviorHints, GetCryptoSessionPrivateDataSize, kVideoFunctions2
 };
+static_assert(VideoProcessorCaps == 18 && VpSetStreamColorSpace == 34 && VideoProcessorBlt == 47 &&
+              ContentProtectionCaps == 58 && kVideoFunctions2 == 94);
 
 struct AdapterFuncs {  // D3D10_2DDI_ADAPTERFUNCS
     SIZE_T (WINAPI* CalcPrivateDeviceSize)(Handle adapter, const UINT* versions);

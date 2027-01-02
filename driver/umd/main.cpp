@@ -7,6 +7,7 @@
 #include "client.hpp"
 #include "ddi.hpp"
 #include "shared.hpp"
+#include "video_shaders.hpp"
 
 namespace {
 
@@ -134,6 +135,7 @@ struct Device {
     UINT vertex_stride, vertex_offset;
     Pace pace;
     u32 direct_slot;
+    struct VideoDrawing* video;  // what the video processors draw with
     u32 cur_shader[6];
     u32 cur_cb[6][16], cur_cb_off[6][16];
     u32 cur_srv[6][128];
@@ -495,7 +497,8 @@ void create_resource_in(Use& u, const CreateResourceArgs* a, Handle to) {
             }
         return;
     }
-    make_images(u, r, a->misc & 1 ? 0x28 : 0);
+    // A decoder's pictures are not said to be for shaders, and the video processor reads them.
+    make_images(u, r, (a->misc & 1 ? 0x28 : 0) | (planar(r.format) ? 8 : 0));
     if (a->data && r.samples == 1)
         for (u32 s = 0; s < r.mips * r.layers; ++s) upload(u, r, s, nullptr, a->data[s].memory, a->data[s].row, a->data[s].slice);
 }
@@ -1429,8 +1432,10 @@ void WINAPI counter_info(Handle, UINT* info) { info[0] = info[1] = 0, *reinterpr
 void WINAPI check_counter(Handle h, UINT, void*, UINT*, char*, UINT*, char*, UINT*, char*, UINT*) { dev(h).error(HRESULT(0x887B0002)); }
 void WINAPI deferred_sizes(Handle, UINT* n, void*) { *n = 0; }
 void WINAPI relocate(Handle, void*) {}
+void end_video(Device& d);
 void WINAPI destroy_device(Handle h) {
     Device& d = dev(h);
+    end_video(d);
     {
         Use u(d);
         auto& k = u.add<ContextCmd>(Op::Context);
@@ -1626,21 +1631,423 @@ HRESULT WINAPI reclaim(ReclaimArgs* a) {  // what was offered is still there: no
 
 // ---- video ----
 
-// The phone's GPU decodes and converts no video here, and says so: players then decode on the processor and draw the
-// pictures as textures. All they need for that is a device.
+// The phone's GPU decodes no video here, and says so: players then decode on the processor. But it scales their pictures, turns them
+// into the colours of the screen and lays them over each other, with shaders (video_shaders.hpp).
 HRESULT WINAPI no_video(Handle) { return E_NOTIMPL; }
 SIZE_T WINAPI small(Handle, const void*) { return 64; }
 void WINAPI no_profiles(Handle, UINT* n) { *n = 0; }
 void WINAPI no_decoder_format(Handle, const GUID*, UINT, BOOL* yes) { *yes = FALSE; }
 void WINAPI no_configs(Handle, const void*, UINT* n) { *n = 0; }
-void WINAPI no_processor_format(Handle, Handle, UINT, UINT* what) { *what = 0; }
-void WINAPI no_processor(Handle, Handle, UINT* caps) { memset(caps, 0, 9 * sizeof *caps); }
 HRESULT WINAPI no_protection(Handle, const GUID*, const GUID*, void*) { return HRESULT(0x8876087A); }
-
 void WINAPI no_capabilities(Handle, UINT, UINT size, void* data) { memset(data, 0, size); }
-struct ConversionArgs { UINT from, from_colors, to, to_colors; BOOL supported; };
-void WINAPI no_conversion(Handle, Handle, ConversionArgs* a) { a->supported = FALSE; }
 void WINAPI no_private_data(Handle, const GUID*, const GUID*, const GUID*, UINT* in, UINT* out) { *in = *out = 0; }
+
+// What numbers stand for which colour. Without a word about it, a picture of a video is BT.709 from 16 to 235 and any other is RGB from
+// 0 to 255; that is what real drivers take.
+struct Colors {
+    enum Standard : u8 { BT601, BT709, BT2020 } standard;
+    bool yuv, studio;
+    void weights(float& red, float& blue) const {
+        red = standard == BT601 ? 0.299f : standard == BT709 ? 0.2126f : 0.2627f;
+        blue = standard == BT601 ? 0.114f : standard == BT709 ? 0.0722f : 0.0593f;
+    }
+    // Each row: how much of the three numbers, and what is added. `deep`: pictures of 10 bits have them at the top of 16.
+    void to_rgb(float (*m)[4], bool deep) const {
+        const float low = studio ? 16 / 255.f : 0, high = studio ? 255 / 219.f : 1, wide = studio ? 255 / 112.f : 2, mid = 128 / 255.f;
+        float r, b;
+        weights(r, b);
+        const float g = 1 - r - b, part[3][3] = {{1, 0, 1 - r}, {1, -b * (1 - b) / g, -r * (1 - r) / g}, {1, 1 - b, 0}};
+        for (int i = 0; i < 3; ++i) {
+            if (!yuv) {
+                for (int k = 0; k < 4; ++k) m[i][k] = k == i ? high : k == 3 ? -low * high : 0;
+                continue;
+            }
+            m[i][0] = high, m[i][1] = part[i][1] * wide, m[i][2] = part[i][2] * wide;
+            m[i][3] = -low * high - mid * (m[i][1] + m[i][2]);
+            for (int k = 0; k < 3 && deep; ++k) m[i][k] *= 65535 / 65280.f;
+        }
+    }
+    void from_rgb(float (*m)[4], bool deep) const {
+        const float low = studio ? 16 / 255.f : 0, high = studio ? 219 / 255.f : 1, wide = studio ? 112 / 255.f : 0.5f, mid = 128 / 255.f;
+        float r, b;
+        weights(r, b);
+        const float y[3] = {r, 1 - r - b, b};
+        for (int i = 0; i < 3; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                if (!yuv) m[i][k] = i == k ? high : 0;
+                else if (i == 0) m[i][k] = y[k] * high;
+                else m[i][k] = ((k == (i == 1 ? 2 : 0) ? 1 : 0) - y[k]) / (1 - (i == 1 ? b : r)) * wide;
+            }
+            m[i][3] = yuv && i ? mid : low;
+            for (int k = 0; k < 4 && deep; ++k) m[i][k] *= 65280 / 65535.f;
+        }
+    }
+};
+void told_colors(UINT space, bool yuv, Colors& c) {  // a D3D11_1DDI_VIDEO_PROCESSOR_COLOR_SPACE
+    const UINT range = space >> 4 & 3;
+    c = yuv ? Colors{space & 4 ? Colors::BT709 : Colors::BT601, true, range != 2} : Colors{Colors::BT709, false, (space & 2) != 0};
+}
+// A DXGI_COLOR_SPACE_TYPE. False for those with another curve than that of the screens of today (HDR): what they say of primaries and
+// range still counts, as it does for real drivers, but the processor does not claim to convert them.
+bool told_colors1(UINT space, Colors& c) {
+    switch (space) {
+    case 0: c = {Colors::BT709, false, false}; return true;
+    case 2: case 20: c = {Colors::BT709, false, true}; return space == 2;
+    case 3: case 14: case 21: c = {Colors::BT2020, false, true}; return space == 3;
+    case 12: case 17: c = {Colors::BT2020, false, false}; return space == 17;
+    case 5: case 7: c = {Colors::BT601, true, false}; return true;
+    case 6: c = {Colors::BT601, true, true}; return true;
+    case 8: case 22: c = {Colors::BT709, true, true}; return space == 8;
+    case 9: c = {Colors::BT709, true, false}; return true;
+    case 10: case 13: case 15: case 16: case 18: case 23: case 24: c = {Colors::BT2020, true, true}; return space == 10;
+    case 11: case 19: c = {Colors::BT2020, true, false}; return space == 11;
+    default: c = {Colors::BT709, false, false}; return false;
+    }
+}
+
+u32 linear_format(u32 f) { return f == 27 || f == 29 ? 28 : f == 90 || f == 91 ? 87 : f == 93 ? 88 : f; }  // sRGB's numbers stay as they are
+struct VideoStream {
+    BOOL cut, placed, blended;
+    RECT from, to;
+    float alpha;
+    Colors rgb, yuv;  // the one for the picture's format counts
+    UINT turned;      // by 90 degrees each, clockwise, and mirrored after that
+    bool flip_x, flip_y;
+};
+constexpr UINT kStreams = 16;
+struct VideoProcessor {
+    BOOL limited;
+    RECT target;
+    BOOL back_yuv;
+    float back[4];
+    Colors rgb, yuv;
+    UINT fill, fill_stream;
+    VideoStream stream[kStreams];
+};
+struct VideoView {
+    Resource* of;
+    u32 sub, width, height;
+    bool two;
+    ViewObject plane[2];
+    bool copied;  // shaders cannot read the program's texture: they get a copy
+    Resource copy;
+};
+struct VideoDrawing {
+    Device d;  // drawing that the program does not see: with a context of its own
+    Numbered whole, picture, planes, plain, raster, sampler, blend[2][2];  // blended or not; with the alpha or without
+    Resource constants;
+};
+template <typename T>
+Handle handle(T& o) { return {&o}; }
+
+struct Constants {
+    float to_rgb[3][4], gamut[3][4], out_of[3][4], across[4], origin[4], within[4], colors[4], apart[4], alpha[4];
+};
+
+VideoDrawing& drawing(Handle h) {
+    static SRWLOCK making = SRWLOCK_INIT;  // threads may make views at the same time
+    struct Making {
+        Making() { AcquireSRWLockExclusive(&making); }
+        ~Making() { ReleaseSRWLockExclusive(&making); }
+    } one;
+    Device& d = dev(h);
+    if (d.video) return *d.video;
+    auto& v = *new VideoDrawing{};
+    v.d.client = d.client, v.d.runtime = d.runtime, v.d.core = d.core, v.d.callbacks = d.callbacks;
+    {
+        Locked l(*d.client);
+        v.d.context = d.client->new_id(Contexts);
+    }
+    const Handle own = handle(v.d);
+    create_shader(own, kWhole, handle(v.whole), {}, nullptr);
+    create_shader(own, kPicture, handle(v.picture), {}, nullptr);
+    create_shader(own, kPlanes, handle(v.planes), {}, nullptr);
+    create_shader(own, kPlain, handle(v.plain), {}, nullptr);
+    const RasterArgs raster{3, 1, FALSE, 0, 0, 0, TRUE, TRUE, FALSE, FALSE};  // solid, both sides, with a scissor
+    create_raster(own, &raster, handle(v.raster), {});
+    const SamplerArgs sampler{0x15, {3, 3, 3}, 0, 1, 1, {}, 0, 0};  // linear, and the edges go on
+    create_sampler(own, &sampler, handle(v.sampler), {});
+    for (int on = 0; on < 2; ++on)
+        for (int alpha = 0; alpha < 2; ++alpha) {
+            BlendArgs<TargetBlendArgs> b{};
+            b.target[0] = {on, 5, 6, 1, 2, 1, 1, u8(alpha ? 15 : 7)};  // by the source's alpha, which itself is written as it is
+            create_blend(own, &b, handle(v.blend[on][alpha]), {});
+        }
+    const MipInfo size{sizeof(Constants), 1, 1, sizeof(Constants), 1, 1};
+    CreateResourceArgs c{};
+    c.mips = &size, c.dimension = kBuffer, c.bind = 4, c.samples = c.levels = c.layers = 1;
+    {
+        Use u(v.d);
+        create_resource_in(u, &c, handle(v.constants));
+    }
+    d.video = &v;
+    return v;
+}
+void end_video(Device& d) {
+    if (!d.video) return;
+    auto& v = *d.video;
+    const Handle own = handle(v.d);
+    for (Numbered* s : {&v.whole, &v.picture, &v.planes, &v.plain}) destroy_small<Shaders, Op::DestroyShader>(own, handle(*s));
+    destroy_small<Rasters, Op::DestroyRaster>(own, handle(v.raster));
+    destroy_small<Samplers, Op::DestroySampler>(own, handle(v.sampler));
+    for (auto& b : v.blend)
+        for (auto& one : b) destroy_small<Blends, Op::DestroyBlend>(own, handle(one));
+    destroy_resource(own, handle(v.constants));
+    {
+        Use u(v.d);
+        auto& k = u.add<ContextCmd>(Op::Context);
+        k.id = v.d.context, k.end = 1;
+        u.c.push();
+        u.c.context = 0;
+        u.c.free_id(Contexts, v.d.context);
+    }
+    delete &v;
+    d.video = nullptr;
+}
+
+UINT processor_format(Handle h, UINT f) {  // 1: takes it, 2: makes it
+    switch (f) {
+    case 10: case 24: case 28: case 29: case 87: case 88: case 91: case 93: case 103: case 104: case 105: break;
+    default: return 0;
+    }
+    if (planar(f) && f != 103) return 0;  // Windows lets programs make pictures of 10 bits only when the driver says that it has them
+    UINT what = 3;
+    for (u32 n = 0; n < (planar(f) ? 2 : 1); ++n) {
+        UINT caps = 0;
+        format_support(h, planar(f) ? plane_format(f, n) : linear_format(f), &caps);
+        if (caps >> 31 || !(caps & 1)) return 0;
+        if (!(caps & 2)) what = 1;
+    }
+    return f == 10 ? what & 1 : what;
+}
+SIZE_T WINAPI size_processor(Handle, const void*) { return sizeof(VideoProcessor); }
+SIZE_T WINAPI size_video_view(Handle, const void*) { return sizeof(VideoView); }
+HRESULT WINAPI create_processor_enum(Handle, const void*, Handle, Handle) { return S_OK; }
+HRESULT WINAPI check_processor_format(Handle h, Handle, UINT f, UINT* what) { return *what = processor_format(h, f), S_OK; }
+HRESULT WINAPI processor_caps(Handle, Handle, UINT* caps) {
+    // Ranges and matrices of colours; backgrounds with an alpha, turned, blended and mirrored pictures. No filters for the looks, nothing
+    // for interlaced pictures. One way to change the rate (to leave it), and how many pictures at once.
+    const UINT what[9] = {4 | 8 | 16, 1 | 0x40 | 0x80 | 0x200, 0, 0, 0, 0, 1, kStreams, kStreams};
+    memcpy(caps, what, sizeof what);
+    return S_OK;
+}
+HRESULT WINAPI processor_rate_caps(Handle, Handle, UINT, UINT* caps) { return memset(caps, 0, 5 * sizeof *caps), S_OK; }
+HRESULT WINAPI no_custom_rate(Handle, Handle, UINT, UINT, void*) { return E_INVALIDARG; }
+HRESULT WINAPI no_filter_range(Handle, Handle, UINT, void* range) { return memset(range, 0, 16), E_INVALIDARG; }
+
+HRESULT WINAPI create_processor(Handle, const void*, Handle to, Handle) {
+    auto& p = *static_cast<VideoProcessor*>(to.p);
+    memset(static_cast<void*>(&p), 0, sizeof p);
+    p.back[3] = 1;
+    p.rgb = {Colors::BT709, false, false}, p.yuv = {Colors::BT709, true, true};
+    for (auto& s : p.stream) s.alpha = 1, s.rgb = p.rgb, s.yuv = p.yuv;
+    return S_OK;
+}
+struct VideoInputArgs { Handle resource, processor_enum; UINT fourcc, mip, layer, layers; };
+struct VideoOutputArgs { Handle resource, processor_enum; UINT mip, layer, layers; };
+void make_video_view(Handle h, VideoView& v, Resource& r, UINT mip, UINT layer, ViewKind kind) {
+    memset(static_cast<void*>(&v), 0, sizeof v);
+    const Handle own = handle(drawing(h).d);
+    v.of = &r, v.sub = layer * r.mips + mip, v.two = planar(r.format);
+    v.width = max_u(1, r.width >> mip), v.height = max_u(1, r.height >> mip);
+    Resource* from = &r;
+    if (kind == ViewKind::Texture && !v.two && !(r.bind & 8)) {
+        v.copied = true, from = &v.copy;
+        v.copy.format = r.format, v.copy.dimension = kTexture2D, v.copy.width = v.width, v.copy.height = v.height, v.copy.depth = 1;
+        v.copy.mips = v.copy.layers = v.copy.samples = 1, v.copy.bind = 8;
+        Use u(own);
+        make_images(u, v.copy, 0);
+        mip = layer = 0;
+    }
+    for (u32 n = 0; n < (v.two ? 2 : 1); ++n) {
+        const ViewArgs a{handle(*from), v.two ? plane_format(r.format, n) : linear_format(r.format), kTexture2D, {mip, layer, 1, 1}};
+        if (kind == ViewKind::Texture) create_view<ViewKind::Texture>(own, &a, handle(v.plane[n]), {});
+        else create_view<ViewKind::Target>(own, &a, handle(v.plane[n]), {});
+    }
+}
+HRESULT WINAPI create_video_input(Handle h, const VideoInputArgs* a, Handle to, Handle) {
+    make_video_view(h, *static_cast<VideoView*>(to.p), *static_cast<Resource*>(a->resource.p), a->mip, a->layer, ViewKind::Texture);
+    return S_OK;
+}
+HRESULT WINAPI create_video_output(Handle h, const VideoOutputArgs* a, Handle to, Handle) {
+    make_video_view(h, *static_cast<VideoView*>(to.p), *static_cast<Resource*>(a->resource.p), a->mip, a->layer, ViewKind::Target);
+    return S_OK;
+}
+void WINAPI destroy_video_view(Handle h, Handle o) {
+    auto& v = *static_cast<VideoView*>(o.p);
+    const Handle own = handle(drawing(h).d);
+    for (u32 n = 0; n < (v.two ? 2 : 1); ++n) destroy_view(own, handle(v.plane[n]));
+    if (v.copied) destroy_resource(own, handle(v.copy));
+}
+
+VideoProcessor& processor(Handle o) { return *static_cast<VideoProcessor*>(o.p); }
+void WINAPI vp_target(Handle, Handle p, BOOL on, const RECT* r) { if ((processor(p).limited = on && r)) processor(p).target = *r; }
+void WINAPI vp_background(Handle, Handle p, BOOL yuv, const float* c) { processor(p).back_yuv = yuv, memcpy(processor(p).back, c, 16); }
+void WINAPI vp_colors(Handle, Handle p, const UINT* space) { told_colors(*space, false, processor(p).rgb), told_colors(*space, true, processor(p).yuv); }
+void WINAPI vp_colors1(Handle, Handle p, UINT space) {
+    Colors c;
+    told_colors1(space, c);
+    (c.yuv ? processor(p).yuv : processor(p).rgb) = c;
+}
+void WINAPI vp_alpha_fill(Handle, Handle p, UINT mode, UINT stream) { processor(p).fill = mode, processor(p).fill_stream = stream; }
+VideoStream* stream(Handle p, UINT i) { return i < kStreams ? &processor(p).stream[i] : nullptr; }
+void WINAPI vp_stream_colors(Handle, Handle p, UINT i, const UINT* space) {
+    if (auto* s = stream(p, i)) told_colors(*space, false, s->rgb), told_colors(*space, true, s->yuv);
+}
+void WINAPI vp_stream_colors1(Handle, Handle p, UINT i, UINT space) {
+    Colors c;
+    told_colors1(space, c);
+    if (auto* s = stream(p, i)) (c.yuv ? s->yuv : s->rgb) = c;
+}
+void WINAPI vp_stream_source(Handle, Handle p, UINT i, BOOL on, const RECT* r) { if (auto* s = stream(p, i); s && (s->cut = on && r)) s->from = *r; }
+void WINAPI vp_stream_place(Handle, Handle p, UINT i, BOOL on, const RECT* r) { if (auto* s = stream(p, i); s && (s->placed = on && r)) s->to = *r; }
+void WINAPI vp_stream_alpha(Handle, Handle p, UINT i, BOOL on, float alpha) { if (auto* s = stream(p, i)) s->blended = on, s->alpha = on ? alpha : 1; }
+void WINAPI vp_stream_turn(Handle, Handle p, UINT i, BOOL on, UINT how) { if (auto* s = stream(p, i)) s->turned = on ? how & 3 : 0; }
+void WINAPI vp_stream_mirror(Handle, Handle p, UINT i, BOOL on, BOOL x, BOOL y) { if (auto* s = stream(p, i)) s->flip_x = on && x, s->flip_y = on && y; }
+HRESULT WINAPI vp_extension(Handle, Handle, const GUID*, UINT, void*) { return E_NOTIMPL; }
+HRESULT WINAPI vp_stream_extension(Handle, Handle, UINT, const GUID*, UINT, void*) { return E_NOTIMPL; }
+void WINAPI vp_hints(Handle, Handle, UINT, UINT, UINT, UINT, const void*, UINT* hints) { *hints = 0; }
+struct ConversionArgs { UINT from, from_colors, to, to_colors; BOOL supported; };
+HRESULT WINAPI check_conversion(Handle h, Handle, ConversionArgs* a) {
+    Colors from, to;
+    a->supported = told_colors1(a->from_colors, from) && told_colors1(a->to_colors, to) && processor_format(h, a->from) & 1 &&
+                   processor_format(h, a->to) & 2 &&
+                   from.yuv == planar(a->from) && to.yuv == planar(a->to);
+    return S_OK;
+}
+
+// The primaries of BT.2020 in those of BT.709, and back, in linear light (ITU-R BT.2087).
+constexpr float kFrom2020[3][3] = {{1.6605f, -0.5876f, -0.0728f}, {-0.1246f, 1.1329f, -0.0083f}, {-0.0182f, -0.1006f, 1.1187f}};
+constexpr float kTo2020[3][3] = {{0.6274f, 0.3293f, 0.0433f}, {0.0691f, 0.9195f, 0.0114f}, {0.0164f, 0.0880f, 0.8956f}};
+
+RECT both(const RECT& a, const RECT& b) {
+    RECT r{a.left > b.left ? a.left : b.left, a.top > b.top ? a.top : b.top,
+           a.right < b.right ? a.right : b.right, a.bottom < b.bottom ? a.bottom : b.bottom};
+    return r.right > r.left && r.bottom > r.top ? r : RECT{};
+}
+struct VideoStreamArgs {  // D3D11_1DDI_VIDEO_PROCESSOR_STREAM
+    BOOL enable;
+    UINT output, frame, past, future;
+    const Handle* past_surfaces;
+    Handle surface;
+    const Handle *future_surfaces, *past_right;
+    Handle right;
+    const Handle* future_right;
+};
+HRESULT WINAPI video_blt(Handle h, Handle hp, Handle hto, UINT, UINT count, const VideoStreamArgs* args) {
+    auto& p = processor(hp);
+    auto& to = *static_cast<VideoView*>(hto.p);
+    auto& v = drawing(h);
+    const Handle own = handle(v.d);
+    const RECT all{0, 0, LONG(to.width), LONG(to.height)}, limit = p.limited ? both(all, p.target) : all;
+    const Colors out = to.two ? p.yuv : p.rgb;
+    for (UINT i = 0; i < count && i < kStreams; ++i) {
+        if (!args[i].enable || !args[i].surface.p) continue;
+        if (auto& s = p.stream[i]; (s.placed && IsRectEmpty(&s.to)) || (s.cut && IsRectEmpty(&s.from))) return E_INVALIDARG;
+        if (auto& from = *static_cast<VideoView*>(args[i].surface.p); from.copied) {
+            Use u(own);
+            touch(u);
+            copy_part(u, from.copy, 0, 0, 0, 0, *from.of, from.sub, nullptr);
+        }
+    }
+    set_topology(own, 4);
+    set_raster(own, handle(v.raster));
+    set_shader<VS>(own, handle(v.whole));
+    Handle o = handle(v.sampler);
+    set_slots<Op::Samplers, PS>(own, 0, 1, &o);
+    o = handle(v.constants);
+    set_constants_range<PS>(own, 0, 1, &o, nullptr, nullptr);
+    for (u32 plane = 0; plane < (to.two ? 2 : 1); ++plane) {
+        const int part = plane ? 2 : 1;  // the plane of colours has a half of everything
+        Constants c{};
+        o = handle(to.plane[plane]);
+        set_targets(own, &o, 1, 0, {}, nullptr, nullptr, 0, 0, 0, 0);
+        const bool deep = to.two && to.of->format != 103;
+        auto rows = [&](const Colors& colors) {
+            float m[3][4];
+            colors.from_rgb(m, deep);
+            if (plane) memcpy(c.out_of[0], m[1], 32), memset(c.out_of[2], 0, 16);
+            else memcpy(c.out_of, m, sizeof m);
+        };
+        auto draw_in = [&](const RECT& place, const RECT& seen, Numbered& with, const Numbered& blend) {
+            const float view[1][6] = {{float(place.left) / part, float(place.top) / part, float(place.right - place.left) / part,
+                                       float(place.bottom - place.top) / part, 0, 1}};
+            const RECT cut{seen.left / part, seen.top / part, (seen.right + part - 1) / part, (seen.bottom + part - 1) / part};
+            if (cut.right <= cut.left || cut.bottom <= cut.top) return;
+            update(own, handle(v.constants), 0, nullptr, &c, 0, 0);
+            set_viewports(own, 1, 0, view);
+            set_scissors(own, 1, 0, &cut);
+            set_shader<PS>(own, handle(with));
+            set_blend(own, {const_cast<Numbered*>(&blend)}, nullptr, ~0u);
+            draw(own, 3, 0);
+        };
+        // The background, and the alpha of it all: 1, the background's, what was there before, or 1 where no picture with an alpha is.
+        float rgb[4] = {p.back[0], p.back[1], p.back[2], 1}, m[3][4];
+        if (p.back_yuv) {
+            (to.two ? out : p.yuv).to_rgb(m, false);
+            for (int i = 0; i < 3; ++i) rgb[i] = m[i][0] * p.back[0] + m[i][1] * p.back[1] + m[i][2] * p.back[2] + m[i][3];
+        }
+        rows(out);
+        for (auto& r : c.out_of) {
+            float sum = r[3];
+            for (int k = 0; k < 3; ++k) sum += r[k] * (rgb[k] < 0 ? 0 : rgb[k] > 1 ? 1 : rgb[k]);
+            r[3] = sum;
+        }
+        c.alpha[0] = p.fill == 1 ? p.back[3] : 1;
+        draw_in(limit, limit, v.plain, v.blend[0][p.fill != 2]);
+        rows(out);
+        for (UINT i = 0; i < count && i < kStreams; ++i) {
+            if (!args[i].enable || !args[i].surface.p) continue;
+            auto& s = p.stream[i];
+            auto& from = *static_cast<VideoView*>(args[i].surface.p);
+            const Colors in = from.two ? s.yuv : s.rgb;
+            in.to_rgb(c.to_rgb, from.two && from.of->format != 103);
+            memset(c.gamut, 0, sizeof c.gamut);
+            if ((in.standard == Colors::BT2020) != (out.standard == Colors::BT2020)) {
+                for (int k = 0; k < 3; ++k) memcpy(c.gamut[k], in.standard == Colors::BT2020 ? kFrom2020[k] : kTo2020[k], 12);
+                c.gamut[0][3] = 1;
+            }
+            const RECT whole{0, 0, LONG(from.width), LONG(from.height)}, cut = s.cut ? s.from : whole, place = s.placed ? s.to : all;
+            if (place.right <= place.left || place.bottom <= place.top || cut.right <= cut.left || cut.bottom <= cut.top) continue;
+            // From a point of the place, 0 to 1 each way, to one of the source: first mirrored, then turned back.
+            const float w = float(cut.right - cut.left), t = float(cut.bottom - cut.top);
+            float ox = s.flip_x ? 1 : 0, oy = s.flip_y ? 1 : 0, dx = s.flip_x ? -1 : 1, dy = s.flip_y ? -1 : 1;
+            float at[2], x[2], y[2];  // at the top left, and how much is added to the right and to the bottom
+            switch (s.turned) {
+            case 0: at[0] = ox, at[1] = oy, x[0] = dx, x[1] = 0, y[0] = 0, y[1] = dy; break;
+            case 1: at[0] = oy, at[1] = 1 - ox, x[0] = 0, x[1] = -dx, y[0] = dy, y[1] = 0; break;
+            case 2: at[0] = 1 - ox, at[1] = 1 - oy, x[0] = -dx, x[1] = 0, y[0] = 0, y[1] = -dy; break;
+            default: at[0] = 1 - oy, at[1] = ox, x[0] = 0, x[1] = dx, y[0] = -dy, y[1] = 0; break;
+            }
+            const float size[2] = {w, t}, wide = float(place.right - place.left) / part, high = float(place.bottom - place.top) / part;
+            c.colors[2] = 1;
+            for (int k = 0; k < 2; ++k) {
+                c.across[k] = x[k] * size[k], c.across[2 + k] = y[k] * size[k];
+                // Colours belong to the left two of four pixels.
+                c.origin[k] = float(k ? cut.top : cut.left) + at[k] * size[k] - (plane ? c.across[k] / wide / 4 : 0);
+                // A picture that gets smaller than a half would lose texels: it is read at four places.
+                auto apart = [&](float step) {
+                    const float n = step < 0 ? -step : step, off = n <= 1 ? 0 : n < 2 ? (n - 1) / 2 : n / 4;
+                    if (off > 0) c.colors[2] = 4;
+                    return step < 0 ? -off : off;
+                };
+                c.apart[k] = apart(c.across[k] / wide), c.apart[2 + k] = apart(c.across[2 + k] / high);
+            }
+            c.origin[2] = 1.f / float(from.width), c.origin[3] = 1.f / float(from.height);
+            c.within[0] = float(cut.left) + 0.5f, c.within[1] = float(cut.top) + 0.5f;
+            c.within[2] = float(cut.right) - 0.5f, c.within[3] = float(cut.bottom) - 0.5f;
+            c.colors[0] = 1.f / float((from.width + 1) / 2), c.colors[1] = 1.f / float((from.height + 1) / 2);
+            c.alpha[0] = s.alpha;
+            const Handle read[2] = {handle(from.plane[0]), from.two ? handle(from.plane[1]) : Handle{}};
+            set_slots<Op::Textures, PS>(own, 0, 2, read);
+            draw_in(place, both(place, limit), from.two ? v.planes : v.picture, v.blend[s.blended ? 1 : 0][p.fill == 3 && p.fill_stream == i]);
+        }
+    }
+    const Handle none[2] = {};
+    set_slots<Op::Textures, PS>(own, 0, 2, none);
+    set_targets(own, none, 0, 0, {}, nullptr, nullptr, 0, 0, 0, 0);
+    return S_OK;
+}
 
 struct VideoInput { BOOL relocate; void** funcs; };
 HRESULT WINAPI sub_object(Handle, UINT id, SIZE_T size, void* in, SIZE_T, void*) {
@@ -1650,16 +2057,55 @@ HRESULT WINAPI sub_object(Handle, UINT id, SIZE_T size, void* in, SIZE_T, void*)
     }
     void** t = static_cast<VideoInput*>(in)->funcs;
     for (int i = 0; i < (id == 3 ? kVideoFunctions2 : kVideoFunctions); ++i) t[i] = fn(no_video);
-    for (int i : {7, 14, 22, 48, 51, 54, 60, 71}) t[i] = fn(small);  // CalcPrivate...Size
+    for (int i : {7, int(CalcPrivateVideoProcessorEnumSize), 48, 60, 71}) t[i] = fn(small);  // CalcPrivate...Size
     t[VideoDecoderProfileCount] = fn(no_profiles);
     t[CheckVideoDecoderFormat] = fn(no_decoder_format);
     t[VideoDecoderConfigCount] = t[VideoDecoderBufferTypeCount] = fn(no_configs);
-    t[CheckVideoProcessorFormat] = fn(no_processor_format);
-    t[VideoProcessorCaps] = fn(no_processor);
     t[ContentProtectionCaps] = fn(no_protection);
+    t[CreateVideoProcessorEnum] = fn(create_processor_enum);
+    t[CheckVideoProcessorFormat] = fn(check_processor_format);
+    t[VideoProcessorCaps] = fn(processor_caps);
+    t[VideoProcessorRateConversionCaps] = fn(processor_rate_caps);
+    t[VideoProcessorCustomRate] = fn(no_custom_rate);
+    t[VideoProcessorFilterRange] = fn(no_filter_range);
+    t[CalcPrivateVideoProcessorSize] = fn(size_processor);
+    t[CreateVideoProcessor] = fn(create_processor);
+    t[DestroyVideoProcessorEnum] = t[DestroyVideoProcessor] = fn(nothing<Handle>);
+    t[VpSetOutputTargetRect] = fn(vp_target);
+    t[VpSetOutputBackgroundColor] = fn(vp_background);
+    t[VpSetOutputColorSpace] = fn(vp_colors);
+    t[VpSetOutputAlphaFillMode] = fn(vp_alpha_fill);
+    t[VpSetOutputConstriction] = fn(nothing<Handle, BOOL, SIZE>);
+    t[VpSetOutputStereoMode] = fn(nothing<Handle, BOOL>);
+    t[VpSetOutputExtension] = t[VpGetOutputExtension] = fn(vp_extension);
+    t[VpSetStreamFrameFormat] = fn(nothing<Handle, UINT, UINT>);
+    t[VpSetStreamColorSpace] = fn(vp_stream_colors);
+    t[VpSetStreamOutputRate] = fn(nothing<Handle, UINT, UINT, BOOL, const void*>);
+    t[VpSetStreamSourceRect] = fn(vp_stream_source);
+    t[VpSetStreamDestRect] = fn(vp_stream_place);
+    t[VpSetStreamAlpha] = fn(vp_stream_alpha);
+    t[VpSetStreamPalette] = fn(nothing<Handle, UINT, UINT, const void*>);
+    t[VpSetStreamPixelAspectRatio] = fn(nothing<Handle, UINT, BOOL, const void*, const void*>);
+    t[VpSetStreamLumaKey] = fn(nothing<Handle, UINT, BOOL, float, float>);
+    t[VpSetStreamStereoFormat] = fn(nothing<Handle, UINT, BOOL, UINT, BOOL, BOOL, UINT, INT>);
+    t[VpSetStreamAutoProcessingMode] = fn(nothing<Handle, UINT, BOOL>);
+    t[VpSetStreamFilter] = fn(nothing<Handle, UINT, UINT, BOOL, INT>);
+    t[VpSetStreamExtension] = t[VpGetStreamExtension] = fn(vp_stream_extension);
+    t[VideoProcessorBlt] = fn(video_blt);
+    t[CalcPrivateVideoProcessorInputViewSize] = t[CalcPrivateVideoProcessorOutputViewSize] = fn(size_video_view);
+    t[CreateVideoProcessorInputView] = fn(create_video_input);
+    t[CreateVideoProcessorOutputView] = fn(create_video_output);
+    t[DestroyVideoProcessorInputView] = t[DestroyVideoProcessorOutputView] = fn(destroy_video_view);
+    t[VideoProcessorInputViewHazard] = fn(nothing<Handle, Handle>);
+    t[VpSetStreamRotation] = fn(vp_stream_turn);
     if (id == 3) {
         t[QueryVideoCapabilities] = fn(no_capabilities);
-        t[CheckVideoProcessorFormatConversion] = fn(no_conversion);
+        t[CheckVideoProcessorFormatConversion] = fn(check_conversion);
+        t[VpSetStreamMirror] = fn(vp_stream_mirror);
+        t[VpSetOutputColorSpace1] = fn(vp_colors1);
+        t[VpSetStreamColorSpace1] = fn(vp_stream_colors1);
+        t[VpSetOutputShaderUsage] = fn(nothing<Handle, BOOL>);
+        t[VpGetBehaviorHints] = fn(vp_hints);
         t[GetCryptoSessionPrivateDataSize] = fn(no_private_data);
     }
     return S_OK;

@@ -1,0 +1,102 @@
+a video processor: 00000000
+more than one picture at once: yes, turned: yes, with an alpha: yes
+format 103: 00000000, in yes, out yes
+format 87: 00000000, in yes, out yes
+format 28: 00000000, in yes, out yes
+format 24: 00000000, in yes, out yes
+format 45: 00000000, in no, out no
+a picture of a video, nothing said about its colours (BT.709):
+  16 128 128: ff000000
+  235 128 128: ffffffff
+  126 128 128: ff808080
+  81 90 240: ffff1800
+  145 54 34: ff00d800
+  41 240 110: ff000fff
+  180 60 180: ffffb22f
+  60 128 200: ffb40d33
+BT.601:
+  16 128 128: ff000000
+  235 128 128: ffffffff
+  126 128 128: ff808080
+  81 90 240: fffe0000
+  145 54 34: ff00ff01
+  41 240 110: ff0000ff
+  180 60 180: ffffaf36
+  60 128 200: ffa60033
+BT.709 from 0 to 255:
+  16 128 128: ff101010
+  235 128 128: ffebebeb
+  126 128 128: ff7e7e7e
+  81 90 240: ffff240a
+  145 54 34: ff00cb08
+  41 240 110: ff0d1cf9
+  180 60 180: ffffa836
+  60 128 200: ffad1a3c
+the same, said the newer way:
+  81 90 240: ffff240a
+  145 54 34: ff00cb08
+a picture as it is:
+  top left: ff000000
+  top right: ffff0000
+  bottom left: ff00ff00
+  bottom right: ffffff00
+turned by 90 degrees:
+  top left: ff00ff00
+  top right: ff000000
+  bottom left: ffffff00
+  bottom right: ffff0000
+turned by 270 degrees:
+  top left: ffff0000
+  top right: ffffff00
+  bottom left: ff000000
+  bottom right: ff00ff00
+mirrored:
+  top left: ffff0000
+  top right: ff000000
+  bottom left: ffffff00
+  bottom right: ff00ff00
+only its red quarter:
+  top left: ffff0000
+  top right: ffff0000
+  bottom left: ffff0000
+  bottom right: ffff0000
+in the middle of a blue screen:
+  top left: ff0000ff
+  top right: ff0000ff
+  bottom left: ff0000ff
+  bottom right: ff0000ff
+  in the middle, at its left: ff000000
+  at its right: ffff0000
+the upper half of a red screen only:
+  top left: ff000000
+  top right: ff000000
+  bottom left: ffff0000
+  bottom right: ffff0000
+another over it:
+  top left: ff000000
+  top right: ffff0000
+  bottom left: ff00ff00
+  bottom right: ffffff00
+  the other's alpha does not count: ff0000ff
+another over all of it, at half:
+  top left: ff000040
+  top right: ff7f0080
+  bottom left: ff00bf40
+  bottom right: ff7f7f80
+no picture:
+  top left: ff000000
+  top right: ff000000
+  bottom left: ff000000
+  bottom right: ff000000
+into a picture of a video:
+  black: 00108080
+  red: 003f66f0
+  green: 00ad2a1a
+  yellow: 00db108a
+the third of four pictures in one texture:
+  top right: ffff0000
+  bottom left: ff00ff00
+the program's own target and viewport stay: yes
+the device is well: yes
+exit code 0
+[exit 0]

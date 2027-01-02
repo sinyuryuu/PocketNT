@@ -371,6 +371,7 @@ if command -v zig >/dev/null; then
     guest nomotion -ldwmapi -luser32 -lgdi32
     guest crossshare -ld3d11 -ldxgi -ldxguid
     guest rows -ld3d11
+    guest videoprocessor -ld3d11 -ldxguid -luuid
     guest gpumemory -ld3d11 -ldxguid -ladvapi32
     guest reopened -ld3d11 -ldxguid -ladvapi32
     guest released -ld3d11 -ld3dcompiler_47 -ladvapi32
