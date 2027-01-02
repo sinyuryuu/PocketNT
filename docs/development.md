@@ -254,6 +254,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
 | `gpumemory` | Graphics memory that a program took for many pictures at once goes back to the system when it needs little, and is there again when it needs much. That is the driver's own doing: Windows with an Intel GPU keeps it, but can swap it out |
+| `reopened` | A program that opens and closes Direct3D again and again has no more graphics memory than after the first time |
 | `released` | Buffers that a shader has read and that the program then releases, without ever flushing: their memory comes back, and the results are right |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
 | `ansiclip` | The UI font for ANSI captions and complete characters in a short text buffer; exercise double-byte boundaries on Chinese, Japanese or Korean Windows |
