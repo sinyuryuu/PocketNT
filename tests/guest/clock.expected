@@ -1,6 +1,8 @@
 a second is a second
 system time agrees, interrupt time agrees, ticks agree
 precise and coarse: near, near
+the precise system time: new each time, never back, as the counter
+the precise interrupt time: new each time, never back, as the counter
 went back 0 times
 a sleep without end lasts, and is woken by a call
 a zero sleep runs a call only when alertable
