@@ -111,6 +111,8 @@ private:
     void raw_outline(u16 g, std::vector<std::vector<Point>>& contours, int depth) const;
 };
 
+using Contours = std::vector<std::vector<FontFile::Point>>;
+
 // Glyph numbers from kLinkedGlyph up are of other fonts, for characters that the face lacks; they get them as they are met, and
 // mean the same in every font of the process.
 constexpr u16 kLinkedGlyph = 0x8000;
@@ -148,7 +150,17 @@ struct FontInstance {
     const Glyph& glyph_by_id(u16 id);
     const Glyph& glyph(u32 codepoint) { return glyph_by_id(glyph_id(codepoint)); }
     i32 advance(u32 codepoint) { return glyph(codepoint).advance; }
+    // The font that a glyph is from, with its number there.
+    LinkedGlyph glyph_source(u16 id) const;
+    // How wide it is at a size, without what makes it bold.
+    i32 advance_for(u16 id, i32 size) const;
+    // Its contours in pixels, y up, through a matrix as in MAT2: to 1/64, as Windows has them.
+    Contours outline(u16 id, const float m[4], bool bold) const;
 };
+
+// The picture of such contours for GetGlyphOutline, as small as they let it be: `alpha` is how many of `fine` x `fine` samples in a pixel are in
+// them. With `bold_x` or `bold_y` the same is added once more, so many pixels to the right or up. Without `draw` it is only how large.
+Glyph outline_picture(const Contours& contours, i32 fine, i32 bold_x, i32 bold_y, bool draw);
 
 // The instance for a LOGFONT (height as LOGFONT.lfHeight: negative = em height, positive =
 // cell height, 0 = default).

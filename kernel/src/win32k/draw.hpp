@@ -96,7 +96,7 @@ std::vector<Dc::Path::At> path_arc(Spot c, double rx, double ry, double from, do
 void path_text(Dc& d, FontInstance& f, Spot o, const float m[4], i32 pen, i32 base, i32 width, bool opaque, const char16_t* s, u32 n, const i32* dx,
                const i32* dy, bool glyphs);
 std::vector<Figure> widened(const std::vector<Figure>& figures, double h, u32 style, double miter);
-std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier);  // as GetGlyphOutline gives it
+std::string native_outline(const Contours& contours, bool bezier);  // as GetGlyphOutline gives it
 void select_clip(Dc& d, const Rects& r, u32 mode);  // RGN_*
 
 u64 new_region(Rects r);

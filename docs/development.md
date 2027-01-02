@@ -311,6 +311,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `fontcode` | Glyphs whose parts the instructions of their font put in place, with a font that the test makes: each kind of instruction, and programs with faults |
 | `slantedletters` | How far letters are slanted in a font without italic ones, and a contour that has control points of curves only, with a font that the test makes |
 | `glyphsides` | Where a glyph goes that starts elsewhere in `hmtx` than in its outline, alone and made of others, its widths, and text drawn with it |
+| `glyphoutline` | What GetGlyphOutline says: how large a glyph is, where it starts, its pictures and contours, also through a matrix and of a font that is turned, slanted or made bold, with a font that the test makes |
 | `addresses` | Code runs at every address below 4 GB that a program can have it at, in 32-bit programs too |
 | `resources` | Files opened only for their resources, also those for another processor, in 32-bit programs too |
 | `fontremoval` | Font files that a program adds and takes back: those of Windows stay, others go when they were taken back as often as they were added |

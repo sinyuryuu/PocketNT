@@ -130,6 +130,7 @@ void path_text(Dc& d, FontInstance& f, Spot o, const float m[4], i32 pen, i32 ba
     auto at = [&](double u, double v, u8 kind) { d.path->v.push_back({o.x + u * m[0] + v * m[2], o.y + u * m[1] + v * m[3], kind}); };
     auto bar = [&](i32 l, i32 t, i32 r, i32 b) { at(l, t, kMove), at(r, t, kLine), at(r, b, kLine), at(l, b, kLine | kClose); };
     if (opaque) bar(pen, base - f.ascent, pen + width, base + f.descent);
+    const float plain[4] = {1, 0, 0, 1};
     const i32 from = pen;
     for (u32 i = 0; i < n; ++i) {
         u32 cp = s[i];
@@ -137,7 +138,7 @@ void path_text(Dc& d, FontInstance& f, Spot o, const float m[4], i32 pen, i32 ba
         if (!glyphs && cp >= 0xD800 && cp < 0xDC00 && i + 1 < n) cp = 0x10000 + ((cp - 0xD800) << 10) + (s[++i] - 0xDC00);
         const u16 id = glyphs ? static_cast<u16>(cp) : f.glyph_id(cp);
         // As GetGlyphOutline gives it: of each contour its size, its kind and where it starts; then pieces of a kind, a count and points.
-        const std::string data = native_outline(f, id, 0, true);
+        const std::string data = native_outline(f.outline(id, plain, f.bold_synth), true);
         auto number = [&](size_t i) { i32 v; std::memcpy(&v, data.data() + i, 4); return v; };
         auto point = [&](size_t i, u8 kind) { at(pen + number(i) / 65536.0, base - number(i + 4) / 65536.0, kind); };
         for (size_t c = 0; c + 16 <= data.size();) {
