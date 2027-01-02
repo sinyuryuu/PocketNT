@@ -19,6 +19,12 @@ const std::string& fs_root();
 // The name as the folder `dir` of the host has it, whatever the case of its letters: one, or none. False if that takes a look at all.
 bool entry_named(const std::string& dir, const std::string& name, std::vector<std::string>& found);
 
+// A name of the host's, in or of the path `host`, as programs get it; and back. They differ on other drives than C:. What no name of
+// Windows can have (" * : < > ? \ |, control characters, and a space or a dot at the end) comes as the character 0xF000 above it, as
+// Cygwin has it. Marks that a Mac keeps beside their letters are put together with them, as Windows' programs write them.
+std::u16string shown_name(const std::string& host, const std::string& name);
+std::string host_name_of(const std::string& host, const std::u16string& name);
+
 struct Volume {
     char16_t letter;
     u32 number;  // of \Device\HarddiskVolume, and the end of the volume's name

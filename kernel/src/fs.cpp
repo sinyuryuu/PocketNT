@@ -1,4 +1,5 @@
 #include "fs.hpp"
+#include "compositions.hpp"
 #include "image.hpp"
 #include "log.hpp"
 #include "spawn.hpp"
@@ -89,6 +90,61 @@ static bool starts_with_i(const std::u16string& s, const std::u16string& prefix)
     return s.size() >= prefix.size() && ieq(s.substr(0, prefix.size()), prefix);
 }
 
+enum class Names { Same, Escaped, Composed };
+static Names names_in(const std::string& host) {
+    static const bool mac = host_name() == "Mac";
+    const Volume* v = volume_of(host);
+    return !v || v->letter == u'C' ? Names::Same : mac ? Names::Composed : Names::Escaped;
+}
+
+static bool no_name_has(char16_t c, bool last) {
+    return (c && c < 32) || std::u16string_view(u"\"*:<>?\\|").find(c) != std::u16string_view::npos || (last && (c == u' ' || c == u'.'));
+}
+
+// A letter and the marks after it as one character, where there is one.
+static std::u16string composed(const std::u16string& s) {
+    std::u16string out;
+    for (const char16_t c : s) {
+        if (!out.empty() && c >= 0x300) {
+            char16_t& a = out.back();
+            if (a >= 0x1100 && a < 0x1113 && c >= 0x1161 && c < 0x1176) {  // Korean: the first consonant and the vowel
+                a = static_cast<char16_t>(0xAC00 + ((a - 0x1100) * 21 + (c - 0x1161)) * 28);
+                continue;
+            }
+            if (a >= 0xAC00 && a < 0xD7A4 && (a - 0xAC00) % 28 == 0 && c > 0x11A7 && c < 0x11C3) {  // and the last one
+                a = static_cast<char16_t>(a + (c - 0x11A7));
+                continue;
+            }
+            const auto* it = std::lower_bound(std::begin(kCompositions), std::end(kCompositions), std::pair(a, c),
+                                              [](const char16_t (&k)[3], const auto& want) { return std::pair(k[0], k[1]) < want; });
+            if (it != std::end(kCompositions) && (*it)[0] == a && (*it)[1] == c) {
+                a = (*it)[2];
+                continue;
+            }
+        }
+        out += c;
+    }
+    return out;
+}
+
+static std::u16string shown(Names how, const std::string& name) {
+    std::u16string w = widen(name);
+    if (how == Names::Same || name == "." || name == "..") return w;
+    for (size_t i = 0; i < w.size(); ++i)
+        if (no_name_has(w[i], i + 1 == w.size())) w[i] = static_cast<char16_t>(0xF000 + w[i]);
+    return how == Names::Composed ? composed(w) : w;
+}
+std::u16string shown_name(const std::string& host, const std::string& name) { return shown(names_in(host), name); }
+
+static std::string hosts(Names how, std::u16string name) {
+    const std::string as_it_is = narrow(name);
+    if (how != Names::Same)
+        for (size_t i = 0; i < name.size(); ++i)
+            if (name[i] > 0xF000 && name[i] < 0xF080 && no_name_has(name[i] - 0xF000, i + 1 == name.size())) name[i] = static_cast<char16_t>(name[i] - 0xF000);
+    return name == u"." || name == u".." ? as_it_is : narrow(name);  // no way out of the folder
+}
+std::string host_name_of(const std::string& host, const std::u16string& name) { return hosts(names_in(host), name); }
+
 // A name as the cache has it for finding: the same whatever the case of its letters. Most names are ASCII, and need no detour.
 static std::string fold_name(std::string_view s) {
     std::string out(s);
@@ -117,10 +173,12 @@ struct Listing {
     bool settled = false;  // read long enough after the last change to have it all
     bool twins = false;    // there are names that differ in case only
     int watch = -1;
+    Names how = Names::Same;
     std::unordered_map<std::string, std::string> names;  // folded, and as they are
 
+    std::string key(const std::string& name) const { return how == Names::Same ? fold_name(name) : fold_name(narrow(shown(how, name))); }
     void add(const char* name) {
-        auto [it, fresh] = names.emplace(fold_name(name), name);
+        auto [it, fresh] = names.emplace(key(name), name);
         if (!fresh && it->second != name) twins = true;
     }
     bool read(const char* dir) {
@@ -169,7 +227,7 @@ static void hear_changes() {
             } else if (l.twins) {
                 unwatch(l);
             } else {
-                l.names.erase(fold_name(e->name));
+                l.names.erase(l.key(e->name));
             }
         }
     }
@@ -178,7 +236,6 @@ static void hear_changes() {
 // Finds the entry of dir whose name matches comp case-insensitively.
 static bool find_entry(const std::string& dir, const struct stat& sb, const std::string& comp, std::string& out) {
     const char* path = dir.empty() ? "/" : dir.c_str();
-    std::string want = fold_name(comp);
     std::lock_guard lk(g_listings_mu);
     hear_changes();
     if (g_listings.size() > 512) {
@@ -186,6 +243,7 @@ static bool find_entry(const std::string& dir, const struct stat& sb, const std:
         g_listings.clear();
     }
     Listing& l = g_listings[dir];
+    l.how = names_in(dir);
     if (l.watch >= 0 && (l.dev != sb.st_dev || l.ino != sb.st_ino)) unwatch(l);  // another directory by that name
     if (l.watch < 0 && (!l.settled || l.changed.tv_sec != sb.st_mtim.tv_sec || l.changed.tv_nsec != sb.st_mtim.tv_nsec)) {
         // The watch comes first: what happens while the directory is read is then heard after it.
@@ -211,7 +269,7 @@ static bool find_entry(const std::string& dir, const struct stat& sb, const std:
             return false;
         }
     }
-    auto it = l.names.find(want);
+    auto it = l.names.find(l.key(comp));
     if (it == l.names.end()) return false;
     out = it->second;
     return true;
@@ -369,10 +427,11 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
 
     // Let the host walk the whole path once when the spelling matches. On a miss
     // we still need to resolve case and distinguish a missing leaf from a missing parent.
+    const Names how = names_in(volume->host);
     std::string cur = volume->host == "/" && !comps.empty() ? "" : volume->host;
     for (const auto& comp : comps) {
         cur += '/';
-        cur += narrow(comp);
+        cur += hosts(how, comp);
     }
     if (cur.empty()) cur = "/";
     struct stat local;
@@ -387,7 +446,7 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
         bool have_parent = stat(dir.empty() ? "/" : dir.c_str(), &parent) == 0;
         if (!have_parent) cur = volume->host;
         for (size_t k = have_parent ? comps.size() - 1 : 0; k < comps.size(); ++k) {
-            std::string name = narrow(comps[k]);
+            std::string name = hosts(how, comps[k]);
             if (!have_parent) {
                 dir = cur == "/" ? "" : cur;
                 cur = dir + "/" + name;
@@ -397,6 +456,9 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
             }
             std::string real;
             if (!have_parent || !find_entry(dir, parent, name, real)) {
+                // A phone's shared storage takes none of these characters: there the name stays as Windows has it.
+                if (how == Names::Escaped && have_parent)
+                    if (std::string plain = narrow(comps[k]); plain != name && !on_disk(dir.c_str())) cur = dir + "/" + plain;
                 out.host = std::move(cur);
                 out.parent_exists = k + 1 == comps.size();
                 // Not "not found": of a name with * cmd's copy looks for the files only after this answer.
@@ -520,10 +582,14 @@ std::u16string host_to_dos(const std::string& host) {
     if (!v) return {};
     std::string rel = host.substr(v->host.size());
     std::u16string out = v->drive();
-    std::u16string w = widen(rel);
-    for (auto& c : w)
-        if (c == u'/') c = u'\\';
-    out += w.empty() ? u"\\" : w;
+    const Names how = names_in(host);
+    for (size_t at = 0; at < rel.size();) {
+        const size_t end = std::min(rel.find('/', at), rel.size());
+        out += shown(how, rel.substr(at, end - at));
+        if (end < rel.size()) out += u'\\';
+        at = end + 1;
+    }
+    if (rel.empty()) out += u'\\';
     return out;
 }
 
