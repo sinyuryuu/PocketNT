@@ -89,6 +89,10 @@ END
     sleep 1; tell paste && until_line '^clipboard ansi ' 3 && grep -qxF "clipboard $(cat "$work/ansi.txt")" "$work/out" || { grep '^clipboard' "$work/out"; cat "$work/ansi.txt"; return 1; }
     tell quit; ends 20
 }
+styled() {  # text of the Mac keeps its fonts when Windows has had it, too
+    start && notepad && tell styled bold text && tell front && sleep 1 && tell types && until_line '^types .*public.rtf' 3 && tell key 9 1048576 v && sleep 1 || return
+    save_as 'C:\b.txt'; tell quit; ends 20 && [ "$(now_in 'type C:\b.txt')" = "bold text" ]
+}
 size() {  # the desktop has the size of the window, also after nobody has seen it for a while
     start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
         sleep 1 && tell save "$work/size.png" && until_line 'save ok' && [ "$(sips -g pixelWidth -g pixelHeight "$work/size.png" | awk '/pixel/ { print $2 }' | xargs)" = "1800 1300" ] && tell quit && ends 20
@@ -133,7 +137,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi half size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi half styled size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else
