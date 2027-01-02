@@ -84,8 +84,8 @@ u64 users_logon() {
 }
 const Logon* logon_of(const Token& t) { return t.logon ? logons().all[t.logon] : nullptr; }
 u32 add_logon(u64 id, const std::vector<Group>& g) {
+    Logons& l = logons();  // before the lock: whoever makes it takes the user lock
     ke::Guard lk;
-    Logons& l = logons();
     u32 n = l.count;
     for (u32 i = 1; i < n; ++i)
         if (l.all[i]->id == id && std::equal(g.begin(), g.end(), l.all[i]->groups.begin(), l.all[i]->groups.end())) return i;
