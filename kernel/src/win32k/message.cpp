@@ -1409,12 +1409,12 @@ bool needs_its_sender(u32 msg) {
         if (msg <= r[1]) return msg >= r[0];
     return false;
 }
-// A message with a pointer that means nothing in the window's process.
-static bool points(Window* w, u32 msg, u64 lp) { return lp && !in_session(lp) && w->pid != current_pid() && needs_its_sender(msg); }
+// WM_USER and WM_APP messages mean something else to each window. Windows says that it has sent them to all, and nobody gets them.
+bool means_its_own(u32 msg) { return msg >= 0x400 && msg < 0xC000; }
 
 static void post_to_all(u32 msg, u64 wp, u64 lp) {
     for (Window* w = desktop()->first_child(); w; w = w->next())
-        if (!points(w, msg, lp)) post_message(w, msg, wp, lp);
+        post_message(w, msg, wp, lp);
 }
 void tell_of_devices() {
     if (!session_has(SLOT_WINDOWS)) return;
@@ -1425,13 +1425,13 @@ void tell_of_devices() {
 // NtUserPostMessage(hwnd, msg, wParam, lParam)
 NTSYS(NtUserPostMessage) {
     u64 h = c.arg(0);
-    if (h == 0xFFFF) {  // HWND_BROADCAST
-        post_to_all(c.arg32(1), c.arg(2), c.arg(3));
-        return 1;
-    }
     if (needs_its_sender(c.arg32(1))) {
         set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
         return 0;
+    }
+    if (h == 0xFFFF) {  // HWND_BROADCAST
+        if (!means_its_own(c.arg32(1))) post_to_all(c.arg32(1), c.arg(2), c.arg(3));
+        return 1;
     }
     if (!h) {
         post_thread_message(w32(c).tid, c.arg32(1), c.arg(2), c.arg(3));
