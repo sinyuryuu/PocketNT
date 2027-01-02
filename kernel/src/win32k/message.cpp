@@ -270,8 +270,11 @@ void find_narrow_procedures() {
     if (!g_pfn_a || !g_pfn_w) return;
     // The same addresses: the 32-bit ntdll.dll is at the same place in every process, and nobody else reads these.
     const u64 psi = server_info();
-    std::memcpy(gp<void>(psi + srv::apfnClientA), gp<void>(g_pfn_a), 24 * 8);
-    std::memcpy(gp<void>(psi + srv::apfnClientW), gp<void>(g_pfn_w), 24 * 8);
+    // What user32 finds in these it takes for both kinds of program, and does not ask for the other's: on Windows that is so for DefWindowProc alone.
+    for (u32 i : {1, 4, 5}) {
+        *gp<u64>(psi + srv::apfnClientA + 8 * i) = *gp<u64>(g_pfn_a + 8 * i);
+        *gp<u64>(psi + srv::apfnClientW + 8 * i) = *gp<u64>(g_pfn_w + 8 * i);
+    }
     std::memcpy(gp<void>(psi + srv::apfnClientWorker), gp<void>(g_pfn_w + 24 * 8), 11 * 8);
     std::memcpy(gp<void>(psi + srv::apfnClientNtdll), gp<void>(g_pfn_w + 24 * 8), 18 * 8);
 }
