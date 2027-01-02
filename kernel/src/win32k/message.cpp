@@ -890,6 +890,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     Input& in = input_state();
     const bool wheel = m.message == 0x20A || m.message == 0x20E;
     const u32 held = m.wParam & 0x73;
+    u64 to_activate = 0;  // after the sink has heard of the press; not as by the mouse, and also a window that says it does not want to be
     if (in.sink_held && !held && m.message == 0x200) in.sink_held = false;  // where it was let go, nobody said
     if (in.sink_held && window(in.sink.hwnd)) {
         m.sink = in.sink;
@@ -901,8 +902,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
         leave_sink(&m);
         if (held && m.message != 0x200) {
             in.sink = m.sink, in.sink_held = true;
-            Window* t = w->top();
-            if (!(t->exstyle() & 0x08000000 /*WS_EX_NOACTIVATE*/) && (q.active != t->hwnd || foreground_thread() != q.tid)) activate(&c, t, true);
+            if (const u64 t = w->top()->hwnd; q.active != t || foreground_thread() != q.tid) to_activate = t;
         }
     }
     Window* to = window(m.sink.hwnd);
@@ -923,6 +923,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && !o.input.back().told && o.input.back().sink.hwnd == to->hwnd && (o.input.back().still || !m.still)) m.left = o.input.back().left, o.input.back() = m;
     else o.input.push_back(m);
     o.notify(m.message == 0x200 ? 0x2 : 0x4);
+    if (to_activate) activate(&c, window(to_activate));
     return true;
 }
 
