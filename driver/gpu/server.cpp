@@ -3567,7 +3567,7 @@ void hold_less() {
 
 // Adreno's drivers copy between an image that may have views of other formats and one that may not, and between the latter and a buffer,
 // by way of a picture of their own, as large as the image however small the part is. It stays until the command buffer is reset: with
-// 40 updates of a screen in each submission that was 400 MB, six times over. Here those without are the pairs of create_image.
+// 40 updates of a screen in each submission that was 400 MB, and up to six are on their way. Here those without are the pairs of create_image.
 void holds_copy(const Image& im) {
     if (!im.other) return;
     if (g_now->held > 32u << 20) flush(g_flushed);  // no waiting: start_submission lets no more than six be on their way
