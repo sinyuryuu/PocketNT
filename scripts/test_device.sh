@@ -118,6 +118,7 @@ if command -v zig >/dev/null; then
     guest hover -luser32
     guest clockticks -lwinmm -lws2_32 -luser32 -lntdll
     guest windowtimers -luser32 -lwinmm
+    guest settings -luser32 -ladvapi32
     guest setcursor -luser32
     guest captionbuttons -luser32
     guest framepointers -luser32

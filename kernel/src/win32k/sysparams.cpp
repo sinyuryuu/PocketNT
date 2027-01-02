@@ -155,14 +155,21 @@ void fill_server_brushes(u64 psi, const std::function<u64(u32)>& make) {
 // NtUserGetSysColorBrush... are client-side. NtUserSetSysColors: accepted, not kept.
 NTSYS(NtUserSetSysColors) { return 1; }
 
-// NtUserSystemParametersInfo(action, uiParam, pvParam, fWinIni)
-// A number that Control Panel\\Desktop has as text.
-static u32 desktop_number(const char16_t* name, u32 without) {
-    std::shared_ptr<RegNode> key;
-    const RegValue* v = nt_success(reg_open(kDesktopKey, false, key)) && key ? reg_value(*key, name) : nullptr;
+// A number below the person's Control Panel, which is there as text or as a number.
+static u32 person_number(const char16_t* key, const char16_t* name, u32 without) {
+    constexpr char16_t kPanel[] = u"\\REGISTRY\\USER\\S-1-5-21-1385281523-3014575127-2380912836-1000\\Control Panel\\";
+    std::shared_ptr<RegNode> node;
+    RegistryLock lock;
+    const RegValue* v = nt_success(reg_open(std::u16string(kPanel) + key, false, node)) && node ? reg_value(*node, name) : nullptr;
     if (!v || v->data.size() < 4) return without;
+    if (v->type == reg::REG_DWORD) {
+        u32 n;
+        std::memcpy(&n, v->data.data(), 4);
+        return n;
+    }
     std::string text;
     for (size_t i = 0; i + 1 < v->data.size() && v->data[i]; i += 2) text += static_cast<char>(v->data[i]);
+    if (text == "yes" || text == "Yes") return 1;
     char* end;
     const long n = std::strtol(text.c_str(), &end, 10);
     return end == text.c_str() ? without : static_cast<u32>(n);
@@ -178,6 +185,114 @@ bool transparency_effects() {
     return !v || v->data.size() < 4 || v->data[0] || v->data[1] || v->data[2] || v->data[3];
 }
 
+// How long the mouse rests on a window before that is told, for a program that does not say how long.
+u32 mouse_hover_time() { return person_number(u"Mouse", u"MouseHoverTime", 400); }
+
+// The settings that are one number: where the person's registry has it, if it does, and what it is without that. The last ones (from
+// SPI_GETMOUSEDOCKTHRESHOLD on, without a name) are what Windows 11 says at 96 DPI.
+struct Setting {
+    u32 action;
+    const char16_t* key;
+    const char16_t* name;
+    u32 without;
+    bool yes_or_no = false;
+};
+constexpr Setting kSettings[] = {
+    {0x01, u"Sound", u"Beep", 1, true},                        // SPI_GETBEEP
+    {0x05, nullptr, nullptr, 1},                               // SPI_GETBORDER
+    {0x0a, u"Keyboard", u"KeyboardSpeed", 31},                 // SPI_GETKEYBOARDSPEED
+    {0x0e, u"Desktop", u"ScreenSaveTimeOut", 0},               // SPI_GETSCREENSAVETIMEOUT
+    {0x10, nullptr, nullptr, 0},                               // SPI_GETSCREENSAVEACTIVE: there is no screen saver
+    {0x16, u"Keyboard", u"KeyboardDelay", 1},                  // SPI_GETKEYBOARDDELAY
+    {0x19, u"Desktop\\WindowMetrics", u"IconTitleWrap", 1, true},  // SPI_GETICONTITLEWRAP
+    {0x1b, nullptr, nullptr, 0},                               // SPI_GETMENUDROPALIGNMENT
+    {0x23, nullptr, nullptr, 1},                               // SPI_GETFASTTASKSWITCH
+    {0x26, u"Desktop", u"DragFullWindows", 1, true},           // SPI_GETDRAGFULLWINDOWS
+    {0x38, u"Accessibility\\ShowSounds", u"On", 0, true},      // SPI_GETSHOWSOUNDS
+    {0x44, u"Accessibility\\Keyboard Preference", u"On", 0, true},  // SPI_GETKEYBOARDPREF
+    {0x46, u"Accessibility\\Blind Access", u"On", 0, true},    // SPI_GETSCREENREADER
+    {0x4a, u"Desktop", u"FontSmoothing", 1, true},             // SPI_GETFONTSMOOTHING
+    {0x4f, nullptr, nullptr, 0},                               // SPI_GETLOWPOWERTIMEOUT
+    {0x50, nullptr, nullptr, 0},                               // SPI_GETPOWEROFFTIMEOUT
+    {0x53, nullptr, nullptr, 0},                               // SPI_GETLOWPOWERACTIVE
+    {0x54, nullptr, nullptr, 0},                               // SPI_GETPOWEROFFACTIVE
+    {0x5e, u"Mouse", u"MouseTrails", 0},                       // SPI_GETMOUSETRAILS
+    {0x5f, u"Mouse", u"SnapToDefaultButton", 0, true},         // SPI_GETSNAPTODEFBUTTON
+    {0x62, u"Mouse", u"MouseHoverWidth", 4},                   // SPI_GETMOUSEHOVERWIDTH
+    {0x64, u"Mouse", u"MouseHoverHeight", 4},                  // SPI_GETMOUSEHOVERHEIGHT
+    {0x66, u"Mouse", u"MouseHoverTime", 400},                  // SPI_GETMOUSEHOVERTIME
+    {0x68, u"Desktop", u"WheelScrollLines", 3},                // SPI_GETWHEELSCROLLLINES
+    {0x6a, u"Desktop", u"MenuShowDelay", 400},                 // SPI_GETMENUSHOWDELAY
+    {0x6c, u"Desktop", u"WheelScrollChars", 3},                // SPI_GETWHEELSCROLLCHARS
+    {0x6e, nullptr, nullptr, 1},                               // SPI_GETSHOWIMEUI
+    {0x70, u"Mouse", u"MouseSensitivity", 10},                 // SPI_GETMOUSESPEED
+    {0x72, nullptr, nullptr, 0},                               // SPI_GETSCREENSAVERRUNNING
+    {0x76, u"Desktop", u"ScreenSaverIsSecure", 0, true},       // SPI_GETSCREENSAVESECURE
+    {0x78, u"Desktop", u"HungAppTimeout", 5000},               // SPI_GETHUNGAPPTIMEOUT
+    {0x7a, u"Desktop", u"WaitToKillAppTimeout", 5000},         // SPI_GETWAITTOKILLTIMEOUT
+    {0x7c, nullptr, nullptr, 5000},                            // SPI_GETWAITTOKILLSERVICETIMEOUT
+    {0x82, u"Desktop", u"WindowArrangementActive", 1, true},   // SPI_GETWINARRANGING
+    {0x8c, u"Desktop", u"DragFromMaximize", 1, true},          // SPI_GETDRAGFROMMAXIMIZE
+    {0x8e, u"Desktop", u"SnapSizing", 1, true},                // SPI_GETSNAPSIZING
+    {0x90, u"Desktop", u"DockMoving", 1, true},                // SPI_GETDOCKMOVING
+    {0x9e, nullptr, nullptr, 0},                               // SPI_GETLOGICALDPIOVERRIDE
+    {0x2000, u"Desktop", u"ForegroundLockTimeout", 200000},    // SPI_GETFOREGROUNDLOCKTIMEOUT
+    {0x2002, u"Desktop", u"ActiveWndTrkTimeout", 0},           // SPI_GETACTIVEWNDTRKTIMEOUT
+    {0x2004, u"Desktop", u"ForegroundFlashCount", 7},          // SPI_GETFOREGROUNDFLASHCOUNT
+    {0x2006, u"Desktop", u"CaretWidth", 1},                    // SPI_GETCARETWIDTH
+    {0x2008, u"Desktop", u"ClickLockTime", 1200},              // SPI_GETMOUSECLICKLOCKTIME
+    {0x200a, u"Desktop", u"FontSmoothingType", 2},             // SPI_GETFONTSMOOTHINGTYPE
+    {0x200c, nullptr, nullptr, 1200},                          // SPI_GETFONTSMOOTHINGCONTRAST
+    {0x200e, u"Desktop", u"FocusBorderWidth", 1},              // SPI_GETFOCUSBORDERWIDTH
+    {0x2010, u"Desktop", u"FocusBorderHeight", 1},             // SPI_GETFOCUSBORDERHEIGHT
+    {0x2012, u"Desktop", u"FontSmoothingOrientation", 1},      // SPI_GETFONTSMOOTHINGORIENTATION
+    {0x2014, nullptr, nullptr, 0},                             // SPI_GETMINIMUMHITRADIUS
+    {0x2016, u"Accessibility", u"MessageDuration", 5},         // SPI_GETMESSAGEDURATION
+    {0x201c, u"Desktop", u"MouseWheelRouting", 2},             // SPI_GETMOUSEWHEELROUTING
+    {0x2022, u"Desktop", u"CaretTimeout", 5000},               // SPI_GETCARETTIMEOUT
+    {0x2024, nullptr, nullptr, 0},                             // SPI_GETHANDEDNESS
+    {0x7e, nullptr, nullptr, 64},                              // SPI_GETMOUSEDOCKTHRESHOLD
+    {0x80, nullptr, nullptr, 72},                              // SPI_GETPENDOCKTHRESHOLD
+    {0x84, nullptr, nullptr, 138},                             // SPI_GETMOUSEDRAGOUTTHRESHOLD
+    {0x86, nullptr, nullptr, 144},                             // SPI_GETPENDRAGOUTTHRESHOLD
+    {0x88, nullptr, nullptr, 64},                              // SPI_GETMOUSESIDEMOVETHRESHOLD
+    {0x8a, nullptr, nullptr, 144},                             // SPI_GETPENSIDEMOVETHRESHOLD
+    {0xa0, nullptr, nullptr, 6},                               // SPI_GETMOUSECORNERCLIPLENGTH
+    {0x2018, nullptr, nullptr, 1},                             // SPI_GETCONTACTVISUALIZATION
+    {0x201a, nullptr, nullptr, 31},                            // SPI_GETGESTUREVISUALIZATION
+    {0x201e, nullptr, nullptr, 35},                            // SPI_GETPENVISUALIZATION
+    {0x2020, nullptr, nullptr, 3},                             // SPI_GETPENARBITRATIONTYPE
+};
+
+// The settings that are a structure which begins with its size, and how large that is for a 64-bit program. The system takes no other size
+// there; uiParam is 0 or the size, and for SPI_GETANIMATION it has to be the size. The rest is numbers, in the order of the structure.
+static bool structure(u32 action, u32 ui, u64 pv) {
+    auto fill = [&](u32 size, std::initializer_list<u32> numbers) {
+        if (!pv || *gp<u32>(pv) != size || (ui != size && (ui || action == 0x48))) return false;
+        std::memset(gp<void>(pv + 4), 0, size - 4);
+        u64 at = pv;
+        for (u32 n : numbers) *gp<u32>(at += 4) = n;
+        return true;
+    };
+    constexpr char16_t kKeys[] = u"Accessibility\\Keyboard Response", kMouse[] = u"Accessibility\\MouseKeys";
+    switch (action) {
+    case 0x32:  // SPI_GETFILTERKEYS: flags, and how long to wait, until it repeats, between that, and after a key
+        return fill(24, {person_number(kKeys, u"Flags", 126), person_number(kKeys, u"DelayBeforeAcceptance", 1000), person_number(kKeys, u"AutoRepeatDelay", 1000),
+                         person_number(kKeys, u"AutoRepeatRate", 500), person_number(kKeys, u"BounceTime", 0)});
+    case 0x34: return fill(8, {person_number(u"Accessibility\\ToggleKeys", u"Flags", 62)});  // SPI_GETTOGGLEKEYS
+    case 0x36:  // SPI_GETMOUSEKEYS: flags, the highest speed and the time until then
+        return fill(28, {person_number(kMouse, u"Flags", 62), person_number(kMouse, u"MaximumSpeed", 80), person_number(kMouse, u"TimeToMaximumSpeed", 3000)});
+    case 0x3a: return fill(8, {person_number(u"Accessibility\\StickyKeys", u"Flags", 510)});  // SPI_GETSTICKYKEYS
+    case 0x3c: return fill(12, {person_number(u"Accessibility\\TimeOut", u"Flags", 2), person_number(u"Accessibility\\TimeOut", u"TimeToWait", 300000)});  // SPI_GETACCESSTIMEOUT
+    case 0x40:  // SPI_GETSOUNDSENTRY: flags, three numbers each for text and for graphics, and what flashes
+        return fill(56, {person_number(u"Accessibility\\SoundSentry", u"Flags", 2), 0, 0, 0, 0, 0, 0, person_number(u"Accessibility\\SoundSentry", u"WindowsEffect", 1)});
+    case 0x48: return fill(8, {person_number(u"Desktop\\WindowMetrics", u"MinAnimate", 1)});  // SPI_GETANIMATION
+    case 0x74: return fill(12, {person_number(u"Accessibility\\AudioDescription", u"On", 0), 0});  // SPI_GETAUDIODESCRIPTION
+    }
+    return false;
+}
+
+// NtUserSystemParametersInfo(action, uiParam, pvParam, fWinIni)
 static u64 parameters(Call& c, u32 dpi) {
     u32 action = c.arg32(0), ui = c.arg32(1);
     u64 pv = c.arg(2);
@@ -219,7 +334,7 @@ static u64 parameters(Call& c, u32 dpi) {
         return 1;
     case 0x42:  // SPI_GETHIGHCONTRAST: cbSize, flags, default scheme
         if (!pv) return 0;
-        *gp<u32>(pv + 0x04) = 0x7e;  // available, but not on
+        *gp<u32>(pv + 0x04) = person_number(u"Accessibility\\HighContrast", u"Flags", 0x7e);  // available, but not on
         *gp<u64>(pv + 0x08) = 0;
         return 1;
     case 0x30: {  // SPI_GETWORKAREA
@@ -264,18 +379,8 @@ static u64 parameters(Call& c, u32 dpi) {
         gp<char16_t>(pv)[n] = 0;
         return 1;
     }
-    case 0x26: case 0x0d: case 0x18:  // SPI_GETICONMETRICS-ish / ICONHORIZONTALSPACING / VERTICAL
+    case 0x0d: case 0x18:  // SPI_ICONHORIZONTALSPACING, SPI_ICONVERTICALSPACING
         if (pv) *gp<i32>(pv) = s(75);
-        return 1;
-    case 0x0e:  // SPI_GETKEYBOARDSPEED
-        if (pv) *gp<u32>(pv) = 31;
-        return 1;
-    case 0x16:  // SPI_GETKEYBOARDDELAY
-        if (pv) *gp<u32>(pv) = 1;
-        return 1;
-    case 0x68:  // SPI_GETWHEELSCROLLLINES
-    case 0x6c:  // SPI_GETWHEELSCROLLCHARS
-        if (pv) *gp<u32>(pv) = desktop_number(action == 0x68 ? u"WheelScrollLines" : u"WheelScrollChars", 3);
         return 1;
     case 0x69:    // SPI_SETWHEELSCROLLLINES
     case 0x6d: {  // SPI_SETWHEELSCROLLCHARS
@@ -290,68 +395,58 @@ static u64 parameters(Call& c, u32 dpi) {
                 if (!w->server_proc) send_notify(w, 0x1A /*WM_SETTINGCHANGE*/, action, 0);
         return 1;
     }
-    case 0x2006:  // SPI_GETCARETWIDTH
-        if (pv) *gp<u32>(pv) = 1;
-        return 1;
-    case 0x200e:  // SPI_GETFOCUSBORDERWIDTH
-    case 0x2010:  // SPI_GETFOCUSBORDERHEIGHT
-        if (pv) *gp<u32>(pv) = 1;
-        return 1;
-    case 0x200c:  // SPI_GETFONTSMOOTHINGCONTRAST
-        if (pv) *gp<u32>(pv) = 1200;
-        return 1;
-    case 0x4a:  // SPI_GETFONTSMOOTHING
-        if (pv) *gp<u32>(pv) = 1;
-        return 1;
-    case 0x2012:  // SPI_GETFONTSMOOTHINGTYPE
-        if (pv) *gp<u32>(pv) = 2;
-        return 1;
-    case 0x2000:  // SPI_GETFOREGROUNDLOCKTIMEOUT
-        if (pv) *gp<u32>(pv) = 200000;
-        return 1;
-    case 0x2002:  // SPI_GETACTIVEWNDTRKTIMEOUT
-    case 0x2004:  // SPI_GETFOREGROUNDFLASHCOUNT
-    case 0x2016:  // SPI_GETMOUSEHOVERTIME?
-        if (pv) *gp<u32>(pv) = action == 0x2004 ? 7 : 0;
-        return 1;
-    case 0x66: case 0x64:  // SPI_GETMOUSEHOVERWIDTH / HEIGHT
-        if (pv) *gp<u32>(pv) = 4;
-        return 1;
-    case 0x6a:  // SPI_GETMOUSEHOVERTIME
-        if (pv) *gp<u32>(pv) = 400;
-        return 1;
-    case 0x6e:  // SPI_GETMENUSHOWDELAY
-        if (pv) *gp<u32>(pv) = 400;
-        return 1;
-    case 0x1b:  // SPI_GETMENUDROPALIGNMENT
-    case 0x5f:  // SPI_GETSCREENREADER? (0x46)
-    case 0x46:
-        if (pv) *gp<u32>(pv) = 0;
-        return 1;
     case 0x03:  // SPI_GETMOUSE
-        if (pv) { gp<i32>(pv)[0] = 6; gp<i32>(pv)[1] = 10; gp<i32>(pv)[2] = 1; }
-        return 1;
-    case 0x70:  // SPI_GETMOUSESPEED
-        if (pv) *gp<u32>(pv) = 10;
+        if (pv) {
+            gp<u32>(pv)[0] = person_number(u"Mouse", u"MouseThreshold1", 6);
+            gp<u32>(pv)[1] = person_number(u"Mouse", u"MouseThreshold2", 10);
+            gp<u32>(pv)[2] = person_number(u"Mouse", u"MouseSpeed", 1);
+        }
         return 1;
     case 0x59:  // SPI_GETDEFAULTINPUTLANG
         if (pv) *gp<u64>(pv) = layout_handle_of(layout_default());
         return 1;
-    case 0x38: {  // SPI_GETANIMATION
-        if (pv) gp<u32>(pv)[1] = 0;
+    case 0x2b:  // SPI_GETMINIMIZEDMETRICS: cbSize, width, horizontal and vertical gap, how they are arranged
+        if (!pv || *gp<u32>(pv) != 20) return 0;
+        gp<i32>(pv)[1] = s(77);
+        gp<i32>(pv)[2] = gp<i32>(pv)[3] = 0;
+        gp<i32>(pv)[4] = 8;  // ARW_HIDE
         return 1;
-    }
-    case 0x2c: {  // SPI_GETMINIMIZEDMETRICS
-        if (pv) { gp<i32>(pv)[1] = s(160); gp<i32>(pv)[2] = 0; gp<i32>(pv)[3] = 0; gp<i32>(pv)[4] = 8; }
+    case 0x32: case 0x34: case 0x36: case 0x3a: case 0x3c: case 0x40: case 0x48: case 0x74: return structure(action, ui, pv);
+    case 0x9c:  // SPI_GETTOUCHPREDICTIONPARAMETERS: cbSize, latency, sample time, whether the hardware has times
+        if (!pv || ui != 16) {  // the size in the structure does not matter
+            set_last_error(c, 87);
+            return 0;
+        }
+        gp<u32>(pv)[1] = gp<u32>(pv)[2] = 8;
+        gp<u32>(pv)[3] = 1;
         return 1;
-    }
+    case 0xa2:  // SPI_GETMENURECT
+        if (pv) *gp<Rect>(pv) = Rect{0, 0, screen_w(), screen_h()};
+        return 1;
+    case 0x12:  // SPI_GETGRIDGRANULARITY
+        if (pv) *gp<u32>(pv) = 0;
+        set_last_error(c, 1439);  // ERROR_INVALID_SPI_VALUE
+        return 0;
+    case 0x3e:  // SPI_GETSERIALKEYS
+    case 0x5c:  // SPI_GETWINDOWSEXTENSION
+        set_last_error(c, 87);
+        return 0;
     default:
         break;
     }
-    // Other getters: BOOL ones (0x1000..0x1fff even) say FALSE; DWORD ones (0x2000..) say 0.
-    if (pv && ((action >= 0x1000 && action < 0x3000 && !(action & 1)) || action < 0x100)) {
-        if (action >= 0x1000 && action < 0x2000) *gp<u32>(pv) = 0;
-        else if (action >= 0x2000) *gp<u32>(pv) = 0;
+    for (const Setting& k : kSettings) {
+        if (k.action != action) continue;
+        const u32 v = k.key ? person_number(k.key, k.name, k.without) : k.without;
+        if (pv) *gp<u32>(pv) = k.yes_or_no ? v != 0 : v;
+        return 1;
+    }
+    if (action >= 0x3000) {
+        set_last_error(c, 87);
+        return 0;
+    }
+    // Other getters, which are BOOL, say FALSE.
+    if (pv && action >= 0x1000 && action < 0x2000 && !(action & 1)) {
+        *gp<u32>(pv) = 0;
         PN_TRACE("[win32k] SystemParametersInfo(0x%x, %u) defaulted", action, ui);
         return 1;
     }

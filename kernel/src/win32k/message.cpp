@@ -1936,7 +1936,7 @@ NTSYS(NtUserTrackMouseEvent) {
     q.track_hwnd = w->hwnd;
     q.track_flags = fl & 0x13;
     q.hover_time = *gp<u32>(p + 0x10);
-    if (!q.hover_time || q.hover_time == 0xFFFFFFFF) q.hover_time = 400;
+    if (!q.hover_time || q.hover_time == 0xFFFFFFFF) q.hover_time = mouse_hover_time();
     q.hover_due = now_ms() + q.hover_time;
     return 1;
 }
