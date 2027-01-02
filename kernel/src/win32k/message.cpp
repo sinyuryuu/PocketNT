@@ -116,6 +116,17 @@ namespace {
 
 u32 self(Call& c) { return static_cast<u32>(c.th->tid); }
 
+// When a timer of a window that is set now runs out. Windows counts ticks of its clock for these, also when the program has asked for a finer
+// one: the next tick, and one more for each that fits into the time.
+u64 timer_due(u32 elapse) {
+    using namespace std::chrono;
+    const auto now = steady_clock::now();
+    const u64 whole = u64{elapse} * 10000 / kTick100ns * kTick100ns;
+    // A little more than now, as on_tick still takes a tick that has just been for the next one.
+    const auto at = on_tick(now + nanoseconds(whole * 100 + 250'001), Clocked::Ticks);
+    return now_ms() + static_cast<u64>(ceil<milliseconds>(at - now).count());
+}
+
 // What is in the queue now, as QS_* bits.
 u32 queue_bits(Queue& q) {
     u32 b = 0;
@@ -1074,7 +1085,7 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
         const Msg tmsg = message_now(tm.hwnd, tm.system ? WM_SYSTIMER : WM_TIMER, tm.id, tm.proc);
         if (!filter_ok(tmsg, hwnd, lo, hi)) continue;
         m = tmsg;
-        if (remove) tm.due = t + std::max<u32>(tm.elapse, 10);
+        if (remove) tm.due = timer_due(tm.elapse);
         return true;
     }
     for (auto it = q.idle.begin(); it != q.idle.end(); ++it) {  // tell_when_idle
@@ -1418,11 +1429,11 @@ static u64 set_timer(Queue& q, u64 hwnd, u64 id, u64 proc, u32 elapse, bool syst
         if (tm.hwnd == hwnd && tm.id == id && tm.system == system) {
             tm.elapse = elapse;
             tm.proc = proc;
-            tm.due = now_ms() + elapse;
+            tm.due = timer_due(elapse);
             return id ? id : 1;
         }
     }
-    q.timers.push_back(Timer{hwnd, id, proc, elapse, now_ms() + elapse, system});
+    q.timers.push_back(Timer{hwnd, id, proc, elapse, timer_due(elapse), system});
     q.ev.notify_all();
     return id ? id : 1;
 }
