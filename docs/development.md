@@ -279,6 +279,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `startscale` | Start is open and the display gets another scale: it closes, also with a menu open in it, and can be opened again. For another size of the screen it stays |
 | `iconplaces` | The desktop's icons are where they were after Refresh and after it starts again, also those that the shell itself has moved, and none lies on another one |
 | `bartip` | The screen is turned and the taskbar comes under the resting pointer: no tip comes before the pointer moves |
+| `turnedicons` | An icon or a pointer without transparency of its own turns what is below it around where its mask is set: white inverts it, black leaves it. So is the text pointer in its larger sizes |
 | `dragged` | Programs that draw their own title bar have Windows move or size the window, and name no place for it |
 | `dropfiles` | Files that are dropped on a window of another program: it gets the list, and who posted it has it no more |
 | `snapped` | A window that is dragged to an edge of the screen gets half of it, or all, and its own size again when it is dragged away |

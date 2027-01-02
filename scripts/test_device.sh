@@ -156,6 +156,7 @@ if command -v zig >/dev/null; then
     guest idle -luser32
     guest clip -luser32
     guest icons -luser32 -lgdi32
+    guest turnedicons -luser32 -lgdi32
     guest maximize -luser32
     guest mdi -luser32
     guest ansidialogs -luser32
