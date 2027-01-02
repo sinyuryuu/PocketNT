@@ -44,6 +44,8 @@ struct IoCompletion : Object {
     u32 waiters = 0;  // threads blocked in a remove
     u64 window = 0;   // of a thread's message queue: hears of packets by a message
     bool told = false;  // it has, and has not looked yet
+    bool ports = false;    // messages of ports come here, or did
+    bool looking = false;  // the thread at the door looks by itself now what came
     bool waitable() const override { return true; }
     bool signaled(Thread*) const override { return !queue.empty(); }
 };
@@ -356,11 +358,33 @@ NTSTATUS remove_packets(Call& c, IoCompletion& port, u64 out, u32 max, u32* got,
             if (deliver_apc(c.uc, st::USER_APC)) c.replaced = true;
             return st::USER_APC;
         }
-        if (timed) {
-            if (Clock::now() >= deadline) {
-                result = st::TIMEOUT;
-                break;
+        if (timed && Clock::now() >= deadline) {
+            result = st::TIMEOUT;
+            break;
+        }
+        if (port.ports && !waiter.listed && ke::keep_door()) {
+            std::atomic<u32>& door = ke::door();
+            const u32 seen = door.load();
+            auto look = [&] {
+                port.looking = true;
+                alpc_announce();
+                port.looking = false;
+            };
+            look();  // what came before this thread was there
+            if (port.queue.empty()) {
+                waiter.seq = &door;
+                waiter.woken = false;
+                waiter.join();
+                lk.unlock();
+                ke::wait_door(door, seen, timed ? &deadline : nullptr);
+                lk.lock();
+                waiter.leave();
+                waiter.seq = nullptr;
             }
+            ke::leave_door();
+            look();
+            wake_for_ports();
+        } else if (timed) {
             waiter.wait(lk, &deadline);
         } else {
             waiter.wait(lk);
@@ -373,7 +397,8 @@ NTSTATUS remove_packets(Call& c, IoCompletion& port, u64 out, u32 max, u32* got,
 
 void post(IoCompletion& port, const Packet& p) {  // wait_mutex() held
     port.queue.push_back(p);
-    wake_port(port);
+    if (port.looking && port.queue.size() == 1) wake_object(port);
+    else wake_port(port);
     if (auto f = port.factory.lock(); (f && !f->waiting) || (port.window && !port.told)) kick();
 }
 
@@ -388,6 +413,8 @@ bool async_shared(bool ports) {
 void iocp_post(Object* port, u64 key, u64 apc, u64 status, u64 information) {
     post(*static_cast<IoCompletion*>(port), {key, apc, status, information});
 }
+
+void iocp_for_ports(Object* port) { static_cast<IoCompletion*>(port)->ports = true; }
 
 void iocp_forget(Object* port, u64 key) {
     std::erase_if(static_cast<IoCompletion*>(port)->queue, [&](const Packet& p) { return p.key == key && !p.tag; });

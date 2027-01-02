@@ -176,6 +176,12 @@ void release(Cell* c);
 void changed(Cell* c);
 // The same after a message of a port: only who waits for a port has to look.
 void arrived(Cell* c);
+// A thread that waits for packets of ports may watch the door itself: a message then wakes it, and no thread that only passes it on.
+// One of a process at a time; wait_mutex() held, but for the wait. Who has left looks once more for what came meanwhile (alpc_announce).
+bool keep_door();
+void leave_door();
+std::atomic<u32>& door();
+void wait_door(std::atomic<u32>& door, u32 seen, const std::chrono::steady_clock::time_point* deadline);
 // Gives what is signaled to who waits for it, the longest first, in whatever process. Guard held, and changed() comes next: that
 // wakes them.
 void hand_over(Cell* c);

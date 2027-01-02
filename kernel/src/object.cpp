@@ -117,6 +117,10 @@ static void bump(std::atomic<u32>& seq) {
 
 static void wake(Waiter& w) {
     if (w.packet) return async_cv().notify_all();
+    if (w.port) {
+        if (w.woken) return;  // another packet is for another thread
+        w.woken = w.seq != nullptr;
+    }
     if (w.seq) return bump(*w.seq);
     if (w.woken) return;
     w.woken = true;

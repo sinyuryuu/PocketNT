@@ -1509,6 +1509,7 @@ NTSYS(NtAlpcSetInformation) {
             std::lock_guard lk(wait_mutex());
             Guard g;
             po->completion = port;
+            iocp_for_ports(port.get());
             po->key = *gp<u64>(info);
             PN_TRACE("    arrivals go to %llx with key %llx", (unsigned long long)*gp<u64>(info + 8), (unsigned long long)po->key);
             // What already waits in the queue counts too.

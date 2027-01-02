@@ -45,6 +45,7 @@ void alpc_user_manager(bool starts);  // the service is loaded, or the DLL to as
 // This process can read event logs, not only write them.
 void alpc_reads_events();
 // Queues a packet on an I/O completion port (nt/iocp.cpp). wait_mutex() held.
+void iocp_for_ports(Object* port);  // messages of ports are told there
 void iocp_post(Object* port, u64 key, u64 apc, u64 status, u64 information);
 // Takes back the packets with that key nobody has fetched yet. wait_mutex() held.
 void iocp_forget(Object* port, u64 key);
