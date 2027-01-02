@@ -2806,11 +2806,18 @@ NTSYS(NtUserGetResizeDCompositionSynchronizationObject) {
     return 1;
 }
 
-// NtCreateCompositionInputSink({size, 2, the window that hears of the input:8, ...}*, handle* out). What comes after that window says the
-// same of it three times more in what WinUI 3 asks for.
+// NtCreateCompositionInputSink({size, 4 x {what hears of a kind of input (2: a window, 0: nothing), that window:8, ...}}*, handle* out).
+// WinUI 3 gives the same window four times.
 NTSYS(NtCreateCompositionInputSink) {
     if (!c.arg(0) || !c.arg(1)) return st::INVALID_PARAMETER;
-    const u64 hwnd = *gp<u32>(c.arg(0)) >= 0x18 && *gp<u32>(c.arg(0) + 8) == 2 ? *gp<u64>(c.arg(0) + 0x10) : 0;
+    const u32 size = *gp<u32>(c.arg(0));
+    u64 hwnd = 0;
+    for (u32 i = 0, at = 8; i < 4 && at + 0x10 <= size; ++i, at += 0x38) {  // the window has to be there
+        if (*gp<u32>(c.arg(0) + at) != 2) continue;
+        const u64 h = *gp<u64>(c.arg(0) + at + 8);
+        if (!window(h)) return st::INVALID_PARAMETER;
+        if (!i) hwnd = h;
+    }
     put_word(c.arg(1), handles().insert(std::make_shared<InputSink>(hwnd), 0x1F0003));
     g_sinks = true;
     return st::SUCCESS;

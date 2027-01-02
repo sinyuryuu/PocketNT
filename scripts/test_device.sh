@@ -32,7 +32,7 @@ if [ ${#names[@]} -eq 0 ]; then
         [[ $n == _* ]] && continue  # helpers that tests call
         [[ $n == imagecow && -z "${X86:-}" ]] && continue  # PE32 image data
         [[ -n "${X86:-}" && ( $n == atomics || $n == answers || $n == manufacturing || $n == appxgraph || $n == ctxwhere ) ]] && continue  # these know 64-bit processors, structures and DLLs only
-        [[ -n "${X86:-}" && ( $n == compositorclock || $n == sinkhandles ) ]] && continue  # Windows has no clock for 32-bit programs (c0000005 on a computer, too), and the other one knows 64-bit structures
+        [[ -n "${X86:-}" && $n == compositorclock ]] && continue  # Windows has no clock for 32-bit programs: c0000005 on a computer, too
         [ -f "tests/guest/$n.expected" ] || [ $update = 1 ] || continue
         names+=("$n")
     done
