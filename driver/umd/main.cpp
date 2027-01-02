@@ -594,9 +594,21 @@ void WINAPI destroy_resource(Handle h, Handle o) {
     }
 }
 
+// What a program releases after it was in use, the runtime destroys with the next submission. It knows of those of Flush and Present; of one
+// that the driver makes itself it has to be told, on the same thread and without the lock: it calls DestroyResource and others.
+struct Submits {
+    Device& d;
+    u32 before;
+    explicit Submits(Handle h) : d(dev(h)), before(d.client->serial()) {}
+    ~Submits() {
+        if (d.client->serial() != before) reinterpret_cast<void (WINAPI*)(Handle)>(d.callbacks[34])(d.core);  // pfnPerformAmortizedProcessingCb
+    }
+};
+
 struct Mapped { void* data; UINT row, slice; };
 
 void WINAPI map(Handle h, Handle o, UINT sub, UINT type, UINT flags, Mapped* m) {
+    Submits submits(h);
     Use u(h);
     auto& r = *static_cast<Resource*>(o.p);
     if (type == 4 || (!r.staging && type != 5)) {  // WRITE_DISCARD: another piece of memory
@@ -1368,6 +1380,7 @@ bool query_result(Use& u, Query& q, void* data, UINT size, bool may_flush, bool 
     return true;
 }
 void WINAPI query_data(Handle h, Handle o, void* data, UINT size, UINT flags) {
+    Submits submits(h);
     bool ready;
     {
         Use u(h);
