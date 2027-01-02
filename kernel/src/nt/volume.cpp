@@ -250,7 +250,7 @@ NTSTATUS file_usn(Call& c, const std::shared_ptr<File>& f) {
     const bool top = v && v->host == f->host_path;
     const std::string dir = top ? f->host_path : f->host_path.substr(0, slash);
     if (stat(dir.c_str(), &up) != 0) return errno_status(errno);
-    const std::u16string name = top ? u"." : widen(f->host_path.substr(slash + 1));
+    const std::u16string name = top ? u"." : shown_name(f->host_path, f->host_path.substr(slash + 1));
     const u32 size = record_size(name.size());
     if (c.arg32(9) < size) return st::BUFFER_TOO_SMALL;
     put_record(gp<u8>(c.arg(8)), static_cast<u64>(sb.st_ino), static_cast<u64>(up.st_ino), 0, 0, 0, s.attributes, name);

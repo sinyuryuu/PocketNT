@@ -1,0 +1,10 @@
+WM_SETTEXT: post 0 (error 1159) heard 0, notify 0 (error 1159) heard 0, send 1 heard 2
+WM_SETTINGCHANGE: post 0 (error 1159) heard 0, notify 1 heard 2, send 1 heard 2
+WM_ERASEBKGND: post 0 (error 1159) heard 0, notify 0 (error 1159) heard 0, send 1 heard 2
+WM_SYSCOLORCHANGE: post 1 heard 2, notify 1 heard 2, send 1 heard 2
+WM_DEVICECHANGE: post 1 heard 2, notify 1 heard 2, send 1 heard 2
+WM_USER: post 1 heard 0, notify 1 heard 0, send 1 heard 0
+WM_APP+1: post 1 heard 0, notify 1 heard 0, send 1 heard 0
+0xBFFF: post 1 heard 0, notify 1 heard 0, send 1 heard 0
+a registered one: post 1 heard 2, notify 1 heard 2, send 1 heard 2
+[exit 0]

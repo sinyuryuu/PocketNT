@@ -107,6 +107,7 @@ if command -v zig >/dev/null; then
     guest langswitch -luser32
     guest pictures -luser32 -lgdi32
     guest copyformats -luser32 -lgdi32 -lole32
+    guest copylate -luser32 -lgdi32
     guest pressed -luser32
     guest dragged -luser32
     guest dropfiles -luser32 -lshell32
@@ -129,6 +130,8 @@ if command -v zig >/dev/null; then
     guest printwindow -ld3d11 -ldxgi -lgdi32 -luser32
     guest shownframes -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest messages -luser32
+    guest otherchars -luser32
+    guest broadcast -luser32
     guest messagepos -luser32
     guest doublebyte -luser32
     guest automation -lole32 -loleaut32 -luser32
