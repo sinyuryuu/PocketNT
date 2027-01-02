@@ -247,6 +247,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `canceled` | What becomes of a message that is canceled, of one that was reserved, and of a thread that comes for a message and finds none |
 | `canceledcalls` | Asynchronous remote procedure calls that are canceled all end, and so do those after them; no thread is left waiting |
 | `objectqueries` | What the calls say that ask about an event, a semaphore, a mutex or a timer, also when they are asked wrongly; who has a mutex, and how often |
+| `portcount` | How many messages a port to the power coordinator has got, by which a program knows when it can let go of it: none comes when the program itself disconnects |
 | `unanswered` | One side of a remote procedure call ends in the middle of it, and the other one's call fails |
 | `pipenowait` | A pipe with `PIPE_NOWAIT` answers at once: nobody has connected, nothing to read, no more room |
 | `drivers` | The driver store refuses a package that is not signed, for that, also when its service has ended before, and at once when that is disabled; and the database that Windows keeps it in |

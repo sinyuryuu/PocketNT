@@ -1345,24 +1345,6 @@ NTSYS(NtAlpcAcceptConnectPort) {
     return st::SUCCESS;
 }
 
-// What one of the kernel's own ports still has to say after NtAlpcDisconnectPort.
-bool read_closing(Call& c, PortObject& po) {
-    const u64 recv = c.arg(4);
-    {
-        std::lock_guard lk(wait_mutex());
-        if (!recv || !po.closing) return false;
-        po.closing = false;
-    }
-    Incoming in;
-    in.pid = process().pid;
-    in.tid = c.th->tid;
-    in.data.assign(pm::Size, 0);
-    in.data[pm::TotalLength] = pm::Size;
-    in.data[pm::Type] = LPC_PORT_CLOSED;
-    give(nullptr, in, recv, c.arg(6), short_message(c.arg32(1)));
-    return true;
-}
-
 // NtAlpcSendWaitReceivePort(PortHandle, Flags, SendMessage, SendMessageAttributes, ReceiveMessage,
 //                           BufferLength, ReceiveMessageAttributes, Timeout)
 NTSYS(NtAlpcSendWaitReceivePort) {
@@ -1370,7 +1352,8 @@ NTSYS(NtAlpcSendWaitReceivePort) {
     auto po = port_of(c.arg(0), s);
     if (!po) return s;
     if (!po->port) {
-        if (!c.arg(2) && read_closing(c, *po)) return st::SUCCESS;
+        if (!c.arg(2) && po->completion) return st::UNSUCCESSFUL;  // nothing ever arrives there, and nobody waits for it, as below
+        if (c.arg(2) && (c.arg32(1) & ALPC_MSGFLG_SYNC_REQUEST)) po->answers++;
         return po->pdc ? pdc_send(c) : po->sessions ? sessions_send(c) : po->dwm ? dwm_send(c) : po->monitor ? monitor_send(c) : csr_send(c);
     }
     Port* p = po->port;
@@ -1460,17 +1443,8 @@ NTSYS(NtAlpcDisconnectPort) {
     NTSTATUS s;
     auto po = port_of(c.arg(0), s);
     if (!po) return s;
+    if (!po->port) return st::SUCCESS;  // who disconnects gets no message of it
     std::lock_guard lk(wait_mutex());
-    if (!po->port) {
-        // The only message that ever arrives at one of the kernel's own. umpdc waits for it, when a program no longer wants to
-        // know that the system sleeps.
-        if (po->announced) return st::SUCCESS;
-        po->announced = 1;
-        po->closing = true;
-        if (po->completion) iocp_post(po->completion.get(), po->key, 0, 0, 0);
-        wake_self();
-        return st::SUCCESS;
-    }
     Guard g;
     disconnect(po->port);
     wake_self();
@@ -1562,9 +1536,9 @@ NTSYS(NtAlpcQueryInformation) {
             if (len < 0x10 || !po) return st::INFO_LENGTH_MISMATCH;
             const Port* p = po->port;
             *gp<u32>(info) = p ? p->flags : 0;
-            // How many messages came, the answers to synchronous requests too. rpcrt4 and umpdc free what they have for a
-            // port once they have seen as many.
-            *gp<u32>(info + 4) = p ? p->arrivals + p->answers : po->announced;
+            // How many messages came, the answers to the connection and to synchronous requests too. rpcrt4 and umpdc free what
+            // they have for a port once they have seen as many.
+            *gp<u32>(info + 4) = p ? p->arrivals + p->answers : po->answers.load();
             *gp<u64>(info + 8) = p ? p->context : 0;
             if (ret) *ret = 0x10;
             return st::SUCCESS;
