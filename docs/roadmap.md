@@ -412,9 +412,17 @@ Found while 0.6.5 was made:
   not close when *start after I sign in* is checked ([#1244](https://github.com/everettjf/PocketNT/issues/1244)).
 - A Huawei phone gives a session no first thread ([#1461](https://github.com/everettjf/PocketNT/issues/1461)); the log of 0.6.5 says why.
 - MetaTrader 4's candles miss their left and right borders ([#1457](https://github.com/everettjf/PocketNT/issues/1457)).
+- Where a real Windows 11 answers otherwise, from the run of 2027-01-02 on GitHub's Windows for Arm, each to be looked at and then repaired with its test: the bounds of a metafile leave out the last
+  row and column (`metafile`), a dialog outside the screen stays there (`placement`), a layout can be unloaded while others use it (`loadlayout`), a registry key that is
+  made again has its parent's rights and not those of before (`keysecurity`), the priority class with which a program starts (`threads`), how deep windows can send messages
+  to each other (`nesting`), what a busy thread is told of a change of settings (`messages`), pictures of 32 bits (`pictures`), and the length of a combo box's chosen item (`ansilengths`).
+- **`start /machine amd64`** does nothing for .NET programs for any processor: they run as ARM64 programs and cannot load their x64 libraries, as RTCV with SlimDX ([#1046](https://github.com/everettjf/PocketNT/issues/1046)). `boot()` looks at
+  the wanted processor only for programs that are for ARM64. Early in the version, with a test that is compared with a real Windows, for x86, too.
+- Films in MPEG-1 of older games and visual novels: [#1476](https://github.com/everettjf/PocketNT/pull/1476), after it has shown that it decodes.
+- An installer says that its own file is damaged, though its hash is right ([#1362](https://github.com/everettjf/PocketNT/issues/1362)); Eurofly, from its maker's site, ends at *Training* ([#1370](https://github.com/everettjf/PocketNT/issues/1370)).
 - KuGou Music 20 starts all its processes and then does not answer ([#1465](https://github.com/everettjf/PocketNT/issues/1465)); Huorong's store and Winhance stay white ([#1301](https://github.com/everettjf/PocketNT/issues/1301)).
 - Horizon Chase Turbo (x86, Unity with Mono) ends by illegal instructions in the code that Mono makes ([#1466](https://github.com/everettjf/PocketNT/issues/1466)).
-- An x64 .NET program loaded into pcsx2 ends with a `MarshalDirectiveException` ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
+- RTCV's x64 .NET part that is loaded into pcsx2 ends with a `MarshalDirectiveException` ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
 - WPS, Feishu and Doubao at the same time: whether the larger table of 0.6.5 was enough ([#1464](https://github.com/everettjf/PocketNT/issues/1464)).
 - Printing: the spooler ends as it cannot open `SwDevice`, and the files of *Microsoft Print to PDF* are not there ([#969](https://github.com/everettjf/PocketNT/issues/969)).
 
@@ -464,7 +472,7 @@ Settings, Paint, and apps from .msix packages ([#131](https://github.com/everett
 DICloak ([#660](https://github.com/everettjf/PocketNT/issues/660)), MetaTrader's Expert Advisors ([#605](https://github.com/everettjf/PocketNT/issues/605)), Douyin and Soda Music ([#627](https://github.com/everettjf/PocketNT/issues/627), [#448](https://github.com/everettjf/PocketNT/issues/448)), Steam's window ([#529](https://github.com/everettjf/PocketNT/issues/529)), pictures from the phone's camera ([#644](https://github.com/everettjf/PocketNT/issues/644)), UltraViewer ([#909](https://github.com/everettjf/PocketNT/issues/909)), and what packers find
 different from Windows ([#613](https://github.com/everettjf/PocketNT/issues/613), [#433](https://github.com/everettjf/PocketNT/issues/433)), as far as it is a plain fault of ours. Protections are not worked around.
 
-**Without a version yet,** though people ask for them: MIDI ([#379](https://github.com/everettjf/PocketNT/issues/379)), DVD drives ([#124](https://github.com/everettjf/PocketNT/issues/124)), printing ([#969](https://github.com/everettjf/PocketNT/issues/969)), several
+**Without a version yet,** though people ask for them: virtual files as Nextcloud and OneDrive make them, for which Windows has a driver ([#1477](https://github.com/everettjf/PocketNT/issues/1477)), tessellation in OpenGL ([#1285](https://github.com/everettjf/PocketNT/issues/1285)), MIDI ([#379](https://github.com/everettjf/PocketNT/issues/379)), DVD drives ([#124](https://github.com/everettjf/PocketNT/issues/124)), printing ([#969](https://github.com/everettjf/PocketNT/issues/969)), several
 desktops ([#696](https://github.com/everettjf/PocketNT/issues/696)), programs in windows of their own on Linux ([#859](https://github.com/everettjf/PocketNT/issues/859)), virtual network adapters for VPN programs ([#892](https://github.com/everettjf/PocketNT/issues/892)), USB devices for adb, fastboot and the like ([#1330](https://github.com/everettjf/PocketNT/issues/1330)),
 frames made up between two real ones ([#1411](https://github.com/everettjf/PocketNT/issues/1411)), and more settings for the taskbar and Start ([#1412](https://github.com/everettjf/PocketNT/issues/1412)). Not looked into yet: a smeared edge in Brave's videos ([#1408](https://github.com/everettjf/PocketNT/issues/1408)).
 
