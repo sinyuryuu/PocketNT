@@ -287,6 +287,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `captionbuttons` | The mouse on the title bar: its buttons are where they are drawn, also where the window says something else |
 | `pictures` | A picture in the clipboard, given in one format and asked for in another |
 | `copyformats` | The formats in the clipboard while it is open, those that Windows makes of them once it is closed, and text of a rich edit control |
+| `copylate` | A program copies by naming the formats, and gives the data when it is asked, or when its window goes |
 | `awake` | What programs ask of the display, and that it ends with the thread, the handle and the process |
 | `powersettings` | Who watches the source of power, the battery or the display hears the value at once, and when it changes |
 | `bits` | A download job takes a file: the User Manager knows the user, and the service may call the user's programs |
@@ -319,6 +320,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `hiddendc` | The DC of a hidden window: nothing is drawn there, it takes no longer for a large window, and a program that keeps it draws once the window shows |
 | `doublebyte` | Characters of two bytes (Chinese, Japanese, Korean) in ANSI programs: `SM_DBCSENABLED`, `CharNextA`, `WM_CHAR`, and typing in a program as of Delphi |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
+| `across` | Messages with pointers to the windows of another program: structures, texts and numbers, both ways; needs Windows in Traditional Chinese |
 | `carried` | The structures that messages carry, to windows, hooks and back to the sender, in 32-bit programs as well; `GetComboBoxInfo` |
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |
 | `ansidialogs` | Dialogs and MDI clients of ANSI programs are ANSI windows, and their procedure can be called |

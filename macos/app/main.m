@@ -142,12 +142,13 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
         for (NSArray* p in _later) [_session run:p];
         [_later removeAllObjects];
     } else if ([line hasPrefix:@"p "]) {
-        NSMutableString* t = [NSMutableString string];
-        for (NSUInteger i = 2; i < line.length; i++) {
-            unichar c = [line characterAtIndex:i];
-            if (c == '\\' && i + 1 < line.length && (c = [line characterAtIndex:++i]) == 'n') c = '\n';
-            [t appendFormat:@"%C", c];
-        }
+        // In place: a text may have millions of letters.
+        const NSUInteger n = line.length - 2;
+        unichar* c = malloc((n + 1) * sizeof *c);
+        [line getCharacters:c range:NSMakeRange(2, n)];
+        NSUInteger to = 0;
+        for (NSUInteger i = 0; i < n; i++) c[to++] = c[i] != '\\' || i + 1 == n ? c[i] : c[++i] == 'n' ? '\n' : c[i];
+        NSString* t = [[NSString alloc] initWithCharactersNoCopy:c length:to freeWhenDone:YES];
         [self take:@{NSPasteboardTypeString: [t dataUsingEncoding:NSUTF8StringEncoding]}];
     } else if ([line hasPrefix:@"I "]) {
         // A picture as Windows has it there, a DIB, in hexadecimal. With this in front it is a BMP file.
@@ -250,7 +251,7 @@ static NSString* const kLatest = @"https://github.com/everettjf/PocketNT/release
     if ([self giveFiles:b]) return;
     NSString* s = [b stringForType:NSPasteboardTypeString];
     if (!s) return [self givePicture:b];
-    if (s.length > 1 << 20) return;
+    if (s.length > 8 << 20) return;
     s = [[s stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\r\n" withString:@"\n"];
     s = [[s stringByReplacingOccurrencesOfString:@"\r" withString:@"\n"] stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
     [_session send:[@"p " stringByAppendingString:s]];
@@ -423,7 +424,10 @@ static NSString* on_disk(NSString* path) {
             [items addObject:i];
         }
         [clipboard() clearContents], [clipboard() writeObjects:items];
-    } else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
+    } else if ([verb isEqual:@"styled"]) {  // as Notes copies it
+        [clipboard() clearContents], [clipboard() writeObjects:@[[[NSAttributedString alloc] initWithString:rest attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:20]}]]];
+    } else if ([verb isEqual:@"types"]) printf("types %s\n", [clipboard().types componentsJoinedByString:@" "].UTF8String);
+    else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
     else if ([verb isEqual:@"setup"]) test_setup(f);
     else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
     else if ([verb isEqual:@"woken"]) [self woken:nil];

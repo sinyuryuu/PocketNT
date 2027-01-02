@@ -838,6 +838,7 @@ final class Session implements Link.Listener {
 
     @Override
     public void onClipboard(String text) {
+        if (text.length() > 100000) return;  // as in sendClipboard: Android takes a megabyte at most, and ends an app that gives more
         main.post(() -> {
             if (text.equals(shared)) return;  // our own, coming back
             ++clipVersion;

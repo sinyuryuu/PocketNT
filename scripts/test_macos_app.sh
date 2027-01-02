@@ -89,6 +89,10 @@ END
     sleep 1; tell paste && until_line '^clipboard ansi ' 3 && grep -qxF "clipboard $(cat "$work/ansi.txt")" "$work/out" || { grep '^clipboard' "$work/out"; cat "$work/ansi.txt"; return 1; }
     tell quit; ends 20
 }
+styled() {  # text of the Mac keeps its fonts when Windows has had it, too
+    start && notepad && tell styled bold text && tell front && sleep 1 && tell types && until_line '^types .*public.rtf' 3 && tell key 9 1048576 v && sleep 1 || return
+    save_as 'C:\b.txt'; tell quit; ends 20 && [ "$(now_in 'type C:\b.txt')" = "bold text" ]
+}
 size() {  # the desktop has the size of the window, also after nobody has seen it for a while
     start && tell size 1000 700 && until_line '^< k 0 0 2000 1400' && tell seen 0 && sleep 1 && tell size 900 650 && tell seen 1 && until_line '^< k 0 0 1800 1300' &&
         sleep 1 && tell save "$work/size.png" && until_line 'save ok' && [ "$(sips -g pixelWidth -g pixelHeight "$work/size.png" | awk '/pixel/ { print $2 }' | xargs)" = "1800 1300" ] && tell quit && ends 20
@@ -96,6 +100,22 @@ size() {  # the desktop has the size of the window, also after nobody has seen i
 restart() {  # from Start: the app stays, with a new session
     start && tell "run pntshell.exe|restart" && until_line '^< x 1' 20 && sleep 8 && [ "$(grep -c '^< h 1' "$work/out")" = 2 ] || return
     notepad && tell quit && ends 20
+}
+half() {  # text with half of an emoji, where a program has cut it
+    printf 'Add-Type -AssemblyName System.Windows.Forms; [Windows.Forms.Clipboard]::SetText("half " + [char]0xD83D + " end")\r\n' >"$work/half.ps1"
+    start && tell copy none && tell front && tell "run powershell.exe|-Sta|-ExecutionPolicy|Bypass|-File|Z:${work//\//\\}\\half.ps1" && until_line '^< p half' 20 &&
+        tell paste && until_line '^clipboard half � end$' 3 && tell quit && ends 20
+}
+long() {  # two million letters, both ways
+    local text
+    cat >"$work/long.ps1" <<'END'
+Add-Type -AssemblyName System.Windows.Forms
+$got = [Windows.Forms.Clipboard]::GetText()
+[Windows.Forms.Clipboard]::SetText('back ' + $got)
+END
+    text=$(printf '%02000000d' 7)
+    start && tell "copy $text" && tell front && tell "run powershell.exe|-Sta|-ExecutionPolicy|Bypass|-File|Z:${work//\//\\}\\long.ps1" && until_line '^< p back 0' 20 &&
+        tell paste && until_line '^clipboard back 0' 5 && [ "$(grep '^clipboard back 0' "$work/out")" = "clipboard back $text" ] && tell quit && ends 20
 }
 opens() {  # a file of the Mac
     printf '@echo opened> C:\\opened.txt\r\n' >"$work/a b.cmd"
@@ -128,7 +148,7 @@ updates() {  # one that is newer is told of, not the same version
     unset POCKETNT_PRETEND_LATEST
 }
 
-[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi size restart opens pointer updates sleeps
+[ $# -gt 0 ] || set -- explorer explorer explorer explorer explorer typing asks clipboard files ansi half long styled size restart opens pointer updates sleeps
 for t; do
     from=$SECONDS
     if $t; then echo "ok   $t ($((SECONDS - from)) s)"; ((passed++)); else

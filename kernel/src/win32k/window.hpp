@@ -341,6 +341,8 @@ void send_callback(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u64 callback, u6
 Msg message_now(u64 hwnd, u32 msg, u64 wp = 0, u64 lp = 0);
 void post_message(Window* w, u32 msg, u64 wp, u64 lp);
 void post_thread_message(u32 tid, u32 msg, u64 wp, u64 lp);
+bool needs_its_sender(u32 msg);  // is not to be posted
+bool means_its_own(u32 msg);  // to each window, and is not to be broadcast
 // Answers the messages other threads sent to this one; true if there was one of a program's.
 bool receive_sent(Call& c, Queue& q);
 // Takes the next message (as PeekMessage does); with wait, only returns with one.
@@ -705,12 +707,15 @@ private:
 };
 u32 clipboard_sequence();
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
+bool clipboard_ask();
+void clipboard_owner_goes(Call& c, Window* w);
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_set_files(const std::u16string& paths);  // one on each line
 void clipboard_gone(u32 pid);
+void clipboard_owner_gone();
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);
 void accels_gone(u32 pid);
