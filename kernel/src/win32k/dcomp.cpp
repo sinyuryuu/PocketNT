@@ -2022,13 +2022,25 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     const Box part{float(from[0]), float(from[1]), float(from[2]), float(from[3])};
     if (cut) {  // corners as they are, edges stretched along the sides, the middle both ways
         const float l = cv.of(b, nine::Left), t = cv.of(b, nine::Top), r = cv.of(b, nine::Right), d = cv.of(b, nine::Bottom);
-        const float fx[4]{part.l, part.l + l, part.r - r, part.r}, fy[4]{part.t, part.t + t, part.b - d, part.b};
+        // What is on the right and below gets what the others leave of a side that is too short for both, and is pressed into that.
+        auto divide = [](float (&at)[4], float from, float to, float before, float after) {
+            at[0] = from, at[3] = to, at[1] = std::min(from + before, to), at[2] = std::max(at[1], to - after);
+        };
+        float fx[4], fy[4], x[4], y[4];
+        divide(fx, part.l, part.r, l, r), divide(fy, part.t, part.b, t, d);
         // Insets cut the source in its own pixels. Their four scales only change the widths drawn on the sprite.
-        const float x[4]{0, l * cv.of(b, nine::LeftScale, 1), w - r * cv.of(b, nine::RightScale, 1), w};
-        const float y[4]{0, t * cv.of(b, nine::TopScale, 1), h - d * cv.of(b, nine::BottomScale, 1), h};
+        divide(x, 0, w, l * cv.of(b, nine::LeftScale, 1), r * cv.of(b, nine::RightScale, 1));
+        divide(y, 0, h, t * cv.of(b, nine::TopScale, 1), d * cv.of(b, nine::BottomScale, 1));
+        const bool hollow = b.whole(nine::Hollow, 0);
+        if (!s) {  // one colour: no seams, which would be seen between pixels
+            if (!hollow) return draw({}, {0, 0, w, h});
+            for (const Box& side : {Box{0, 0, w, y[1]}, Box{0, y[1], x[1], y[2]}, Box{x[2], y[1], w, y[2]}, Box{0, y[2], w, h}})
+                if (!side.empty()) draw({}, side);
+            return;
+        }
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i)
-                if (i != 1 || j != 1 || !b.whole(nine::Hollow, 0)) draw({fx[i], fy[j], fx[i + 1], fy[j + 1]}, {x[i], y[j], x[i + 1], y[j + 1]});
+                if (const Box to{x[i], y[j], x[i + 1], y[j + 1]}; !to.empty() && (i != 1 || j != 1 || !hollow)) draw({fx[i], fy[j], fx[i + 1], fy[j + 1]}, to);
         return;
     }
     if (!s) return draw({}, {0, 0, w, h});
@@ -2044,15 +2056,18 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     const Box to{left, top, left + pw * x, top + ph * y};
     // A surface brush transforms the stretched and aligned image in sprite space. The sprite's clip does not move.
     if (auto t = of.ref(brush::Transform); t && t->type == kBrushTransform) {
-        Matrix local;
-        if (t->vector(7, local)) {
+        float n[6];  // of a matrix of two dimensions
+        if (t->vector(7, n)) {
+            const Matrix local{n[0], n[1], n[2], n[3], n[4], n[5]};
             const Matrix into = local.then(m);
             const Box all = moved(to, into);
             if (!std::isfinite(all.l) || !std::isfinite(all.t) || !std::isfinite(all.r) || !std::isfinite(all.b)) return;
             const auto outer = cv.cut;
-            if (!m.flat() || m.b || m.c) cv.cut = std::make_shared<const Cut>(Cut{seen_from({{0, 0}, {w, 0}, {w, h}, {0, h}}, m), outer});
+            const bool soft = cv.soft;
+            if (!m.flat() || m.b || m.c) cv.cut = std::make_shared<const Cut>(Cut{seen_from({{0, 0}, {w, 0}, {w, h}, {0, h}}, m), outer, soft});
+            if (local.b || local.c) cv.soft = false;  // the edges of the picture itself are never soft if it is turned in the sprite
             surface(cv, *s, part, to, into, within(clip, moved({0, 0, w, h}, m)), opacity);
-            cv.cut = outer;
+            cv.cut = outer, cv.soft = soft;
             return;
         }
     }

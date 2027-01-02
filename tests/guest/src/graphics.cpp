@@ -430,6 +430,37 @@ static int compositor(const char* mode = nullptr) {
         DestroyWindow(h);
         return !ok;
     }
+    if (only("--nine-grid-narrow")) {
+        // Insets that leave no middle: the left one is whole if there is room for it, and the right one is pressed into the rest.
+        place(sprite(colour({255,255,255,255}), all), 218, 70, 86);
+        void* b = nine(picture(drawn, 1), 0);  // a texture of 40x20
+        void* const shown = place(sprite(b, all), 225, 80);
+        HDC screen = GetDC(0);
+        POINT origin{225, 80};
+        ClientToScreen(h, &origin);
+        bool ok = true;
+        // `want` has a letter for the pixels 2, 7, 12 … of a row.
+        auto sample = [&](const char* name, float left, float right, float width, const char* want) {
+            char got[13] = {};
+            CK(call(b, 27, left, 5.f, right, 5.f));    // SetInsets
+            CK(call(shown, 36, V2{width, 60}));        // Size
+            const char* committed = commit();
+            for (int i = 0; i < 12; ++i) {
+                const COLORREF q = GetPixel(screen, origin.x + 2 + i * 5, origin.y + 30);
+                got[i] = q == RGB(255,0,0) ? 'r' : q == RGB(0,255,0) ? 'g' : q == RGB(0,0,255) ? 'b' : q == RGB(255,255,255) ? '.' : '?';
+            }
+            const bool pass = !strcmp(got, want) && !strcmp(committed, "complete");
+            printf("%s: %s", name, pass ? "PASS\n" : "FAIL ");
+            if (!pass) printf("%s\n", got), ok = false;
+            return 0;
+        };
+        sample("room for all", 10, 10, 60, "rrggggggggbb");
+        sample("no room for a middle", 20, 20, 30, "rrgggb......");
+        sample("nor for the right one", 20, 20, 10, "rg..........");
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return !ok;
+    }
     if (only("--matrix-expression")) {
         // These two matrices do not commute: changing only the order moves a different pair of pixels.
         struct M4 { float a[16]; };
