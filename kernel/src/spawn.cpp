@@ -379,6 +379,7 @@ void end_session() {
 
 // The zygote and the host each have one end: when one of them is ended from outside, as Android does without memory, the other one hears it.
 int g_host_end = -1;
+std::atomic<bool> g_ended{false};  // the host has said that the session ends: the zygote goes before it then
 
 // One for the whole session: phones let an app have few processes. It ends when nobody is left who could ask.
 [[noreturn]] void zygote_main(int sock, int host) {
@@ -493,6 +494,7 @@ void zygote_start() {
 }
 
 [[noreturn]] void session_ended() {
+    g_ended = true;
     send(g_host_end, "", 1, MSG_NOSIGNAL);
     _exit(0);
 }
@@ -501,7 +503,7 @@ void zygote_watch(bool host) {
     if (host && g_host_end >= 0)
         std::thread([] {
             for (pollfd p{g_host_end, 0, 0}; poll(&p, 1, -1) < 0;) {}
-            end_session(), _exit(1);
+            if (!g_ended) end_session(), _exit(1);
         }).detach();
     else if (g_host_end >= 0) ::close(g_host_end);
 }
