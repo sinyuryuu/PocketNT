@@ -238,6 +238,14 @@ void set_window_text(Window* w, const std::u16string& s);
 
 // ---- messages (message.cpp) ---------------------------------------------------------------
 
+// Where an input sink of DirectComposition is: the window that hears of its input, and from the visual that has it to the screen,
+// {a, b, p, c, d, q, x, y, r}: a point (X, Y) there is (a X + c Y + x, b X + d Y + y) / (p X + q Y + r).
+struct SinkPlace {
+    u64 hwnd = 0;
+    float to_screen[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+};
+bool input_sink_at(Window* w, i32 x, i32 y, SinkPlace& out);  // dcomp.cpp; for a window of this process
+
 struct Msg {
     u64 hwnd = 0;
     u32 message = 0;
@@ -246,6 +254,7 @@ struct Msg {
     i32 x = 0, y = 0;
     bool raw = false;  // a mouse event whose window part (hit test) is still to be asked
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)
+    SinkPlace sink = {};  // the mouse over what an input sink takes
 };
 
 struct Timer {
@@ -318,6 +327,7 @@ struct Queue {
     u64 track_hwnd = 0, hover_due = 0;
     u32 track_flags = 0, hover_time = 400;
     i32 cursor_count = 0;
+    u64 cursor = 0;  // the last one it has set
     u64 cti = 0;  // CLIENTTHREADINFO
     void notify(u32 bits);
 };
@@ -511,6 +521,9 @@ struct Input {
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
     u64 over = 0;        // the window the pointer was last on
+    SinkPlace sink;          // and the input sink, if there is one
+    u32 sink_flags = 0;      // POINTER_MESSAGE_FLAG_* as that last heard of them
+    bool sink_held = false;  // a button went down there, and it has the mouse until none is down
     u64 under = 0, layout = 0;  // the topmost one there, and layout_generation, when look_under_mouse last looked
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
@@ -554,6 +567,8 @@ void raw_pad_came(int i, bool there);
 void raw_gone(u32 pid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
+void leave_sink(u64 now = 0);  // the same for an input sink
+void pointer_unhandled(Window* w);  // DefWindowProc: what an input sink has heard becomes a message of the mouse
 void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
 void look_under_mouse();
 

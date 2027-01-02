@@ -707,6 +707,13 @@ void check_leave(i32 x, i32 y, Window* now) {
     in.over = h;
 }
 
+void leave_sink(u64 now) {
+    Input& in = input_state();
+    if (!in.sink.hwnd || in.sink.hwnd == now) return;
+    if (Window* w = window(in.sink.hwnd)) post_message(w, 0x24A /*WM_POINTERLEAVE*/, u64(in.sink_flags) << 16 | 1, 0);
+    in.sink = {}, in.sink_held = false;
+}
+
 // The window at the mouse gets a WM_MOUSEMOVE though the user has not moved it.
 static void tell_of_mouse(Window* w) {
     const Input& in = input_state();
@@ -760,13 +767,14 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
     Window* over = window_from_point(in.x, in.y);
     Window* cap = window(in.capture);
     Window* w = cap ? cap : over;
+    if (Window* s = !cap && in.sink_held ? window(in.sink.hwnd) : nullptr) w = s;
     if (!cap) check_leave(in.x, in.y, over), in.under = in.over;
     if (over && over->server_proc) {  // a menu follows the finger
         in.touch_x = in.x;
         in.touch_y = in.y;
         in.touch = 2;
     }
-    if (!w || !w->tid) return;
+    if (!w || !w->tid) return leave_sink();
     Queue& q = queue_of(w->tid);
     q.hover_due = now_ms() + q.hover_time;
     // The thread that gets it finds out what part of which window it is (message.cpp).

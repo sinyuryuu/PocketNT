@@ -457,7 +457,7 @@ NTSYS(NtUserInternalGetWindowIcon) {
 NTSYS(NtUserSetCursor) {
     Input& in = input_state();
     u64 old = in.cursor;
-    in.cursor = c.arg(0);
+    in.cursor = queue_of(w32(c).tid).cursor = c.arg(0);
     return old;
 }
 NTSYS(NtUserGetCursor) { return input_state().cursor; }

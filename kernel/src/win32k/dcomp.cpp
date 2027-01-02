@@ -182,6 +182,31 @@ struct Gone {
     }
 };
 
+// Takes the input of what the visual that has it shows, with all that is in that.
+struct Resource;
+struct InputSink : pn::Object {
+    static constexpr char kKind[] = "composition input sink";
+    explicit InputSink(u64 w) : pn::Object(pn::ObjType::Other), hwnd(w) { kind = kKind; }
+    const u64 hwnd;  // hears of it
+    // One visual has it at a time, of all channels.
+    bool give(const std::shared_ptr<Resource>& to) {
+        std::lock_guard lk(mu);
+        const auto now = of.lock();
+        if (now && now != to) return false;
+        of = to;
+        return true;
+    }
+    void take() {
+        std::lock_guard lk(mu);
+        of.reset();
+    }
+
+private:
+    std::mutex mu;
+    std::weak_ptr<Resource> of;
+};
+std::atomic<bool> g_sinks{false};  // there was one
+
 struct Resource {
     using Ref = std::shared_ptr<Resource>;
     ~Resource() { tell(); }
@@ -196,6 +221,7 @@ struct Resource {
     };
     u32 type = 0;
     std::shared_ptr<pn::Object> object;  // the kernel object it stands for
+    std::shared_ptr<InputSink> sink;
     bool place = false;                  // what is shared is shown where this one is, and not given by it
     bool shared = false;                 // others may open it
     std::shared_ptr<pn::Object> name;    // what they open then, see command 9
@@ -398,6 +424,17 @@ struct Picture {
     }
 };
 
+// What a window shows by where the mouse is, from the bottom up: whose the pixels are.
+struct Place {
+    Rect at;
+    std::shared_ptr<const Cut> cut;
+    i32 sink;  // the how manieth, or -1
+};
+struct Sinks {
+    std::vector<std::pair<u64, Matrix>> all;  // the window, and from the visual to the canvas
+    std::vector<Place> places;
+};
+
 template <typename T>
 std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
     return o && o->kind == T::kKind ? std::static_pointer_cast<T>(o) : nullptr;
@@ -536,6 +573,7 @@ struct Channel : pn::Object {
         i32 x = 0, y = 0;          // and with the window there
         // What such brushes are to make anew. That takes a while, which nobody is to wait for: until then, what they made before stays.
         std::vector<Picture> to_make = {}, made = {};
+        Sinks sinks = {};
     };
     std::map<u64, Shown> shown;  // what each window has
     bool filters = false;        // there was one
@@ -952,6 +990,19 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 else l.insert(p[3] ? it + 1 : it, k);
                 break;
             }
+            case 22: {  // an input sink, or none
+                HandleEntry e;
+                const u64 h = *gp<u64>(at + 8);
+                const bool found = !h || handles().entry(h, e);
+                auto sink = as<InputSink>(e.obj);
+                if (!found || (h && !sink)) s = found ? st::OBJECT_TYPE_MISMATCH : st::INVALID_HANDLE;
+                else if (!visual) s = st::INVALID_PARAMETER;
+                else if (sink && !sink->give(r)) s = st::UNSUCCESSFUL;
+                if (!nt_success(s)) break;
+                if (r->sink && r->sink != sink) r->sink->take();
+                r->sink = sink;
+                break;
+            }
             case 23:  // a child, or all of them
                 if (auto k = get(p[2]); k && k->parent.lock() == r) {
                     std::erase(r->children, k);
@@ -1031,6 +1082,8 @@ struct Canvas {
     bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
     bool only_front = false;  // and whether one that is seen from behind is not
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
+    Sinks sinks;
+    i32 sink = -1;  // the one that the visual is in
     Rect part;  // that is drawn
     Rect window = {0, 0, w, h};  // the canvas can go on around it
     const Image* own = nullptr;  // what the window shows below its visuals
@@ -2048,7 +2101,8 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
     if (const i32 i = static_cast<i32>(v.whole(vis::Interpolation, -1)); i == 0 || i == 1) cv.smooth = i;
     if (const i32 i = static_cast<i32>(v.whole(vis::Border, -1)); i == 0 || i == 1) cv.soft = !i;
     if (const i32 i = static_cast<i32>(v.whole(vis::FromBehind, -1)); i == 0 || i == 1) cv.only_front = i;
-    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft, cv.only_front = only_front; };
+    const i32 sink = cv.sink;
+    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft, cv.sink = sink, cv.only_front = only_front; };
     float radii[8]{};
     if (Box b; v.vector(vis::ClipRect, b)) {
         cut(cv, b, radii, m, clip);
@@ -2081,7 +2135,8 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
     const i64 mode = static_cast<i32>(v.whole(vis::OpacityMode, -1));
     each = !filter && (mode == 1 || (mode != 0 && each)) ? std::optional(opacity) : std::nullopt;
     const float own = each.value_or(1);
-    const size_t first = cv.all.size();
+    if (v.sink) cv.sink = i32(cv.sinks.all.size()), cv.sinks.all.push_back({v.sink->hwnd, m});
+    const size_t first = cv.all.size(), first_place = cv.sinks.places.size();
     const bool seen = !cv.only_front || !behind;
     if (v.type == kSprite && seen) {
         Box in = moved({0, 0, w, h}, m);
@@ -2090,6 +2145,8 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, own, v.whole(vis::Mode, 0) == kInvert);
     }
     if (auto r = v.ref(vis::Content); r && seen) surface(cv, *r, kAll, kAll, m, clip, own);
+    if (!cv.sinks.all.empty())  // what was there before the first sink is behind them all
+        for (size_t i = first; i < cv.all.size(); ++i) cv.sinks.places.push_back({cv.all[i].at, cv.all[i].cut, cv.sink});
     if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root) visual(cv, *s->root, space, w, h, clip, depth + 1, each);
     for (auto& k : v.children)
         if (k) visual(cv, *k, space, w, h, clip, depth + 1, each);
@@ -2099,6 +2156,8 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
         cv.cut = nullptr;
         auto f = filter_of(cv, *e, m, group);
         const Rect at = f ? intersect(f->at, pixels(cv, shown)) : Rect{};
+        cv.sinks.places.resize(first_place);
+        if (!at.empty() && !cv.sinks.all.empty()) cv.sinks.places.push_back({at, within_this, cv.sink});
         if (at.empty()) {
             cv.all.resize(first);
         } else {
@@ -2277,6 +2336,7 @@ bool Channel::draw() {
             w->over_h = cy;
         }
         w->top()->overlays = true;
+        before->second.sinks = std::move(cv.sinks);
         cv.part = all || first || w->over_by != id || before->second.around != around ? inside : difference(before->second.all, cv.all);
         Image own;
         if (!(w->exstyle() & 0x200000) && std::any_of(cv.all.begin(), cv.all.end(), [](const Picture& p) { return !p.behind.empty(); })) {
@@ -2485,6 +2545,34 @@ std::shared_ptr<Semaphore> frame_slot_of(u64 surface) {
 // ---- the services -------------------------------------------------------------------------
 
 // NtCreateCompositionSurfaceHandle(OBJECT_ATTRIBUTES*, access, handle* out)
+bool input_sink_at(Window* w, i32 x, i32 y, SinkPlace& out) {
+    if (!g_sinks || w->over_by >> 32 != current_pid()) return false;
+    std::shared_ptr<Channel> by;
+    {
+        std::lock_guard lk(g_mu);
+        for (auto& c : g_channels)
+            if (auto one = c.lock(); one && one->id == w->over_by) by = one;
+    }
+    if (!by) return false;
+    std::lock_guard lk(Channel::mu);
+    const auto it = by->shown.find(w->hwnd);
+    if (it == by->shown.end()) return false;
+    const auto& [all, places] = it->second.sinks;
+    const i32 left = w->client().left - it->second.around, top = w->client().top - it->second.around;
+    x -= left, y -= top;
+    for (size_t i = places.size(); i-- > 0;) {
+        const Place& p = places[i];
+        if (x < p.at.left || x >= p.at.right || y < p.at.top || y >= p.at.bottom) continue;
+        if (p.cut && p.cut->cover(float(x) + .5f, float(y) + .5f) <= 0) continue;
+        if (p.sink < 0) return false;
+        const auto& [hwnd, m] = all[size_t(p.sink)];
+        const Matrix s = m.then({1, 0, 0, 1, float(left), float(top)});
+        out = {hwnd, {s.a, s.b, s.p, s.c, s.d, s.q, s.x, s.y, s.r}};
+        return true;
+    }
+    return false;
+}
+
 NTSYS(NtCreateCompositionSurfaceHandle) {
     if (!c.arg(2)) return st::INVALID_PARAMETER;
     auto s = std::make_shared<Surface>();
@@ -2718,11 +2806,13 @@ NTSYS(NtUserGetResizeDCompositionSynchronizationObject) {
     return 1;
 }
 
-// NtCreateCompositionInputSink({size, for whom...}*, handle* out): takes the input of what is composed in a window. Here the
-// window gets it anyway.
+// NtCreateCompositionInputSink({size, 2, the window that hears of the input:8, ...}*, handle* out). What comes after that window says the
+// same of it three times more in what WinUI 3 asks for.
 NTSYS(NtCreateCompositionInputSink) {
-    if (!c.arg(1)) return st::INVALID_PARAMETER;
-    put_word(c.arg(1), handles().insert(std::make_shared<Generic>(pn::ObjType::Other), 0x1F0003));
+    if (!c.arg(0) || !c.arg(1)) return st::INVALID_PARAMETER;
+    const u64 hwnd = *gp<u32>(c.arg(0)) >= 0x18 && *gp<u32>(c.arg(0) + 8) == 2 ? *gp<u64>(c.arg(0) + 0x10) : 0;
+    put_word(c.arg(1), handles().insert(std::make_shared<InputSink>(hwnd), 0x1F0003));
+    g_sinks = true;
     return st::SUCCESS;
 }
 
