@@ -84,6 +84,7 @@ struct Timer : Object {
     int64_t period_100ns = 0;
     u64 apc_routine = 0, apc_context = 0;
     std::weak_ptr<Thread> apc_thread;
+    Clocked clocked = Clocked::Program;
     bool waitable() const override { return true; }
     bool signaled(Thread*) const override { return state; }
     void consume(Thread*) override {
@@ -130,6 +131,25 @@ u32 workers_wanted(const WorkerFactory& f) {
     return std::min(want, f.maximum - have);
 }
 
+void ring(Timer& t, Clock::time_point now) {  // wait_mutex() held
+    t.state = true;
+    wake_object(t);
+    if (t.apc_routine) {
+        if (auto th = t.apc_thread.lock()) {
+            // PTIMER_APC_ROUTINE(Context, LowTime, HighTime)
+            u64 ft = system_time_100ns();
+            th->apcs.push_back({t.apc_routine, t.apc_context, ft & 0xFFFFFFFF, ft >> 32});
+            wake_thread(*th);
+        }
+    }
+    if (t.period_100ns > 0) {
+        t.due += std::chrono::nanoseconds(t.period_100ns * 100);
+        if (t.due < now) t.due = now + std::chrono::nanoseconds(t.period_100ns * 100);
+    } else {
+        t.armed = false;
+    }
+}
+
 // One pass over everything pending. Called with wait_mutex() held. Returns the earliest timer due.
 bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerFactory>, u32>>& spawn,
           std::vector<u64>& tell) {
@@ -147,27 +167,12 @@ bool poll(Clock::time_point& next, std::vector<std::pair<std::shared_ptr<WorkerF
             continue;
         }
         if (t->armed) {
-            if (t->due <= now) {
-                t->state = true;
+            if (on_tick(t->due, t->clocked) <= now) {
                 changed = true;
-                wake_object(*t);
-                if (t->apc_routine) {
-                    if (auto th = t->apc_thread.lock()) {
-                        // PTIMER_APC_ROUTINE(Context, LowTime, HighTime)
-                        u64 ft = system_time_100ns();
-                        th->apcs.push_back({t->apc_routine, t->apc_context, ft & 0xFFFFFFFF, ft >> 32});
-                        wake_thread(*th);
-                    }
-                }
-                if (t->period_100ns > 0) {
-                    t->due += std::chrono::nanoseconds(t->period_100ns * 100);
-                    if (t->due < now) t->due = now + std::chrono::nanoseconds(t->period_100ns * 100);
-                } else {
-                    t->armed = false;
-                }
+                ring(*t, now);
             }
-            if (t->armed && (!has_next || t->due < next)) {
-                next = t->due;
+            if (const auto at = on_tick(t->due, t->clocked); t->armed && (!has_next || at < next)) {
+                next = at;
                 has_next = true;
             }
         }
@@ -592,8 +597,10 @@ static NTSTATUS arm(Call& c, Timer& t, u64 due_ptr, int64_t period_100ns, u64 ap
     if (prev_state) *gp<u8>(prev_state) = t.state;
     t.state = false;
     t.armed = true;
+    const i64 at = *gp<i64>(due_ptr);
+    const bool past = at >= 0 && static_cast<u64>(at) <= system_time_100ns();
     Clock::time_point due;
-    deadline_of(due_ptr, due);
+    deadline_of(due_ptr, due, true);  // where it is from: a period goes on from there
     t.due = due;
     t.period_100ns = period_100ns;
     t.apc_routine = apc;
@@ -603,6 +610,9 @@ static NTSTATUS arm(Call& c, Timer& t, u64 due_ptr, int64_t period_100ns, u64 ap
         t.listed = true;
         async().timers.push_back(std::static_pointer_cast<Timer>(t.shared_from_this()));
     }
+    // What is due already has rung when this returns, and does not wait for a tick: a program wakes itself like this (WinUI 3 for all it
+    // does). Only the timers of the thread pool keep to the ticks then, too.
+    if (past && t.clocked == Clocked::Program) ring(t, due);
     kick();
     return st::SUCCESS;
 }
@@ -655,10 +665,13 @@ NTSYS(NtCancelTimer) {
 
 NTSYS(NtCreateTimer2) {
     // (TimerHandle, Reserved, ObjectAttributes, Attributes, DesiredAccess)
-    // Attributes: TIMER2 flags; bit 31 asks for a notification timer in the observed callers.
+    // Attributes: 4, exact (EX_TIMER_HIGH_RESOLUTION); 8, those of the thread pool (EX_TIMER_NO_WAKE); bit 31 asks for a notification
+    // timer in the observed callers.
     u32 attrs = c.arg32(3);
     PN_TRACE("    timer2 attributes %x", attrs);
-    return publish(c, c.arg(0), c.arg32(4), c.arg(2), std::make_shared<Timer>(!(attrs & 0x80000000u)));
+    auto t = std::make_shared<Timer>(!(attrs & 0x80000000u));
+    t->clocked = attrs & 4 ? Clocked::Exact : attrs & 8 ? Clocked::Ticks : Clocked::Program;
+    return publish(c, c.arg(0), c.arg32(4), c.arg(2), t);
 }
 
 NTSYS(NtSetTimer2) {

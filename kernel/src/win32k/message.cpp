@@ -116,6 +116,17 @@ namespace {
 
 u32 self(Call& c) { return static_cast<u32>(c.th->tid); }
 
+// When a timer of a window that is set now runs out. Windows counts ticks of its clock for these, also when the program has asked for a finer
+// one: the next tick, and one more for each that fits into the time.
+u64 timer_due(u32 elapse) {
+    using namespace std::chrono;
+    const auto now = steady_clock::now();
+    const u64 whole = u64{elapse} * 10000 / kTick100ns * kTick100ns;
+    // A little more than now, as on_tick still takes a tick that has just been for the next one.
+    const auto at = on_tick(now + nanoseconds(whole * 100 + 250'001), Clocked::Ticks);
+    return now_ms() + static_cast<u64>(ceil<milliseconds>(at - now).count());
+}
+
 // What is in the queue now, as QS_* bits.
 u32 queue_bits(Queue& q) {
     u32 b = 0;
@@ -1074,7 +1085,7 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
         const Msg tmsg = message_now(tm.hwnd, tm.system ? WM_SYSTIMER : WM_TIMER, tm.id, tm.proc);
         if (!filter_ok(tmsg, hwnd, lo, hi)) continue;
         m = tmsg;
-        if (remove) tm.due = t + std::max<u32>(tm.elapse, 10);
+        if (remove) tm.due = timer_due(tm.elapse);
         return true;
     }
     for (auto it = q.idle.begin(); it != q.idle.end(); ++it) {  // tell_when_idle
@@ -1095,6 +1106,20 @@ static u64 timer_wait(Queue& q, u64 max_ms, u64 after = 0) {
     if (due == ~0ull) return max_ms;
     return due <= t ? 0 : std::min(due - t, max_ms);
 }
+
+// The end of a wait for messages, on a tick of the clock.
+struct WaitEnd {
+    explicit WaitEnd(u32 ms) : endless(ms == 0xFFFFFFFF), at(std::chrono::steady_clock::now() + std::chrono::milliseconds(endless ? 0 : ms)) {
+        if (ms) at = on_tick(at);
+    }
+    u64 left() const {  // in ns; 0: it is over
+        const i64 ns = endless ? kLongest : std::chrono::nanoseconds(at - std::chrono::steady_clock::now()).count();
+        return static_cast<u64>(std::clamp<i64>(ns, 0, kLongest));
+    }
+    static constexpr i64 kLongest = 1'000'000'000;
+    bool endless;
+    std::chrono::steady_clock::time_point at;
+};
 
 bool hung(const Queue& q) {
     const u64 looked = q.looked;  // read once, before the time: its thread may look again just now
@@ -1246,18 +1271,17 @@ NTSYS(NtUserWaitMessage) {
 NTSYS(NtUserRealWaitMessageEx) {
     Queue& q = queue_of(w32(c).tid);
     const u32 mask = c.arg32(0), ms = c.arg32(1);
-    const u64 end = ms == 0xFFFFFFFF ? ~0ull : now_ms() + ms;
+    const WaitEnd end(ms);
     for (;;) {
         u32 seen = q.ev.seq.load();
         receive_sent(c, q);
         if (queue_bits(q) & mask) break;
-        u64 t = now_ms();
-        if (t >= end) return 0;
-        q.looked = t;
-        u64 wait = std::min<u64>(end - t, 1000);
-        if (mask & QS_TIMER) wait = timer_wait(q, wait);
+        u64 wait = end.left();
+        if (!wait) return 0;
+        q.looked = now_ms();
+        if (mask & QS_TIMER) wait = std::min(wait, timer_wait(q, 1000) * 1000000);
         u32 depth = user_unlock_all();
-        if (wait) q.ev.wait(seen, wait);
+        if (wait) q.ev.wait_ns(seen, wait);
         user_relock(depth);
     }
     sync_cti(c, q);
@@ -1286,7 +1310,7 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
     std::vector<std::shared_ptr<Object>> objs;
     if (n && (!hs || !resolve_wait_objects(hs, n, objs))) return 0xFFFFFFFF;
     const bool wait_all = (flags & 1) != 0, alertable = (flags & 2) != 0;
-    u64 end = ms == 0xFFFFFFFF ? ~0ull : now_ms() + ms;
+    const WaitEnd end(ms);
     std::optional<ObjectWakeup> listen;
     std::optional<MessageWait> one;
     if (n && !wait_all) one.emplace(c, objs, &q.ev.seq);
@@ -1310,12 +1334,11 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
         // What is there stays new until somebody asks for messages: Lazarus' programs wait, and then ask by a second wait
         // whether there is something to fetch.
         if (input && !(wait_all && n)) return one ? one->end(n) : n;
-        u64 t = now_ms();
-        if (t >= end) return one ? one->end(258) : 258;
-        u64 wait = std::min<u64>(end - t, 1000);
-        if (mask & QS_TIMER) wait = timer_wait(q, wait, (flags & 4) ? 0 : q.timers_seen);
+        u64 wait = end.left();
+        if (!wait) return one ? one->end(258) : 258;
+        if (mask & QS_TIMER) wait = std::min(wait, timer_wait(q, 1000, (flags & 4) ? 0 : q.timers_seen) * 1000000);
         u32 depth = user_unlock_all();
-        if (wait) q.ev.wait(seen, wait);
+        if (wait) q.ev.wait_ns(seen, wait);
         user_relock(depth);
     }
 }
@@ -1406,11 +1429,11 @@ static u64 set_timer(Queue& q, u64 hwnd, u64 id, u64 proc, u32 elapse, bool syst
         if (tm.hwnd == hwnd && tm.id == id && tm.system == system) {
             tm.elapse = elapse;
             tm.proc = proc;
-            tm.due = now_ms() + elapse;
+            tm.due = timer_due(elapse);
             return id ? id : 1;
         }
     }
-    q.timers.push_back(Timer{hwnd, id, proc, elapse, now_ms() + elapse, system});
+    q.timers.push_back(Timer{hwnd, id, proc, elapse, timer_due(elapse), system});
     q.ev.notify_all();
     return id ? id : 1;
 }

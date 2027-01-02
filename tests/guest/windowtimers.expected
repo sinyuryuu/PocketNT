@@ -1,0 +1,4 @@
+a window: 1 1 1 2 2 2 3 4 7
+a thread: 1 1 1 2 2 2 3 4 7
+a window, timeBeginPeriod(1): 1 1 1 2 2 2 3 4 7
+[exit 0]

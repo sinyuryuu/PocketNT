@@ -72,6 +72,37 @@ static u64 now_100ns(clockid_t clk) {
 u64 system_time_100ns() { return now_100ns(CLOCK_REALTIME) + kEpochDelta; }
 u64 interrupt_time_100ns() { return now_100ns(CLOCK_BOOTTIME); }
 
+static std::atomic<u32> g_resolution{kTick100ns};
+
+u32 clock_resolution() { return g_resolution; }
+
+bool ask_clock_resolution(u32 wanted) {
+    static std::atomic<bool> asked{false};
+    if (!wanted) {
+        g_resolution = kTick100ns;
+        return asked.exchange(false);
+    }
+    asked = true;
+    wanted = std::clamp<u32>(wanted, 5000, kTick100ns);
+    for (u32 now = g_resolution; wanted < now && !g_resolution.compare_exchange_weak(now, wanted);) {}
+    return true;
+}
+
+std::chrono::steady_clock::time_point on_tick(std::chrono::steady_clock::time_point at, Clocked by) {
+    using std::chrono::nanoseconds;
+    const u32 step = by == Clocked::Exact ? 0 : by == Clocked::Ticks ? kTick100ns : g_resolution.load();
+    if (step <= 10000) return at;  // as fine as Linux has it
+    // The ticks are where the tick count goes on, which counts the time that the phone sleeps, too. The host has just told the new
+    // time then (keep_time): a program that wakes and does not find it waits again.
+    constexpr i64 kTold = 250'000;
+    timespec boot, mono;
+    clock_gettime(CLOCK_BOOTTIME, &boot);
+    clock_gettime(CLOCK_MONOTONIC, &mono);
+    const i64 apart = (boot.tv_sec - mono.tv_sec) * 1'000'000'000ll + (boot.tv_nsec - mono.tv_nsec) - kTold;
+    const i64 each = i64{step} * 100, t = nanoseconds(at.time_since_epoch()).count() + apart;
+    return std::chrono::steady_clock::time_point(nanoseconds((t + each - 1) / each * each - apart));
+}
+
 static void put_ksystem_time(u8* at, u64 v) {
     // Readers retry until High1Time == High2Time.
     auto* p = reinterpret_cast<volatile u32*>(at);
@@ -121,11 +152,16 @@ static void map_kusd() {
     g_kusd_rw = static_cast<u8*>(p);
 }
 
-void keep_time(const std::atomic<u32>& microseconds) {
+void keep_time(const std::atomic<u32>& nanoseconds) {
     map_kusd();
     for (;;) {
         update_kusd();
-        usleep(microseconds);
+        // From one multiple of it to the next, so that the tick count goes on when it should.
+        timespec now;
+        clock_gettime(CLOCK_BOOTTIME, &now);
+        const u64 step = nanoseconds, over = (static_cast<u64>(now.tv_sec) * 1'000'000'000 + now.tv_nsec) % step;
+        const timespec left{0, static_cast<long>(step - over)};
+        nanosleep(&left, nullptr);
     }
 }
 
