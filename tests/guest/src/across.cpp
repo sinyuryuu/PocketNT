@@ -37,6 +37,14 @@ static const What kStructures[] = {
 };
 static bool sized(UINT m) { return m == CB_GETCOMBOBOXINFO || m == SBM_SETSCROLLINFO || m == SBM_GETSCROLLINFO || m == SBM_GETSCROLLBARINFO || m == WM_HELP; }
 
+// "two" and two characters that are not ASCII, but are in the code page of this Windows
+static const wchar_t* special() {
+    static wchar_t t[] = L"two \x4e2d\x6587";
+    CPINFO i;
+    if (const char c = static_cast<char>(0xE9); GetCPInfo(CP_ACP, &i) && i.MaxCharSize == 1 && MultiByteToWideChar(CP_ACP, 0, &c, 1, t + 4, 1) == 1) t[5] = t[4];
+    return t;
+}
+
 static LRESULT CALLBACK looks(HWND w, UINT m, WPARAM wp, LPARAM lp) {
     if (InSendMessage())
         for (const What& k : kStructures)
@@ -87,7 +95,7 @@ static int other() {
     };
     SetWindowTextW(make(L"EDIT", 0, kEdit), L"first text");
     HWND l = make(L"LISTBOX", LBS_EXTENDEDSEL | LBS_HASSTRINGS | LBS_USETABSTOPS, kList), c = make(L"COMBOBOX", CBS_DROPDOWN, kCombo);
-    static const wchar_t* const kItems[] = {L"one", L"two \x4e2d\x6587", L"three"};
+    const wchar_t* const kItems[] = {L"one", special(), L"three"};
     for (const wchar_t* t : kItems) {
         SendMessageW(l, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t));
         SendMessageW(c, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(t));
@@ -143,12 +151,19 @@ static void text_in(const char* name, int id, UINT m, WPARAM wp, const wchar_t* 
     printf("  %s: %s %d\n", name, ok ? "answer" : "NO ANSWER", static_cast<int>(r));
     alive();
 }
-static void text_out(const char* name, int id, UINT m, WPARAM wp, int first = 0) {
+static void text_out(const char* name, int id, UINT m, WPARAM wp, int first = 0, const wchar_t* want = nullptr) {
     wchar_t b[100];
     for (wchar_t& c : b) c = g_wide ? L'#' : 0x2323;
     if (first) *reinterpret_cast<WORD*>(b) = static_cast<WORD>(first);
     DWORD_PTR r;
     const bool ok = send(id, m, wp, reinterpret_cast<LPARAM>(b), &r);
+    if (want) {  // its bytes depend on the language of Windows
+        char narrow[100];
+        const int length = WideCharToMultiByte(CP_ACP, 0, want, -1, narrow, 100, nullptr, nullptr) - 1;
+        const bool same = g_wide ? !lstrcmpW(b, want) : !memcmp(b, narrow, length + 1);
+        printf("  %s: %s, the text is %s, its length %s\n", name, ok ? "answer" : "NO ANSWER", same ? "right" : "WRONG", static_cast<int>(r) == (g_wide ? lstrlenW(want) : length) ? "right" : "WRONG");
+        return alive();
+    }
     printf("  %s: %s %d, text", name, ok ? "answer" : "NO ANSWER", static_cast<int>(r));
     const int unit = g_wide ? 2 : 1, n = 14;
     for (int i = 0; i < n; ++i) {
@@ -271,14 +286,14 @@ int main(int argc, char** argv) {
         two("EM_GETSEL", kEdit, EM_GETSEL);
         text_out("EM_GETLINE", kMulti, EM_GETLINE, 1, 40);
         text_in("EM_REPLACESEL", kMulti, EM_REPLACESEL, 0, L"x\x4e2d");
-        text_out("LB_GETTEXT", kList, LB_GETTEXT, 1);
+        text_out("LB_GETTEXT", kList, LB_GETTEXT, wide ? 2 : 1, 0, special());  // the first time put one before it
         out("LB_GETITEMRECT", kList, LB_GETITEMRECT, 1, sizeof(RECT));
         out("LB_GETSELITEMS", kList, LB_GETSELITEMS, 2, 8);
         text_in("LB_FINDSTRING", kList, LB_FINDSTRING, static_cast<WPARAM>(-1), L"thr");
-        text_in("LB_FINDSTRINGEXACT", kList, LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), L"two \x4e2d\x6587");
+        text_in("LB_FINDSTRINGEXACT", kList, LB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), special());
         text_in("LB_ADDSTRING", kList, LB_ADDSTRING, 0, L"four");
         text_in("LB_INSERTSTRING", kList, LB_INSERTSTRING, 0, L"zero");
-        text_out("CB_GETLBTEXT", kCombo, CB_GETLBTEXT, 1);
+        text_out("CB_GETLBTEXT", kCombo, CB_GETLBTEXT, 1, 0, special());
         out("CB_GETDROPPEDCONTROLRECT", kCombo, CB_GETDROPPEDCONTROLRECT, 0, sizeof(RECT));
         two("CB_GETEDITSEL", kCombo, CB_GETEDITSEL);
         text_in("CB_FINDSTRINGEXACT", kCombo, CB_FINDSTRINGEXACT, static_cast<WPARAM>(-1), L"three");

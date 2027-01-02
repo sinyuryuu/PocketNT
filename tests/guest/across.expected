@@ -33,14 +33,14 @@ controls, ANSI
   EM_GETSEL: came, the numbers are right (0 0)
   EM_GETLINE: answer 8, text l i n e 20 t w o
   EM_REPLACESEL: answer 1
-  LB_GETTEXT: answer 8, text t w o 20 a4 a4 a4 e5 0
+  LB_GETTEXT: answer, the text is right, its length right
   LB_GETITEMRECT: came, the answer is right, the data is right
   LB_GETSELITEMS: came, the answer is right, the data is right
   LB_FINDSTRING: answer 2
   LB_FINDSTRINGEXACT: answer 1
   LB_ADDSTRING: answer 3
   LB_INSERTSTRING: answer 0
-  CB_GETLBTEXT: answer 8, text t w o 20 a4 a4 a4 e5 0
+  CB_GETLBTEXT: answer, the text is right, its length right
   CB_GETDROPPEDCONTROLRECT: came, the answer is right, the data is right
   CB_GETEDITSEL: came, the numbers are right (0 0)
   CB_FINDSTRINGEXACT: answer 2
@@ -56,14 +56,14 @@ controls, Unicode
   EM_GETSEL: came, the numbers are right (0 0)
   EM_GETLINE: answer 8, text l i n e 20 t w o
   EM_REPLACESEL: answer 1
-  LB_GETTEXT: answer 3, text o n e 0
+  LB_GETTEXT: answer, the text is right, its length right
   LB_GETITEMRECT: came, the answer is right, the data is right
   LB_GETSELITEMS: came, the answer is right, the data is right
   LB_FINDSTRING: answer 3
   LB_FINDSTRINGEXACT: answer 2
   LB_ADDSTRING: answer 5
   LB_INSERTSTRING: answer 0
-  CB_GETLBTEXT: answer 6, text t w o 20 4e2d 6587 0
+  CB_GETLBTEXT: answer, the text is right, its length right
   CB_GETDROPPEDCONTROLRECT: came, the answer is right, the data is right
   CB_GETEDITSEL: came, the numbers are right (0 0)
   CB_FINDSTRINGEXACT: answer 2
