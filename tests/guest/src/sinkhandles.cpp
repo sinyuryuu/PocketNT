@@ -66,14 +66,27 @@ int main() {
     HANDLE event = CreateEventW(nullptr, TRUE, FALSE, nullptr), surface = nullptr;
     DCompositionCreateSurfaceHandle(COMPOSITIONOBJECT_ALL_ACCESS, nullptr, &surface);
     const HWND w = CreateWindowExW(0, L"Static", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, nullptr, nullptr);
-    auto make = [&] {
-        DWORD64 d[0xE8 / 8] = {0xE8};
-        for (const int at : {0x08, 0x40, 0x78, 0xB0}) d[at / 8] = 2, d[at / 8 + 1] = HandleToULong(w);
+    // For each of four kinds of input: what gets it (2: a window), and that.
+    auto make = [](const char* what, HWND first, HWND second, HWND others) {
+        struct Entry {
+            DWORD_PTR kind, window;
+            DWORD64 more[5];
+        };
+        struct {
+            DWORD64 size;
+            Entry all[4];
+        } d = {sizeof d, {{2, HandleToULong(first)}, {2, HandleToULong(second)}, {2, HandleToULong(others)}, {2, HandleToULong(others)}}};
+        for (Entry& e : d.all)
+            if (e.window == 1) e = {};
         HANDLE h = nullptr;
-        printf("a sink: %08lx\n", service<LONG(NTAPI*)(void*, HANDLE*)>("NtCreateCompositionInputSink")(d, &h));
+        printf("%s: %08lx\n", what, service<LONG(NTAPI*)(void*, HANDLE*)>("NtCreateCompositionInputSink")(&d, &h));
         return h;
     };
-    const HANDLE sink = make(), other = make();
+    const HWND wrong = reinterpret_cast<HWND>(ULongToHandle(0x12344)), none = reinterpret_cast<HWND>(ULongToHandle(1));
+    const HANDLE sink = make("a sink", w, w, w), other = make("a sink", w, w, w);
+    make("  for nothing", none, none, none), make("  for the first alone", w, none, none), make("  for the second alone", none, w, none);
+    make("  for no window", nullptr, nullptr, nullptr), make("  for a wrong one", wrong, wrong, wrong);
+    make("  the first one is wrong", wrong, w, w), make("  the second one is wrong", w, wrong, w), make("  the others are wrong", w, w, wrong);
     Channel c, second;
     for (DWORD i = 1; i < 6; ++i) c.visual(i);
     second.visual(1);

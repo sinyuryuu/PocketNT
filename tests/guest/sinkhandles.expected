@@ -1,5 +1,13 @@
 a sink: 00000000
 a sink: 00000000
+  for nothing: 00000000
+  for the first alone: 00000000
+  for the second alone: 00000000
+  for no window: c000000d
+  for a wrong one: c000000d
+  the first one is wrong: c000000d
+  the second one is wrong: c000000d
+  the others are wrong: c000000d
 one that is none: c0000008, 1 done
 an event: c0000024, 1 done
 a surface: c0000024, 1 done
