@@ -123,6 +123,7 @@ if command -v zig >/dev/null; then
     guest printwindow -ld3d11 -ldxgi -lgdi32 -luser32
     guest shownframes -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest messages -luser32
+    guest otherchars -luser32
     guest messagepos -luser32
     guest doublebyte -luser32
     guest automation -lole32 -loleaut32 -luser32
