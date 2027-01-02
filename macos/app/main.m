@@ -215,15 +215,7 @@ static void failed(const char* text) {
     [self makeMenus];
 }
 
-// Lists of files that were dragged when an app before this one did not end by itself
-static void tidy(void) {
-    NSFileManager* m = NSFileManager.defaultManager;
-    for (NSString* n in [m contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
-        if ([n hasPrefix:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:@".carry."]] && kill((pid_t)[n componentsSeparatedByString:@"."].lastObject.intValue, 0))
-            [m removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:n] error:nil];
-}
 - (void)applicationDidFinishLaunching:(NSNotification*)n {
-    tidy();
     _home = [NSBundle.mainBundle.resourcePath stringByAppendingPathComponent:@"pocketnt"];
     const char* disk = getenv("POCKETNT_DISK");
     NSURL* support = [NSFileManager.defaultManager URLForDirectory:NSApplicationSupportDirectory inDomain:NSUserDomainMask appropriateForURL:nil create:YES error:nil];
