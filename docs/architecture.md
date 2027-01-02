@@ -84,7 +84,7 @@ to be. What was not replaced traps, and the handler does its work.
 | --- | --- |
 | Virtual memory, sections, images | `vm.cpp`, `image.cpp`, `nt/vm.cpp` |
 | Objects, handles, the object namespace | `object.cpp` |
-| Files: drive C: is the root, Z: is the host's `/`, others by `--drive`; case-insensitive lookups. The names in large directories are kept, and watched with inotify | `fs.cpp`, `nt/file.cpp` |
+| Files: drive C: is the root, Z: is the host's `/`, others by `--drive`; case-insensitive lookups. The names in large directories are kept, and watched with inotify. On other drives than C:, what no name of Windows can have comes as the character 0xF000 above it, and a Mac's letters are put together with their marks | `fs.cpp`, `nt/file.cpp` |
 | Registry: hives read in place, changes journaled next to them | `registry.cpp`, `nt/registry.cpp` |
 | Events, mutants, semaphores, timers, waits | `object.cpp`, `nt/sync.cpp` |
 | Directory change notifications, over inotify | `nt/notify.cpp` |

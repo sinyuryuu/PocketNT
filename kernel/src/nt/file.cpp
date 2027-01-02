@@ -974,9 +974,9 @@ NTSYS(NtSetInformationFile) {
             // The file itself is not in the way of its own name in another case. The new name is spelled as it is asked for.
             while (name.ends_with(u'\\')) name.pop_back();
             const std::u16string asked = name.substr(name.find_last_of(u"\\/") + 1);
-            auto is_asked = [&](const std::string& host) { return fold(widen(base_name(host))) == fold(asked); };
+            auto is_asked = [&](const std::string& host) { return fold(shown_name(host, base_name(host))) == fold(shown_name(host, host_name_of(host, asked))); };
             const bool itself = !link && (rp.exists || rp.link) && is_asked(f->host_path) && same_entry(rp.host, f->host_path);
-            std::string named = is_asked(rp.host) ? rp.host.substr(0, rp.host.rfind('/') + 1) + narrow(asked) : rp.host;
+            std::string named = (rp.exists || rp.link) && is_asked(rp.host) ? rp.host.substr(0, rp.host.rfind('/') + 1) + host_name_of(rp.host, asked) : rp.host;
             if ((rp.exists || rp.link) && !replace && !itself) return st::OBJECT_NAME_COLLISION;
             if (rp.exists && !rp.link && !itself && rp.host != f->host_path && !file_can_be_replaced(rp.host, ex && flags & 2)) return st::ACCESS_DENIED;
             if (link) {
@@ -1246,6 +1246,9 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     if (!f->listed || restart) {
         f->entries.clear();
         f->mask = mask_ptr ? read_ustr(mask_ptr) : u"";
+        // What a Mac keeps apart is listed together: so it is looked for.
+        if (const bool wild = f->mask.find_first_of(u"*?<>\"") != f->mask.npos; !f->pipe_dir && !wild && !f->mask.empty())
+            f->mask = shown_name(f->host_path, host_name_of(f->host_path, f->mask));
         if (!f->pipe_dir && !f->mask.empty() && f->mask != u"." && f->mask != u".." && f->mask.find_first_of(u"*?<>\"") == f->mask.npos &&
             entry_named(f->host_path, narrow(f->mask), f->entries)) {
             // Programs ask for a single file more often than for all: that is known without reading the folder.
@@ -1277,7 +1280,7 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
     int count = 0;
     while (f->next_entry < f->entries.size()) {
         const std::string& name = f->entries[f->next_entry];
-        std::u16string w = widen(name);
+        std::u16string w = f->pipe_dir ? widen(name) : shown_name(f->host_path, name);
         if (!mask_match(f->mask, w)) {
             ++f->next_entry;
             continue;

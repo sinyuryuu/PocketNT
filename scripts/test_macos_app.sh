@@ -67,12 +67,13 @@ clipboard() {  # both ways, with one that only the test has
     tell paste && until_line '^clipboard one \\ two|three ü 你好$' 3 || return
     tell key 6 1048576 z; sleep 0.5; save_as 'C:\c.txt'; tell quit; ends 20
 }
-files() {  # copied in the Finder, pasted in File Explorer: a file and a folder
-    mkdir -p "$work/from/folder"; echo one >"$work/from/one-ü-你好.txt"; echo two >"$work/from/folder/two.txt"
+files() {  # copied in the Finder, pasted in File Explorer: a file, a folder, and a file whose name Windows cannot have
+    mkdir -p "$work/from/folder"; echo one >"$work/from/one-ü-你好.txt"; echo two >"$work/from/folder/two.txt"; echo three >"$work/from/3: what?.txt"
     start && now_in 'md C:\t' && tell 'run explorer.exe|C:\t' && until_line 'explorer.exe.*	t$' 20 && sleep 3 || return
-    tell "files $work/from/one-ü-你好.txt|$work/from/folder"; tell front; sleep 0.5; tell key 9 1048576 v; sleep 4
-    [ "$(now_in 'type C:\t\one-ü-你好.txt C:\t\folder\two.txt 2>nul')" = "one
-two" ] && tell quit && ends 20
+    tell "files $work/from/one-ü-你好.txt|$work/from/folder|$work/from/3: what?.txt"; tell front; sleep 0.5; tell key 9 1048576 v; sleep 4
+    [ "$(now_in 'type C:\t\one-ü-你好.txt C:\t\folder\two.txt C:\t\3*.txt 2>nul')" = "one
+two
+three" ] && tell quit && ends 20
 }
 ansi() {  # text of a program without Unicode, in the code page of this Windows: of these letters those that it has
     cat >"$work/ansi.ps1" <<'END'
