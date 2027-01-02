@@ -57,6 +57,7 @@ struct Process : Object {
     u64 main_tid = 0;
     u64 main_teb = 0;
     SectionImageInformation image{};
+    std::atomic<u32> execute_flags{0};  // ProcessExecuteFlags once the program changed them (SetProcessDEPPolicy); 0: as its image says
     std::u16string command_line;
     // Until it has a cell, and debugger_of() (nt/debug.cpp) looks there.
     int debug_host_pid = 0;
@@ -108,8 +109,9 @@ struct Thread : Object {
     void* altstack = nullptr;
     u64 host_scs[kX64 ? 1 : 512] = {};  // x18 target for host code (shadow call stack, if used)
     bool waitable() const override { return true; }
-    bool signaled(Thread*) const override { return exited || (remote && remote->signaled(nullptr)); }
-    bool shared() const override { return remote != nullptr; }
+    u32 status() const;
+    bool signaled(Thread*) const override;
+    bool shared() const override { return cell != nullptr || remote != nullptr; }
     // User-mode callbacks in progress (KeUserModeCallback), innermost last, and a signal
     // stack for each depth: the handler of a system call made by the callback must not
     // land on the stack of the handler that is waiting for it.
@@ -185,6 +187,10 @@ NTSTATUS suspend_thread(Thread& th, u32& previous);
 NTSTATUS resume_thread(Thread& th, u32& previous);
 NTSTATUS thread_context(Thread& th, Context& out);
 NTSTATUS set_thread_context(Thread& th, const Context& in);
+constexpr u32 kWow64ContextSize = 0x2CC;
+NTSTATUS wow64_thread_context(Thread& th, u8* out);
+NTSTATUS set_wow64_thread_context(Thread& th, const u8* in);
+
 void terminate_thread(const std::shared_ptr<Thread>& th, u32 status);
 // Another thread terminated it: its wait ends, unless it is the translator's, which must not keep its locks. wait_mutex() held.
 bool ends_in_call(const Thread& th);

@@ -59,7 +59,7 @@ echo "[driver] ${dir}pntdevenum$to.dll"
 # pntcapture.dll, which gives programs the picture of a window or of the screen (Windows.Graphics.Capture).
 zig c++ -target $cpu-windows-gnu -std=c++20 -O2 -s -fno-exceptions -fno-rtti -fms-extensions -shared \
     -Wall -Wno-unused-parameter -Wno-missing-field-initializers \
-    -o ${dir}pntcapture$to.dll driver/capture/capture.cpp build/guest/rc/pntcapture.rc driver/capture/pntcapture.def -lole32 -luser32 -lgdi32 -lshlwapi -luuid -lapi-ms-win-core-winrt-string-l1-1-0
+    -o ${dir}pntcapture$to.dll driver/capture/capture.cpp build/guest/rc/pntcapture.rc driver/capture/pntcapture.def -lole32 -luser32 -lgdi32 -luuid -lapi-ms-win-core-winrt-string-l1-1-0
 rm -f ${dir}pntcapture$to.lib ${dir}pntcapture$to.pdb
 echo "[driver] ${dir}pntcapture$to.dll"
 # pntvk.dll, the Vulkan driver, which carries calls to the program with the host's (pntvk).
@@ -109,7 +109,7 @@ echo "[driver] build/guest/pntcamera64.dll (arm64ec)"
 arm64ec-w64-mingw32-windres -O coff build/guest/rc/pntcapture.rc build/guest/pntcapture64.o
 arm64ec-w64-mingw32-clang++ -std=c++20 -O2 -s -static -mguard=cf -fno-exceptions -fno-rtti -fms-extensions -shared \
     -Wall -Wno-unused-parameter -Wno-missing-field-initializers \
-    -o build/guest/pntcapture64.dll driver/capture/capture.cpp build/guest/pntcapture64.o driver/capture/pntcapture.def -lole32 -luser32 -lgdi32 -lshlwapi -luuid -lruntimeobject
+    -o build/guest/pntcapture64.dll driver/capture/capture.cpp build/guest/pntcapture64.o driver/capture/pntcapture.def -lole32 -luser32 -lgdi32 -luuid -lruntimeobject
 rm -f build/guest/pntcapture64.o build/guest/pntcapture64.lib build/guest/pntcapture64.pdb
 echo "[driver] build/guest/pntcapture64.dll (arm64ec)"
 arm64ec-w64-mingw32-windres -O coff build/guest/rc/pntgl.rc build/guest/pntgl64.o

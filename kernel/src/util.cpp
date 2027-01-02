@@ -32,6 +32,36 @@ void log_set_prefix(const char* prefix) {
     g_log_prefix_len = std::snprintf(g_log_prefix, sizeof(g_log_prefix), "%s", prefix);
 }
 
+static long log_limit() {
+    static const long limit = [] {
+        const char* v = std::getenv("POCKETNT_LOG_LIMIT");
+        return v ? std::atol(v) : 0;
+    }();
+    return limit;
+}
+
+// How often this process has written the same line, of those that it writes again and again. One line, 19,500 times from one program,
+// left no room in a user's log for what came after.
+constexpr u32 kSameLine = 100;
+static u32 times_written(const char* text, int n) {
+    static std::atomic<u64> seen[1024];  // the line's hash, with the count in the low 16 bits
+    u64 h = 0xCBF29CE484222325;
+    for (int i = 0; i < n; ++i) h = (h ^ static_cast<u8>(text[i])) * 0x100000001B3;
+    std::atomic<u64>& at = seen[h >> 54];
+    u64 was = at.load(std::memory_order_relaxed), now;
+    do {
+        now = (was ^ h) >> 16 ? (h & ~u64{0xFFFF}) | 1 : was + ((was & 0xFFFF) < 0xFFFF);
+    } while (!at.compare_exchange_weak(was, now, std::memory_order_relaxed));
+    return now & 0xFFFF;
+}
+
+bool log_again(unsigned long long where) {
+    if (g_verbose != 1 || log_limit() <= 0) return g_verbose >= 1;
+    const u32 times = times_written(reinterpret_cast<const char*>(&where), sizeof where);
+    if (times == kSameLine) logf("[log] %llx: %u times, not written again", static_cast<unsigned long long>(where), times);
+    return times < kSameLine;
+}
+
 static void vlog(const char* fmt, va_list ap) {
     char buf[2048];
     std::memcpy(buf, g_log_prefix, g_log_prefix_len);
@@ -44,6 +74,11 @@ static void vlog(const char* fmt, va_list ap) {
     }
     int n = std::vsnprintf(buf + at, sizeof(buf) - 1 - at, fmt, ap);
     if (n < 0) return;
+    if (g_verbose == 1 && log_limit() > 0) {
+        const u32 times = times_written(buf + at, std::min<int>(n, sizeof(buf) - 1 - at));
+        if (times > kSameLine) return;
+        if (times == kSameLine && at + n < static_cast<int>(sizeof(buf)) - 64) n += std::snprintf(buf + at + n, 64, " (%u times, not written again)", times);
+    }
     n += at;
     if (n > static_cast<int>(sizeof(buf)) - 2) n = sizeof(buf) - 2;
     if (n == 0 || buf[n - 1] != '\n') buf[n++] = '\n';
@@ -52,10 +87,7 @@ static void vlog(const char* fmt, va_list ap) {
 }
 
 bool log_details() {
-    static const long limit = [] {
-        const char* v = std::getenv("POCKETNT_LOG_LIMIT");
-        return v ? std::atol(v) : 0;
-    }();
+    const long limit = log_limit();
     if (g_verbose != 1 || limit <= 0) return g_verbose >= 1;
     static std::atomic<bool> full{false};
     if (full.load(std::memory_order_relaxed)) return false;

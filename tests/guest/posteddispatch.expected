@@ -1,0 +1,20 @@
+other hwnd filter: 1
+other message filter: 1
+no-remove: 1
+remove and callback: 1
+marked DispatchMessage reaches window: 1
+ordinary posted not dispatched early: 1
+ordinary DispatchMessage: 1
+WM_NULL not dispatched early: 1
+WM_NULL DispatchMessage: 1
+posted marker preserved: 1
+already marked DispatchMessage: 1
+GetMessage callback: 1
+GetMessage DispatchMessage: 1
+reentrant callback: 1
+thread message untouched: 1
+thread DispatchMessage: 1
+PM_QS_POSTMESSAGE callback: 1
+PM_QS_POSTMESSAGE DispatchMessage: 1
+destroying callback preserves removed message: 1
+[exit 0]

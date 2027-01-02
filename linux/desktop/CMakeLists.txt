@@ -8,7 +8,7 @@ set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
 add_subdirectory(${SDL_SOURCE} sdl EXCLUDE_FROM_ALL)
-add_executable(pocketnt-desktop main.cpp setup.cpp text.cpp tray.cpp updates.cpp ../../driver/sound/main.cpp ../../driver/sound/sdl.cpp)
+add_executable(pocketnt-desktop main.cpp setup.cpp status.cpp text.cpp tray.cpp updates.cpp ../../driver/sound/main.cpp ../../driver/sound/sdl.cpp)
 target_include_directories(pocketnt-desktop PRIVATE ${STB})
 # The version is that of the app for Android.
 set(MANIFEST ${CMAKE_CURRENT_SOURCE_DIR}/../../app/AndroidManifest.xml)

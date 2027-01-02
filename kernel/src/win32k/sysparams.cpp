@@ -175,6 +175,127 @@ static u32 person_number(const char16_t* key, const char16_t* name, u32 without)
     return end == text.c_str() ? without : static_cast<u32>(n);
 }
 
+// How long the mouse rests on a window before that is told, for a program that does not say how long.
+u32 mouse_hover_time() { return person_number(u"Mouse", u"MouseHoverTime", 400); }
+
+// The switches of the user interface from SPI_GETACTIVEWINDOWTRACKING (0x1000) on are the bits of one value in the registry. Without it they are as
+// Windows has them for a new person (DefaultValue below HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects): menus, lists,
+// tooltips and what is in windows move and fade, and shadows are drawn, but not the one of the mouse pointer.
+static bool preference(u32 bit) {
+    u8 mask[8] = {0x9e, 0x1e, 0x07, 0x80, 0x12};
+    std::shared_ptr<RegNode> key;
+    RegistryLock lock;
+    const RegValue* v = nt_success(reg_open(kDesktopKey, false, key)) && key ? reg_value(*key, u"UserPreferencesMask") : nullptr;
+    if (v) std::memcpy(mask, v->data.data(), std::min(v->data.size(), sizeof mask));
+    return bit / 8 < sizeof mask && mask[bit / 8] >> (bit % 8) & 1;
+}
+
+// The settings that are one number: where the person's registry has it, if it does, and what it is without that. The last ones (from
+// SPI_GETMOUSEDOCKTHRESHOLD on, without a name) are what Windows 11 says at 96 DPI.
+struct Setting {
+    u32 action;
+    const char16_t* key;
+    const char16_t* name;
+    u32 without;
+    bool yes_or_no = false;
+};
+constexpr Setting kSettings[] = {
+    {0x01, u"Sound", u"Beep", 1, true},                        // SPI_GETBEEP
+    {0x05, nullptr, nullptr, 1},                               // SPI_GETBORDER
+    {0x0a, u"Keyboard", u"KeyboardSpeed", 31},                 // SPI_GETKEYBOARDSPEED
+    {0x0e, u"Desktop", u"ScreenSaveTimeOut", 0},               // SPI_GETSCREENSAVETIMEOUT
+    {0x10, nullptr, nullptr, 0},                               // SPI_GETSCREENSAVEACTIVE: there is no screen saver
+    {0x16, u"Keyboard", u"KeyboardDelay", 1},                  // SPI_GETKEYBOARDDELAY
+    {0x19, u"Desktop\\WindowMetrics", u"IconTitleWrap", 1, true},  // SPI_GETICONTITLEWRAP
+    {0x1b, nullptr, nullptr, 0},                               // SPI_GETMENUDROPALIGNMENT
+    {0x23, nullptr, nullptr, 1},                               // SPI_GETFASTTASKSWITCH
+    {0x26, u"Desktop", u"DragFullWindows", 1, true},           // SPI_GETDRAGFULLWINDOWS
+    {0x38, u"Accessibility\\ShowSounds", u"On", 0, true},      // SPI_GETSHOWSOUNDS
+    {0x44, u"Accessibility\\Keyboard Preference", u"On", 0, true},  // SPI_GETKEYBOARDPREF
+    {0x46, u"Accessibility\\Blind Access", u"On", 0, true},    // SPI_GETSCREENREADER
+    {0x4a, u"Desktop", u"FontSmoothing", 1, true},             // SPI_GETFONTSMOOTHING
+    {0x4f, nullptr, nullptr, 0},                               // SPI_GETLOWPOWERTIMEOUT
+    {0x50, nullptr, nullptr, 0},                               // SPI_GETPOWEROFFTIMEOUT
+    {0x53, nullptr, nullptr, 0},                               // SPI_GETLOWPOWERACTIVE
+    {0x54, nullptr, nullptr, 0},                               // SPI_GETPOWEROFFACTIVE
+    {0x5e, u"Mouse", u"MouseTrails", 0},                       // SPI_GETMOUSETRAILS
+    {0x5f, u"Mouse", u"SnapToDefaultButton", 0, true},         // SPI_GETSNAPTODEFBUTTON
+    {0x62, u"Mouse", u"MouseHoverWidth", 4},                   // SPI_GETMOUSEHOVERWIDTH
+    {0x64, u"Mouse", u"MouseHoverHeight", 4},                  // SPI_GETMOUSEHOVERHEIGHT
+    {0x66, u"Mouse", u"MouseHoverTime", 400},                  // SPI_GETMOUSEHOVERTIME
+    {0x68, u"Desktop", u"WheelScrollLines", 3},                // SPI_GETWHEELSCROLLLINES
+    {0x6a, u"Desktop", u"MenuShowDelay", 400},                 // SPI_GETMENUSHOWDELAY
+    {0x6c, u"Desktop", u"WheelScrollChars", 3},                // SPI_GETWHEELSCROLLCHARS
+    {0x6e, nullptr, nullptr, 1},                               // SPI_GETSHOWIMEUI
+    {0x70, u"Mouse", u"MouseSensitivity", 10},                 // SPI_GETMOUSESPEED
+    {0x72, nullptr, nullptr, 0},                               // SPI_GETSCREENSAVERRUNNING
+    {0x76, u"Desktop", u"ScreenSaverIsSecure", 0, true},       // SPI_GETSCREENSAVESECURE
+    {0x78, u"Desktop", u"HungAppTimeout", 5000},               // SPI_GETHUNGAPPTIMEOUT
+    {0x7a, u"Desktop", u"WaitToKillAppTimeout", 5000},         // SPI_GETWAITTOKILLTIMEOUT
+    {0x7c, nullptr, nullptr, 5000},                            // SPI_GETWAITTOKILLSERVICETIMEOUT
+    {0x82, u"Desktop", u"WindowArrangementActive", 1, true},   // SPI_GETWINARRANGING
+    {0x8c, u"Desktop", u"DragFromMaximize", 1, true},          // SPI_GETDRAGFROMMAXIMIZE
+    {0x8e, u"Desktop", u"SnapSizing", 1, true},                // SPI_GETSNAPSIZING
+    {0x90, u"Desktop", u"DockMoving", 1, true},                // SPI_GETDOCKMOVING
+    {0x9e, nullptr, nullptr, 0},                               // SPI_GETLOGICALDPIOVERRIDE
+    {0x2000, u"Desktop", u"ForegroundLockTimeout", 200000},    // SPI_GETFOREGROUNDLOCKTIMEOUT
+    {0x2002, u"Desktop", u"ActiveWndTrkTimeout", 0},           // SPI_GETACTIVEWNDTRKTIMEOUT
+    {0x2004, u"Desktop", u"ForegroundFlashCount", 7},          // SPI_GETFOREGROUNDFLASHCOUNT
+    {0x2006, u"Desktop", u"CaretWidth", 1},                    // SPI_GETCARETWIDTH
+    {0x2008, u"Desktop", u"ClickLockTime", 1200},              // SPI_GETMOUSECLICKLOCKTIME
+    {0x200a, u"Desktop", u"FontSmoothingType", 2},             // SPI_GETFONTSMOOTHINGTYPE
+    {0x200c, nullptr, nullptr, 1200},                          // SPI_GETFONTSMOOTHINGCONTRAST
+    {0x200e, u"Desktop", u"FocusBorderWidth", 1},              // SPI_GETFOCUSBORDERWIDTH
+    {0x2010, u"Desktop", u"FocusBorderHeight", 1},             // SPI_GETFOCUSBORDERHEIGHT
+    {0x2012, u"Desktop", u"FontSmoothingOrientation", 1},      // SPI_GETFONTSMOOTHINGORIENTATION
+    {0x2014, nullptr, nullptr, 0},                             // SPI_GETMINIMUMHITRADIUS
+    {0x2016, u"Accessibility", u"MessageDuration", 5},         // SPI_GETMESSAGEDURATION
+    {0x201c, u"Desktop", u"MouseWheelRouting", 2},             // SPI_GETMOUSEWHEELROUTING
+    {0x2022, u"Desktop", u"CaretTimeout", 5000},               // SPI_GETCARETTIMEOUT
+    {0x2024, nullptr, nullptr, 0},                             // SPI_GETHANDEDNESS
+    {0x7e, nullptr, nullptr, 64},                              // SPI_GETMOUSEDOCKTHRESHOLD
+    {0x80, nullptr, nullptr, 72},                              // SPI_GETPENDOCKTHRESHOLD
+    {0x84, nullptr, nullptr, 138},                             // SPI_GETMOUSEDRAGOUTTHRESHOLD
+    {0x86, nullptr, nullptr, 144},                             // SPI_GETPENDRAGOUTTHRESHOLD
+    {0x88, nullptr, nullptr, 64},                              // SPI_GETMOUSESIDEMOVETHRESHOLD
+    {0x8a, nullptr, nullptr, 144},                             // SPI_GETPENSIDEMOVETHRESHOLD
+    {0xa0, nullptr, nullptr, 6},                               // SPI_GETMOUSECORNERCLIPLENGTH
+    {0x2018, nullptr, nullptr, 1},                             // SPI_GETCONTACTVISUALIZATION
+    {0x201a, nullptr, nullptr, 31},                            // SPI_GETGESTUREVISUALIZATION
+    {0x201e, nullptr, nullptr, 35},                            // SPI_GETPENVISUALIZATION
+    {0x2020, nullptr, nullptr, 3},                             // SPI_GETPENARBITRATIONTYPE
+};
+
+// The settings that are a structure which begins with its size, and how large that is for a 64-bit program. The system takes no other size
+// there; uiParam is 0 or the size, and for SPI_GETANIMATION it has to be the size. The rest is numbers, in the order of the structure.
+static bool structure(u32 action, u32 ui, u64 pv) {
+    auto fill = [&](u32 size, std::initializer_list<u32> numbers) {
+        if (!pv || *gp<u32>(pv) != size || (ui != size && (ui || action == 0x48))) return false;
+        std::memset(gp<void>(pv + 4), 0, size - 4);
+        u64 at = pv;
+        for (u32 n : numbers) *gp<u32>(at += 4) = n;
+        return true;
+    };
+    constexpr char16_t kKeys[] = u"Accessibility\\Keyboard Response", kMouse[] = u"Accessibility\\MouseKeys";
+    switch (action) {
+    case 0x32:  // SPI_GETFILTERKEYS: flags, and how long to wait, until it repeats, between that, and after a key
+        return fill(24, {person_number(kKeys, u"Flags", 126), person_number(kKeys, u"DelayBeforeAcceptance", 1000), person_number(kKeys, u"AutoRepeatDelay", 1000),
+                         person_number(kKeys, u"AutoRepeatRate", 500), person_number(kKeys, u"BounceTime", 0)});
+    case 0x34: return fill(8, {person_number(u"Accessibility\\ToggleKeys", u"Flags", 62)});  // SPI_GETTOGGLEKEYS
+    case 0x36:  // SPI_GETMOUSEKEYS: flags, the highest speed and the time until then
+        return fill(28, {person_number(kMouse, u"Flags", 62), person_number(kMouse, u"MaximumSpeed", 80), person_number(kMouse, u"TimeToMaximumSpeed", 3000)});
+    case 0x3a: return fill(8, {person_number(u"Accessibility\\StickyKeys", u"Flags", 510)});  // SPI_GETSTICKYKEYS
+    case 0x3c: return fill(12, {person_number(u"Accessibility\\TimeOut", u"Flags", 2), person_number(u"Accessibility\\TimeOut", u"TimeToWait", 300000)});  // SPI_GETACCESSTIMEOUT
+    case 0x40:  // SPI_GETSOUNDSENTRY: flags, three numbers each for text and for graphics, and what flashes
+        return fill(56, {person_number(u"Accessibility\\SoundSentry", u"Flags", 2), 0, 0, 0, 0, 0, 0, person_number(u"Accessibility\\SoundSentry", u"WindowsEffect", 1)});
+    case 0x48: return fill(8, {person_number(u"Desktop\\WindowMetrics", u"MinAnimate", 1)});  // SPI_GETANIMATION
+    case 0x74: return fill(12, {person_number(u"Accessibility\\AudioDescription", u"On", 0), 0});  // SPI_GETAUDIODESCRIPTION
+    }
+    return false;
+}
+
+// NtUserSystemParametersInfo(action, uiParam, pvParam, fWinIni)
+
 // "Transparency effects" in Settings.
 bool transparency_effects() {
     std::shared_ptr<RegNode> key;

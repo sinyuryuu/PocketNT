@@ -24,5 +24,13 @@ right of the scissor: 0,0,255,255
 part, left: 255,0,0,255
 part, right: 0,0,255,255
 part, between rows: 7,7,7,7
+set: 0
+pipeline that reads: 0
+drawn: 0
+picture copied: 0
+mapped: 0
+center: 255,255,0,255
+corner: 0,0,255,255
+right of the scissor: 0,0,255,255
 done
 [exit 0]

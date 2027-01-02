@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Skala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Wygładzanie przy powiększeniu</string>
     <string name="display_finger_draws">Jeden palec rysuje i przeciąga, dwa przewijają</string>
+    <string name="display_touches">Ekran dotykowy dla programów: same otrzymują każdy palec (uruchom program ponownie)</string>
     <string name="display_smooth_zoom_about">Widok 1:1 jest zawsze ostry. Wyłącz, aby także po powiększeniu piksele były ostre, bez wygładzania.</string>
     <string name="display_stretch">Rozciągnij obraz na cały ekran</string>
     <string name="display_stretch_about">Dla gier w małej rozdzielczości, np. 640 x 480, które inaczej zostawiają czerń po bokach. Kształty będą szersze.</string>

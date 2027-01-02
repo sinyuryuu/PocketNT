@@ -27,6 +27,10 @@ final class CursorArt {
     private static final int DARK = 0xFF111114, WHITE = 0xFFFFFFFF, RED = 0xFFF87171, GREY = 0xFFC4C4CC;
 
     private final Paint smooth = new Paint(Paint.FILTER_BITMAP_FLAG);
+    /** Another one for each picture, to see whether what was drawn is still right. */
+    static final class Look { }
+
+    private Look look = new Look();
     private Bitmap picture;
     private float pictureX, pictureY, pictureUnit;  // where it points, and its pixels to a unit
 
@@ -45,6 +49,18 @@ final class CursorArt {
         pictureX = x;
         pictureY = y;
         pictureUnit = Math.max(1, usual) / 32f;
+        look = new Look();
+    }
+
+    Look look() {
+        return look;
+    }
+
+    /** How far from its hot spot `shape` is drawn at most, in any direction. */
+    float reach(int shape, float size) {
+        if (shape != 1 || picture == null) return size * 1.2f;  // the ring beside the arrow goes furthest
+        float wide = Math.max(pictureX + 1, picture.getWidth() - pictureX), high = Math.max(pictureY + 1, picture.getHeight() - pictureY);
+        return Math.max(wide, high) * size / 24f / pictureUnit;
     }
 
     /** The same for Android's pointer, with the 24-unit square as large as `size`; null when there is none, or it is too large. */
@@ -121,7 +137,11 @@ final class CursorArt {
 
     /** Has the view draw again soon while `shape` is one that turns, unless the user wants no animations. */
     static void turn(View view, int shape) {
-        if ((shape == 32514 || shape == 32650) && ValueAnimator.areAnimatorsEnabled()) view.postInvalidateDelayed(50);
+        if (turns(shape)) view.postInvalidateDelayed(50);
+    }
+
+    static boolean turns(int shape) {
+        return (shape == 32514 || shape == 32650) && ValueAnimator.areAnimatorsEnabled();
     }
 
     private void ring(Canvas c, float x, float y, float r, float width) {

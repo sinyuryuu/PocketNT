@@ -12,10 +12,12 @@
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "draw.hpp"
+#include "menu.hpp"
 #include "refresh.hpp"
 #include "window.hpp"
 #include "../boot.hpp"
 #include "../hostgpu.hpp"
+#include "backdrop.hpp"
 #include "gpu.hpp"
 
 namespace pn::win32k {
@@ -267,6 +269,51 @@ NTSYS(NtUserDestroyAcceleratorTable) {
     return 1;
 }
 
+// A shortcut whose command is in a menu is another way to choose that item: the window hears of the menu as if it was opened, because many
+// programs gray their items only then, and an item that is grayed gets no command. What is told, and when there is no command, is as
+// Windows 11 does it; Microsoft's page has it otherwise for a window that is disabled or minimized and for a captured mouse.
+static void run_shortcut(Call& c, u64 hwnd, u32 cmd) {
+    Window* w = window(hwnd);
+    // The item, and at which place of the menu itself the submenu is that it is in, or -1.
+    const auto find = [&](Menu* m, i32& in) -> MenuItem* {
+        in = -1;
+        MenuItem* x = find_menu_item(m, cmd, false);
+        if (!x || x->separator()) return nullptr;
+        for (size_t i = 0; i < m->items.size() && in < 0; ++i)
+            if (m->items[i].sub && find_menu_item(menu_of(m->items[i].sub), cmd, false) == x) in = static_cast<i32>(i);
+        return x;
+    };
+    const auto tell = [&](u32 msg, u64 wp, u64 lp) { send_message(c, window(hwnd), msg, wp, lp); };
+    i32 in = -1;
+    bool system = false;
+    Menu* m = w->child() ? nullptr : menu_of(w->menu);  // a child window has no menu bar
+    MenuItem* x = find(m, in);
+    if (!x && (w->has_sysmenu || (w->style() & WS_SYSMENU))) {
+        // Only for Windows' own commands is the menu made, and brought up to date: that takes back what the program grayed in it.
+        const bool none = cmd >= 0xF000 && !system_menu(c, w);
+        x = find(m = menu_of(w->sysmenu), in);
+        system = x || none;  // without room for the menu, the command goes on without it
+    }
+    u64 popup = 0;
+    bool refused = false, kept = false;
+    if (x) {
+        const u64 root = m->h;
+        popup = system ? root : in >= 0 ? m->items[static_cast<size_t>(in)].sub : 0;
+        const u64 place = system ? 0 : static_cast<u64>(in);
+        tell(0x116 /*WM_INITMENU*/, root, 0);
+        if (popup) tell(0x117 /*WM_INITMENUPOPUP*/, popup, place);
+        // The program can do anything to the window and its menus while it has a message, so nothing from before is used after one.
+        if (!(w = window(hwnd)) || w->dead) return;
+        m = menu_of(root);
+        x = find(m, in);
+        kept = x || !m || !menu_of(popup);  // a popup that lost the item is not told of its end, one that is gone is
+        const bool gray = x && ((x->state | (in >= 0 && !system ? m->items[static_cast<size_t>(in)].state : 0)) & MFS_GRAYED);
+        refused = gray || !enabled(w) || queue_of(w32(c).tid).capture || (!system && (w->style() & WS_MINIMIZE));
+    }
+    if (!refused) tell(system ? 0x112 /*WM_SYSCOMMAND*/ : 0x111 /*WM_COMMAND*/, system ? cmd : (1ull << 16) | cmd, system ? 0x10000 : 0);
+    if (popup && kept) tell(0x125 /*WM_UNINITMENUPOPUP*/, popup, system ? 0x20000000 : 0);
+}
+
 // NtUserTranslateAccelerator(hwnd, haccel, MSG*): WM_KEYDOWN / WM_SYSKEYDOWN with the
 // modifiers held -> WM_COMMAND (HIWORD 1).
 NTSYS(NtUserTranslateAccelerator) {
@@ -288,10 +335,7 @@ NTSYS(NtUserTranslateAccelerator) {
             if (want != mods) continue;
         }
         // Alt and a menu's letter come here too when the key matches; menus are told first.
-        if (enabled(w)) {
-            bool sys = (a.cmd & 0xF000) == 0xF000 && a.cmd >= 0xF000;
-            send_message(c, w, sys ? 0x112 : 0x111 /*WM_COMMAND*/, sys ? a.cmd : (1ull << 16) | a.cmd, 0);
-        }
+        run_shortcut(c, w->hwnd, a.cmd);
         return 1;
     }
     return 0;
@@ -332,7 +376,6 @@ NTSYS(NtUserSetProcessDefaultLayout) {
 }
 
 // Keep standard WM_MOUSE* messages instead of promoting mouse input to WM_POINTER*.
-NTSYS(NtUserEnableMouseInPointer) { return 0; }
 // Single DPI per session, so child DPI change messages are accepted as a no-op.
 NTSYS(NtUserEnableChildWindowDpiMessage) { return 1; }
 
@@ -1035,15 +1078,7 @@ NTSYS(NtUserGetActiveProcessesDpis) {  // (count of what follows, *u32): one
 }
 NTSYS(NtUserThreadMessageQueueAttached) { return 0; }
 
-// GetPointerDevices({count} in and out, devices): no touch screen or pen, as with GetSystemMetrics. Some games take the count without looking at the answer.
-NTSYS(NtUserGetPointerDevices) {
-    u32* n = gp<u32>(c.arg(0));
-    if (!n) return set_last_error(c, 87), 0;  // ERROR_INVALID_PARAMETER
-    *n = 0;
-    return 1;
-}
 NTSYS(NtUserRegisterTouchHitTestingWindow) { return 1; }
-NTSYS(NtUserModifyWindowTouchCapability) { return 1; }        // RegisterTouchWindow: a finger is a mouse here
 NTSYS(NtUserSetProcessLaunchForegroundPolicy) { return 1; }  // any program may bring its window to the front
 // Direct Manipulation asks for a window's touches before the program sees them. It gets none: a finger that scrolls comes as the
 // mouse's wheel here, which programs understand anyway. But those that use it (Zed) want it to start.
@@ -1054,22 +1089,25 @@ NTSYS(NtUserSetGestureConfig) { return 1; }
 NTSYS(NtUserPhysicalToLogicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserLogicalToPhysicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserCompositionInputSinkLuidFromPoint) { return 0; }  // there are none
-// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 26 one for a dark caption. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
+// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 9 one for DWMWA_HAS_ICONIC_BITMAP, 26 one for a dark caption, 30 DWMWA_SYSTEMBACKDROP_TYPE. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
 NTSYS(NtUserSetWindowCompositionAttribute) {
     Window* w = window(c.arg(0));
     if (!w || !c.arg(1)) return 0;
     const u32 what = *gp<u32>(c.arg(1));
     const u64 data = *gp<u64>(c.arg(1) + 8), size = *gp<u32>(c.arg(1) + 0x10);
     PN_TRACE("[win32k] window %llx: composition attribute %u", static_cast<unsigned long long>(w->hwnd), what);
+    if (what == 9 && data && size >= 4) w->gives_picture = *gp<u32>(data) != 0;
     if (what == 3 && data && size >= 4) w->still = *gp<u32>(data) != 0;
+    if (what == 30 && data && size >= 4 && w->backdrop != *gp<i32>(data)) w->backdrop = *gp<i32>(data), look_at_transparency(), damage(w);
     if (what == 26 && data && size >= 4 && w->dark != (*gp<u32>(data) != 0)) {
         w->dark = !w->dark;
         if (w->menu && !w->child()) w->ncpaint = true, invalidate(w, nullptr, false, false);  // the program paints its bar, or does no more
         redraw_title(w);
         damage(w);
     }
-    // 19 is DWMWA_USE_HOSTBACKDROPBRUSH. Windows goes on with it when a program takes it back.
-    if (what == 19 && data && size >= 4 && *gp<u32>(data) && !w->looks_behind) w->looks_behind = true, damage(w);
+    // 19 is {how the window's ground is drawn, flags, colour, animation}, and 5 there is DWMWA_USE_HOSTBACKDROPBRUSH: nothing is drawn by
+    // that alone, but a brush may show what is behind. Windows goes on with it when a program takes it back.
+    if (what == 19 && data && size >= 4 && *gp<u32>(data) == 5 && !w->looks_behind) w->looks_behind = true, damage(w);
     return 1;
 }
 // NtUserGetWindowCompositionAttribute(hwnd, {u32 attribute; void* data@8; u32 size@0x10, with anything behind it}): 1 is whether
@@ -1083,6 +1121,7 @@ NTSYS(NtUserGetWindowCompositionAttribute) {
     if (!data || size < 4 || size > 0x1000) return 0;
     std::memset(gp<void>(data), 0, size);
     if (what == 1) *gp<u32>(data) = 1;
+    if (what == 30) *gp<i32>(data) = w->backdrop;
     if (what == 5 && size >= sizeof(Rect)) {
         Rect all{};
         for (u32 hit : {20u, 9u, 8u}) all = unite(all, button_rect(w, hit));
@@ -1108,7 +1147,17 @@ NTSYS(NtUserCreateActivationObject) {
     if (c.arg(2)) *gp<u64>(c.arg(2)) = process | next++;
     return 1;
 }
-NTSYS(NtUserEnableMouseInPointerForWindow) { return 1; }
+NTSYS(NtUserEnableMouseInPointerForWindow) {
+    auto fail = [&](u32 error) -> u64 { set_last_error(c, error); return 0; };
+    Window* w = window(c.arg(0));
+    if (!w || w->hwnd != c.arg(0) || w->dead || w->destroying) return fail(1400);
+    if (w->pid != current_pid()) return fail(5);
+    if (c.arg32(1) > 1) return fail(87);
+    auto policy = c.arg32(1) ? Window::PointerEnabled : Window::PointerDisabled;
+    if (w->pointer_policy != Window::PointerUnset && w->pointer_policy != policy) return fail(5);
+    w->pointer_policy = policy;
+    return 1;
+}
 
 // Anchor and size are already in the guest's screen coordinates, including its DPI.
 NTSYS(NtUserCalculatePopupWindowPosition) {

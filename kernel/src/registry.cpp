@@ -43,6 +43,8 @@
 
 namespace pn {
 
+namespace win32k { bool touch_screen(); }  // touch.cpp
+
 // ---- hive files ------------------------------------------------------------------------------
 //
 // A regf file is a 4 KB base block followed by hive bins. Every structure lives in a cell,
@@ -1109,6 +1111,24 @@ static void fix_triggers(RegNode& n) {
     if (triggers->kids.empty()) erase_kid(n, at);
 }
 
+// Has the service start when somebody looks for this interface, and who looks wait until it is there (nt/triggers.cpp).
+static void start_for_interface(RegNode& n, std::u16string_view interface) {
+    auto triggers = make_node(u"TriggerInfo", false), t = make_node(u"0", false);
+    set_dword(*t, u"Type", 6);       // SERVICE_TRIGGER_TYPE_NETWORK_ENDPOINT
+    set_dword(*t, u"Action", 1);     // SERVICE_TRIGGER_ACTION_SERVICE_START
+    set_dword(*t, u"DataType0", 2);  // SERVICE_TRIGGER_DATA_TYPE_STRING
+    Guid kind;
+    parse_guid("{bc90d167-9470-4139-a9ba-be0bbbf5b74d}", kind);  // RPC_INTERFACE_EVENT_GUID
+    auto* g = reinterpret_cast<const u8*>(kind.data());
+    t->values.push_back({u"Guid", reg::REG_BINARY, std::vector<u8>(g, g + sizeof kind)});
+    auto* p = reinterpret_cast<const u8*>(interface.data());
+    std::vector<u8> text(p, p + interface.size() * 2);
+    text.resize(text.size() + 2);
+    t->values.push_back({u"Data0", reg::REG_BINARY, std::move(text)});
+    insert_kid(*triggers, std::move(t));
+    insert_kid(n, std::move(triggers));
+}
+
 // What the user chose: POCKETNT_SERVICES=NAME=start,NAME=start... with 2 at the start, 3 when a program wants it, 4 never.
 static const std::unordered_map<std::u16string, u32>& chosen_services() {
     static const auto& all = *[] {
@@ -1138,6 +1158,7 @@ static const std::map<std::u16string, std::u16string>& regrouped() {
         {u"SSDPSRV", u"LocalService"}, {u"NETPROFM", u"LocalService"}, {u"WINHTTPAUTOPROXYSVC", u"LocalService"},
         {u"CRYPTSVC", u"LocalService"}, {u"ZTHELPER", u"LocalService"}, {u"TIMEBROKERSVC", u"LocalService"},
         {u"PROFSVC", u"netsvcs"}, {u"CAMSVC", u"netsvcs"},
+        {u"AUDIOSRV", u"LocalService"}, {u"AUDIOENDPOINTBUILDER", u"LocalService"},  // ours, which only say that they run (fix_audio_service)
         {u"STATEREPOSITORY", u"netsvcs"}, {u"APPXSVC", u"netsvcs"}, {u"CLIPSVC", u"netsvcs"}};
     return groups;
 }
@@ -1182,7 +1203,7 @@ static void strip_builtin_dependencies(std::vector<u8>& data) {
 
 static const std::unordered_set<std::u16string>& automatic_services() {
     static const std::unordered_set<std::u16string> automatic = {u"RPCSS", u"RPCEPTMAPPER", u"DCOMLAUNCH", u"POWER",
-                                                                 u"DNSCACHE", u"NSI", u"LSM"};
+                                                                 u"DNSCACHE", u"NSI", u"LSM", u"AUDIOSRV", u"AUDIOENDPOINTBUILDER"};
     return automatic;
 }
 
@@ -1209,22 +1230,15 @@ static u32 clamped_service_start(const RegNode& n, u32 value) {
     return value;
 }
 
-// Has the service start when somebody looks for this interface, and who looks wait until it is there (nt/triggers.cpp).
-static void start_for_interface(RegNode& n, std::u16string_view interface) {
-    auto triggers = make_node(u"TriggerInfo", false), t = make_node(u"0", false);
-    set_dword(*t, u"Type", 6);       // SERVICE_TRIGGER_TYPE_NETWORK_ENDPOINT
-    set_dword(*t, u"Action", 1);     // SERVICE_TRIGGER_ACTION_SERVICE_START
-    set_dword(*t, u"DataType0", 2);  // SERVICE_TRIGGER_DATA_TYPE_STRING
-    Guid kind;
-    parse_guid("{bc90d167-9470-4139-a9ba-be0bbbf5b74d}", kind);  // RPC_INTERFACE_EVENT_GUID
-    auto* g = reinterpret_cast<const u8*>(kind.data());
-    t->values.push_back({u"Guid", reg::REG_BINARY, std::vector<u8>(g, g + sizeof kind)});
-    auto* p = reinterpret_cast<const u8*>(interface.data());
-    std::vector<u8> text(p, p + interface.size() * 2);
-    text.resize(text.size() + 2);
-    t->values.push_back({u"Data0", reg::REG_BINARY, std::move(text)});
-    insert_kid(*triggers, std::move(t));
-    insert_kid(n, std::move(triggers));
+// Windows' audio services need the driver of a sound card. Programs do without them (driver/audio), but some ask whether they run.
+static void fix_audio_service(RegNode& n) {
+    const std::u16string service = upcase(n.parent->name), path = u"%SystemRoot%\\System32\\pntaudio.dll";
+    if (service != u"AUDIOSRV" && service != u"AUDIOENDPOINTBUILDER") return;
+    for (auto& v : n.values) {
+        if (upcase(v.name) != u"SERVICEDLL") continue;
+        auto* p = reinterpret_cast<const u8*>(path.c_str());
+        v.data.assign(p, p + (path.size() + 1) * 2);
+    }
 }
 
 static void fix_service(RegNode& n) {
@@ -1275,7 +1289,8 @@ static void fix_service(RegNode& n) {
         auto* p = reinterpret_cast<const u8*>(more.data());
         v.data.insert(v.data.begin(), p, p + more.size() * 2);
     }
-    fix_triggers(n);
+    // The one that adds packages of drivers keeps all of its: it ends when it had nothing to do for some minutes, and starts again by them.
+    if (upcase(n.name) != u"DEVICEINSTALL") fix_triggers(n);
     // Windows' firewall runs from the start there. Here it starts when a program wants it, and the first that did was told that nobody
     // has its interface: the service runs a moment before it has one.
     if (upcase(n.name) == u"MPSSVC") start_for_interface(n, u"2fb92682-6599-42dc-ae13-bd2ca89bd11c");
@@ -1476,6 +1491,7 @@ static void load_hive(RegNode& n) {
     }
     if (is_service_node(n))
         fix_service(n);
+    if (n.parent && is_service_node(*n.parent) && upcase(n.name) == u"PARAMETERS") fix_audio_service(n);
     add_devices(n);
     if (n.parent && upcase(n.name) == u"CONTROL" && upcase(n.parent->name).compare(0, 10, u"CONTROLSET") == 0) {
         set_dword(n, u"AutostartDelay", 1);  // seconds, for services with DelayedAutostart
@@ -1652,6 +1668,23 @@ static void fix_software_classes() {
     // name of the type.
     RegNode* classes = machine;
     for (const char16_t* k : {u"SOFTWARE", u"Classes"}) classes = &ensure(*classes, k, false);
+
+    // COM's "treat as" alias from DirectShow's legacy "MPEG Video Decoder"
+    // class to the inbox DTV-DVD decoder. Both take MPEG-1 packet/payload
+    // input; the DTV-DVD decoder also handles MPEG-2. The H.264 class in the
+    // same module is still served by pntvideo.
+    auto use_mpeg_decoder = [](RegNode& root, const char16_t* directory) {
+        ResolvedPath file;
+        if (!nt_success(resolve_nt_path(u"\\??\\C:\\Windows\\" + std::u16string(directory) + u"\\pntmpeg.dll", file)) ||
+            !file.exists) return;
+        RegNode* clsid = reg_child(root, u"CLSID");
+        RegNode* legacy = clsid ? reg_child(*clsid, u"{FEB50740-7BEF-11CE-9BD9-0000E202599C}") : nullptr;
+        if (!legacy) return;
+        RegNode& treat_as = ensure(*legacy, u"TreatAs", false);
+        set_sz(treat_as, u"", u"{212690FB-83E5-4526-8FD7-74478B7939CD}");
+    };
+    use_mpeg_decoder(*classes, u"System32");
+    if (RegNode* wow = reg_child(*classes, u"Wow6432Node")) use_mpeg_decoder(*wow, u"SysWOW64");
     RegNode& fresh = ensure(ensure(*classes, u".txt", false), u"ShellNew", false);
     set_sz(fresh, u"ItemName", u"@%SystemRoot%\\system32\\notepad.exe,-470", reg::REG_EXPAND_SZ);
     set_sz(fresh, u"NullFile", u"");
@@ -2340,6 +2373,13 @@ void registry_init(const std::string& root, const std::u16string& user_sid) {
     RegNode* state = &machine;
     for (const char16_t* k : {u"SOFTWARE", u"Microsoft", u"Windows", u"CurrentVersion", u"Setup", u"State"}) state = &ensure(*state, k, false);
     set_sz(*state, u"ImageState", u"IMAGE_STATE_COMPLETE");
+
+    // user32 has SM_DIGITIZER and SM_MAXIMUMTOUCHES from here: NID_INTEGRATED_TOUCH, _MULTI_INPUT and _READY in the low byte, ten above it.
+    if (win32k::touch_screen()) {
+        RegNode* tablet = &machine;
+        for (const char16_t* k : {u"SOFTWARE", u"Microsoft", u"Windows", u"Tablet PC"}) tablet = &ensure(*tablet, k, false);
+        set_dword(*tablet, u"IsTabletPC", 0xC1 | 10 << 8);
+    }
 
     // What Windows Installer finds on a computer with Windows installed. It removes the keys it leaves
     // empty, up to one it still has open, which Patches keeps it from; and it removes a program's folders

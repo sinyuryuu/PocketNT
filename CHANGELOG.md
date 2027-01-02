@@ -1,6 +1,42 @@
 # Changelog
 
-## 0.6.5 (not released yet)
+## 0.6.6
+
+- **USB drives and SD cards while Windows runs**: a stick that is plugged in is a drive at once, and File Explorer shows it. One that is taken out no longer ends Windows, which
+  Android did with the first program that had a file open on it ([#1536](https://github.com/everettjf/PocketNT/issues/1536)). Android 11 and later, with *All files access*.
+- **Touch screen for programs**: with this turned on in *Display*, Windows has a touch screen, and programs get every finger themselves. Browsers scroll and zoom as on
+  a tablet, and games with buttons on the screen can have several held at once. Off by default ([#698](https://github.com/everettjf/PocketNT/issues/698)).
+- **Touch**: scrolling starts with the finger, by kreasianakgemilang, [#1534](https://github.com/everettjf/PocketNT/pull/1534). Two fingers zoom in the program where the zoom of the picture is turned off ([#1148](https://github.com/everettjf/PocketNT/issues/1148)), the wheel of the
+  virtual mouse turns to the left and right, too ([#1414](https://github.com/everettjf/PocketNT/issues/1414)), and keys on the screen come in two larger sizes ([#1555](https://github.com/everettjf/PocketNT/issues/1555)).
+- **Music programs no longer end as a song starts**: a picture for the taskbar, as NetEase Cloud Music gives it, ended the program ([#1123](https://github.com/everettjf/PocketNT/issues/1123), [#1161](https://github.com/everettjf/PocketNT/issues/1161), [#1187](https://github.com/everettjf/PocketNT/issues/1187), [#1628](https://github.com/everettjf/PocketNT/issues/1628)).
+- **ONLYOFFICE** opens and edits documents: each of its pages ended at once, as those of other programs with a newer Chromium inside may have ([#1652](https://github.com/everettjf/PocketNT/issues/1652)).
+- **Gamepads that are plugged in later** are noticed by Chrome, Edge and games made with Unity.
+- **Programs that record the screen in the older way** (DXGI desktop duplication) get its picture, what has changed in it, and the mouse. Recordings have the frames of games too.
+- **Windows that are dragged** let go when the button is up, in Chrome and Edge as well ([#1633](https://github.com/everettjf/PocketNT/issues/1633)), follow the pointer more smoothly, and their buttons light up under it, by KhanhNguyen9872, [#1531](https://github.com/everettjf/PocketNT/pull/1531).
+- **No signal is lost** when a program waits for messages and objects at once, which could make it stand still for good, by sinyuryuu, [#1661](https://github.com/everettjf/PocketNT/pull/1661). Workers end when their completion port is closed,
+  by ibnii, [#1518](https://github.com/everettjf/PocketNT/pull/1518).
+- **Files as on Windows**: programs that append to one file at the same time lose no lines, [#1494](https://github.com/everettjf/PocketNT/pull/1494), and a file that is mapped is not cut, [#1454](https://github.com/everettjf/PocketNT/pull/1454), both by ibnii. A file is mapped only for what it
+  was opened for, which fonts in many newer programs need, and a write of no bytes succeeds, which the sync of VS Code's settings needs ([#1595](https://github.com/everettjf/PocketNT/issues/1595)).
+- **Sound**: the sound settings list the speakers and the microphone, [#1573](https://github.com/everettjf/PocketNT/pull/1573), and the volume mixer shows the other programs that play, [#1587](https://github.com/everettjf/PocketNT/pull/1587), by sinyuryuu. On phones MPEG-1 films play in ARM64
+  and x64 programs that use DirectShow, by bread390831-dot, [#1476](https://github.com/everettjf/PocketNT/pull/1476).
+- **Drawing**: paths, [#1592](https://github.com/everettjf/PocketNT/pull/1592), arcs, pies and a fill up to a colour, [#1542](https://github.com/everettjf/PocketNT/pull/1542), letters that stand where the font wants them, [#1622](https://github.com/everettjf/PocketNT/pull/1622) and [#1525](https://github.com/everettjf/PocketNT/pull/1525), all by sinyuryuu. Older programs on a Chinese, Japanese or Korean Windows
+  no longer show mojibake in Western fonts ([#1588](https://github.com/everettjf/PocketNT/issues/1588)).
+- **Newer programs' windows**: brushes with a transform, nine-grid borders, masks and matrices are drawn right, and programs made with WinUI get further, by JamieJiami, in eighteen pull requests for
+  [#131](https://github.com/everettjf/PocketNT/issues/131).
+- **Graphics**: memory that a program no longer uses goes back to the phone, [#1549](https://github.com/everettjf/PocketNT/pull/1549) and [#1662](https://github.com/everettjf/PocketNT/pull/1662), and pictures are right on the Galaxy S23 and S26, [#1548](https://github.com/everettjf/PocketNT/pull/1548), [#1590](https://github.com/everettjf/PocketNT/pull/1590) and [#1613](https://github.com/everettjf/PocketNT/pull/1613), by sinyuryuu. Shaders that
+  ended the compilers of Mali and PowerVR are made in another way.
+- **Less memory**: programs share the libraries of .NET, and what they share no longer fills the phone's storage, by ptrinh, [#1484](https://github.com/everettjf/PocketNT/pull/1484), [#1499](https://github.com/everettjf/PocketNT/pull/1499) and [#1500](https://github.com/everettjf/PocketNT/pull/1500).
+- **Older games**: touhou games start through thcrap, by SukaEc, [#1565](https://github.com/everettjf/PocketNT/pull/1565). 32-bit programs may handle exceptions outside their images, by Tapo4ku4D, [#1663](https://github.com/everettjf/PocketNT/pull/1663), and those without an address of
+  their own start, by lycoinphanit, [#1657](https://github.com/everettjf/PocketNT/pull/1657).
+- **Another taskbar**, such as WinRust's, takes the place of ours at once, and ours stays away as long as it runs.
+- **.NET programs for any processor** run as x64 or x86 ones with `start /machine amd64` or `x86` ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
+- **Get programs** has 18 of ArtCraft's, and Word, Excel and PowerPoint on the web, where a free Microsoft account can edit.
+- **Networks**: programs that set options of IPv6 on sockets of IPv4 no longer end, Baro among them ([#1630](https://github.com/everettjf/PocketNT/issues/1630)). The first program that adds a rule to the firewall gets an answer, by sinyuryuu, [#1604](https://github.com/everettjf/PocketNT/pull/1604).
+- **Linux and Mac (Beta)**: files can be dragged from the Finder into Windows, [#1527](https://github.com/everettjf/PocketNT/pull/1527), what is deleted in Windows is room for the Mac again, [#1533](https://github.com/everettjf/PocketNT/pull/1533), folders of a Mac are listed in half
+  the time, [#1647](https://github.com/everettjf/PocketNT/pull/1647), all by sinyuryuu. On Linux PowerShell starts three times as fast, by ptrinh, [#1485](https://github.com/everettjf/PocketNT/pull/1485), and Windows takes 330 MB less, [#1495](https://github.com/everettjf/PocketNT/pull/1495).
+- **A screen that is connected to the phone**: the pointer moves without drawing the desktop again, by ree9622, [#1317](https://github.com/everettjf/PocketNT/pull/1317).
+
+## 0.6.5
 
 - **Virus warnings**: some scanners report the APK since 0.5.2, and a browser may then delete it. PocketNT's drivers and its desktop now say who made them, what they are for
   and which version they are, as Windows' own files do; most of them said nothing before ([#1423](https://github.com/everettjf/PocketNT/issues/1423)). Whether that is enough is for the scanners to say.
@@ -26,6 +62,10 @@
 - **BITS downloads and the firewall's service run**: setups and updates that load with BITS, as Office's and Edge's do, no longer wait for minutes before they try another way,
   and setups can add their firewall rules. A service now has its own identity, which others ask for.
 - **Networks**: programs see the gateway of the phone's network, and who is there.
+- **x64 programs made with .NET** start every time. About one start in six failed, as there was no room in one piece for what .NET reserves; the game RelaySunder then
+  closed by itself.
+- **Games that load many large textures at once** need much less memory of the GPU while they do. What the textures were unpacked into, and images that were replaced,
+  were kept until all was loaded. On a phone with 8 GB, Android ended PocketNT at the start of RelaySunder; now it can be played there.
 - **Games**: DiRT Showdown lists its resolutions, and a game that shows a picture of another thread while it loads, as Insane 2, hears that it is in front again. By The412Banner,
   [#1455](https://github.com/everettjf/PocketNT/pull/1455), [#1456](https://github.com/everettjf/PocketNT/pull/1456).
 - **Programs that draw with OpenGL and name no version** get the newest there is. WordCraft and GridCraft ended at their start ([#1444](https://github.com/everettjf/PocketNT/issues/1444)).

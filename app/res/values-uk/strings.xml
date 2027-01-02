@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Масштаб: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Згладжування під час збільшення</string>
     <string name="display_finger_draws">Один палець малює й перетягує, два прокручують</string>
+    <string name="display_touches">Сенсорний екран для програм: вони самі отримують кожен палець (перезапустіть програму)</string>
     <string name="display_smooth_zoom_about">У масштабі 1:1 зображення завжди чітке. Вимкніть, щоб і під час збільшення пікселі залишалися різкими, без згладжування.</string>
     <string name="display_stretch">Розтягнути зображення на весь екран</string>
     <string name="display_stretch_about">Для ігор із малою роздільністю, наприклад 640 x 480: інакше з боків лишається чорне. Фігури стануть ширшими.</string>

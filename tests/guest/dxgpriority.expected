@@ -1,0 +1,9 @@
+two virtual contexts default normal: 1
+relative priority and context isolation: 1
+reset priority: 1
+invalid relative priority preserves state: 1
+invalid and wrong type preserve output: 1
+legacy context priority: 1
+null and partial buffers rejected: 1
+destroyed context rejected: 1
+[exit 0]

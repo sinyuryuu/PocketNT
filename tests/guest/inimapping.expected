@@ -1,0 +1,26 @@
+system.ini [drivers32] msacm.msadpcm = msadp32.acm
+SYSTEM.INI [Drivers32] vidc.msvc = msvidc32.dll
+system.ini [boot] shell = explorer.exe
+system.ini [mci] waveaudio = (nothing)
+system.ini [mci32] waveaudio = mciwave.dll
+win.ini [intl] iMeasure = 1
+win.ini [windows] DoubleClickSpeed = 500
+win.ini [colors] Window = 255 255 255
+win.ini [fonts] Arial (TrueType) = arial.ttf
+win.ini [desktop] TileWallpaper = 0
+win.ini [clock] nothing = (nothing)
+win.ini [pocketnt] nothing = (nothing)
+c:\t\system.ini [drivers32] msacm.msadpcm = msadp32.acm
+listed: 1 1 1
+write 1
+read to the registry
+in the registry: 0 to the registry
+remove 1
+after that: 2 
+write 1
+win.ini [pocketnt] test = to the file
+remove 1
+win.ini [pocketnt] test = (nothing)
+codecs: 5
+ADPCM: 0, a block is 2024 bytes of sound
+[exit 0]

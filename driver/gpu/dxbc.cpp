@@ -1675,7 +1675,8 @@ private:
     Resource& resource(const Operand& o) {
         auto& set = o.type == UNORDERED_ACCESS_VIEW ? uavs_ : o.type == THREAD_GROUP_SHARED_MEMORY ? groups_ : srvs_;
         auto it = set.find(o.idx[0].imm);
-        if (it == set.end()) fail("a resource that was not declared");
+        if (it == set.end()) fail(std::string("a resource that was not declared: ") + (&set == &uavs_ ? "u" : &set == &groups_ ? "g" : "t") +
+                                  std::to_string(o.idx[0].imm) + ", of " + std::to_string(set.size()) + " of its kind");
         return it->second;
     }
     u32 prefix_of(const Operand& o, const Resource& r) {

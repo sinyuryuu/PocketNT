@@ -82,3 +82,5 @@ private:
 };
 
 sound::Master master(bool recording, sound::Request change = {});  // the volume of everything that plays, or of the microphone
+std::vector<sound::AppLevel> programs();  // that have something to play, each once
+void program_gain(DWORD pid, float gain);

@@ -38,6 +38,7 @@ PROGRAMS = {
     "pwsh": (r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoExit -Command $host.UI.RawUI.WindowTitle='seven'", r"'seven"),
     "potplayer": (r"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe", "", r"PotPlayer64 '"),
     "metatrader": (r"C:\t\mt5setup.exe", "", r"'MetaTrader 5"),
+    "arke": (r"C:\t\arke.exe", "", r"'.*Arke'"),
     "x86-7zip": (r"C:\Program Files (x86)\7-Zip\7zFM.exe", "", r"7-Zip::FM '"),
     "x86-notepad++": (r"C:\Program Files (x86)\Notepad++\notepad++.exe", "", r"Notepad\+\+ '"),
     "x86-vlc": (r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe", "--no-qt-privacy-ask", r"'VLC media player'"),
@@ -104,8 +105,9 @@ def run(kernel, names, minutes):
     adb("push", "-q", f.name, f"{DIR}/rootfs/t/compare.cmd")
     os.unlink(f.name)
     sh("rm -f cmp.log cmp.in cmp.end; touch cmp.in")
+    # By a program with windows, as from the desktop: what a program in a terminal starts has no console of its own, and PowerShell ends.
     session = subprocess.Popen(["adb", "shell", f"cd {DIR}; POCKETNT_CRASHES={DIR}/cmp.end POCKETNT_INPUT=cmp.in timeout {int(minutes * 60) + 90} ./{kernel} --root rootfs "
-                                f"--log {DIR}/cmp.log -v cmd.exe /c 'C:\\t\\compare.cmd' >/dev/null 2>&1"], stdin=subprocess.DEVNULL)
+                                f"--log {DIR}/cmp.log -v rundll32.exe shell32.dll,ShellExec_RunDLL 'C:\\t\\compare.cmd' >/dev/null 2>&1"], stdin=subprocess.DEVNULL)
     time.sleep(minutes * 60 + 3 * len(names))
     used = usage()
     sh("echo 'd 0' >> cmp.in")

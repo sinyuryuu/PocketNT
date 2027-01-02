@@ -47,6 +47,8 @@ struct Port {
     bool disconnected = false;
     u64 context = 0;  // PortContext, the server's name for a client; both ends keep it
     u32 flags = 0;
+    i32 owner_account = -1;  // creating process's primary user; no user for a kernel stand-in
+    bool paired_owner = false;  // an accept on this request's own listener established both communication endpoints
     u32 server_session = 0;  // owner of the connection port, independent of impersonation
     u64 max_message = 0;
     sdeque<AlpcMessage*> queue;
@@ -1079,6 +1081,7 @@ NTSTATUS connect(Call& c, u64 out, const std::u16string& name, u64 port_attrs, u
     Port* p;
     u32 id;
     wait_for_service(name);
+    const auto owner = process_token()->account;
     {
         std::lock_guard lk(wait_mutex());
         Guard g;
@@ -1094,6 +1097,7 @@ NTSTATUS connect(Call& c, u64 out, const std::u16string& name, u64 port_attrs, u
         p->pid = process().pid;
         p->tid = c.th->tid;
         p->token = token_state(effective_token().get());
+        p->owner_account = static_cast<i32>(owner);
         if (port_attrs) {
             p->flags = *gp<u32>(port_attrs);
             p->dynamic = *gp<u8>(port_attrs + 0xC);  // SecurityQos.ContextTrackingMode
@@ -1257,12 +1261,14 @@ NTSYS(NtAlpcCreatePort) {
     std::u16string path;
     NTSTATUS s = object_path(c.arg(1), path);
     if (!nt_success(s)) return s;
+    const auto owner = process_token()->account;
     std::lock_guard lk(wait_mutex());
     Guard g;
     if (!path.empty() && ke::find_name(path)) return st::OBJECT_NAME_COLLISION;
     Port* p = shm_new<Port>();
     p->pid = process().pid;
     p->server_session = process().session;
+    p->owner_account = static_cast<i32>(owner);
     if (u64 a = c.arg(2)) {
         p->flags = *gp<u32>(a);
         p->max_message = *gp<u64>(a + 0x10);
@@ -1299,6 +1305,9 @@ NTSYS(NtAlpcAcceptConnectPort) {
     NTSTATUS s = gather(msg, c.arg(7), o, short_message(c.arg32(2)));
     if (!nt_success(s)) return s;
     u32 id = message_id(msg, short_message(c.arg32(2)));
+    NTSTATUS listener_status;
+    const auto listener = port_of(c.arg(1), listener_status);
+    const auto owner = process_token()->account;
     auto request = [&]() -> AlpcMessage* {
         auto it = alpc().messages.find(id);
         return it == alpc().messages.end() || (it->second->type & 0xFFF) != LPC_CONNECTION_REQUEST ? nullptr : it->second;
@@ -1318,6 +1327,8 @@ NTSYS(NtAlpcAcceptConnectPort) {
             p->context = client->context = c.arg(5);
             p->peer = client;
             client->peer = p;
+            p->owner_account = static_cast<i32>(owner);
+            p->paired_owner = client->paired_owner = listener && listener->port && listener->port == client->connection;
             client->refs++;
             p->refs++;
             if (u64 a = c.arg(4)) {
@@ -1530,7 +1541,13 @@ NTSYS(NtAlpcQueryInformation) {
     u32* ret = out_ptr<u32>(c.arg(4));
     NTSTATUS s = st::SUCCESS;
     std::shared_ptr<PortObject> po;
-    if (c.arg(0)) {
+    if (cls == 3 && c.arg(0)) {
+        HandleEntry e;
+        if (!handles().entry(c.arg(0), e)) return st::INVALID_HANDLE;
+        if (e.obj->type != ObjType::Port) return st::OBJECT_TYPE_MISMATCH;
+        if (!(e.access & 0x20000)) return st::ACCESS_DENIED;  // READ_CONTROL
+        po = std::static_pointer_cast<PortObject>(e.obj);
+    } else if (c.arg(0)) {
         po = port_of(c.arg(0), s);
         if (!po) return s;
     }
@@ -1545,6 +1562,41 @@ NTSYS(NtAlpcQueryInformation) {
             *gp<u64>(info + 8) = p ? p->context : 0;
             if (ret) *ret = 0x10;
             return st::SUCCESS;
+        }
+        case 3: {  // AlpcConnectedSIDInformation: compare the supplied SID; no SID or bytes are returned.
+            if (!po || !info) return st::INVALID_PARAMETER;
+            if (ret) {
+                if (!AddressSpace::get().writable(c.arg(4), sizeof(*ret))) return st::ACCESS_VIOLATION;
+                const u32 zero = 0;
+                std::memcpy(ret, &zero, sizeof(zero));  // ReturnLength may itself be unaligned.
+            }
+            // The SID is self-describing; Windows does not use the Length argument for this class.
+            if (!AddressSpace::get().readable(info, 8)) return st::ACCESS_VIOLATION;
+            if (info & 3) return st::DATATYPE_MISALIGNMENT;
+            u8 header[8];
+            std::memcpy(header, gp<void>(info), sizeof(header));
+            if (header[0] != 1 || header[1] > 15) return 0xC0000078;  // STATUS_INVALID_SID
+            const u32 bytes = 8 + 4 * header[1];
+            if (!AddressSpace::get().readable(info, bytes)) return st::ACCESS_VIOLATION;
+            u8 caller[68];
+            std::memcpy(caller, header, 8);
+            std::memcpy(caller + 8, gp<void>(info + 8), bytes - 8);
+            i32 account;
+            {
+                Guard g;
+                const Port* p = po->port;
+                if (!p) return st::NOT_SUPPORTED;
+                const Port* peer = p->kind == Port::Connection ? p : p->peer;
+                if (!peer || !peer->cell) return st2::PORT_DISCONNECTED;
+                if (p->kind != Port::Connection &&
+                    (!p->paired_owner || !peer->paired_owner || peer->peer != p || peer->connection != p->connection ||
+                     peer->kind != (p->kind == Port::Client ? Port::Server : Port::Client))) return st::NOT_SUPPORTED;
+                account = peer->owner_account;
+            }
+            if (account < 0 || account > static_cast<i32>(Account::Anonymous)) return st::NOT_SUPPORTED;
+            alignas(u32) u8 sid[32];
+            const u32 size = write_account_sid(reinterpret_cast<u64>(sid), static_cast<Account>(account));
+            return size == bytes && !std::memcmp(sid, caller, size) ? st::SUCCESS : 0xC00002A0;  // STATUS_SERVER_SID_MISMATCH
         }
         case 12: {  // AlpcServerSessionInformation {SessionId, ProcessId}
             if (len < 8 || !po) return st::INFO_LENGTH_MISMATCH;
@@ -1682,8 +1734,8 @@ NTSYS(NtAlpcDeletePortSection) { return st::SUCCESS; }
 // NtAlpcCreateSectionView(PortHandle, Flags, ALPC_DATA_VIEW_ATTR {Flags, SectionHandle, ViewBase, ViewSize})
 NTSYS(NtAlpcCreateSectionView) {
     NTSTATUS s;
-    auto po = port_of(c.arg(0), s);
-    if (!po || !po->port) return s;
+    auto po = port_of(c.arg(0), s);  // the kernel's own ports take views as well: that of the desktop window manager gets pictures in them
+    if (!po) return s;
     const Attribute a{c.arg(2), false, programs_own(c.arg(2))};
     u64 size = align_up(a.wide(0x18), kPage);
     if (!size || size > (64u << 20)) return st::INVALID_PARAMETER;

@@ -1,0 +1,6 @@
+Windows.UI.Composition: client area 320x240
+A8 draw 128 on format 65: commit complete, device 00000000
+A8 draw 255 on format 65: commit complete, device 00000000
+flip swap chain format 87: 00000000
+flip swap chain format 65: 887a0001
+[exit 0]

@@ -32,6 +32,8 @@ A download that was interrupted goes on where it stopped. Windows is in `~/Libra
   the keyboard has there, as AltGr does; where `@`, `[` and others need Option, both type them. The right Command key is the Windows key.
   ⌘Q, ⌘H, ⌘M and ⌃⌘F stay the Mac's. The Mac's input methods work.
 - **Clipboard.** Text and pictures go both ways. Files that you copy in the Finder can be pasted in Windows, if they are on drive `Z:`.
+- **Dragging.** Files that you drag from the Finder onto a window or the desktop of Windows are copied there, or opened, as that window does it. They stay where they are, too.
+  Only those on drive `Z:` can be dragged, and not from Windows to the Mac.
 - **Sound.** Programs play through the Mac's speakers. The first one that records makes macOS ask whether PocketNT may use the microphone.
 - **GPU.** Direct3D 10 and 11 and OpenGL 3.3 draw with it, through Metal. `POCKETNT_GPU=0` in the environment of the app has the processor draw instead.
 - **Size.** The desktop follows the window. ⌃⌘F is for full screen.
@@ -66,7 +68,7 @@ downloaded it, on another Mac: macOS refuses it there.
 | `--keep-image` | keeps the downloaded file |
 | `--disk FILE` | puts Windows somewhere else; `pocketnt --disk FILE` or the variable `POCKETNT_DISK` says so later |
 
-`windows.img` says that it has 256 GB, but takes only what is in it, about 6 GB at first. To remove everything, run `./pocketnt --stop`, and delete the app and the folder in `Application Support`.
+`windows.img` says that it has 256 GB, but takes only what is in it, about 6 GB at first. What you delete in Windows, the Mac gets back at once. To remove everything, run `./pocketnt --stop`, and delete the app and the folder in `Application Support`.
 
 ### Run
 

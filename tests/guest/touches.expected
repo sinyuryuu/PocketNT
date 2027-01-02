@@ -1,0 +1,25 @@
+injection: 1
+-- two fingers, for a window that takes them
+sent 1
+down finger 0: type 1 2, info 1 at 50,60, range contact primary down, of 1 1
+sent 1
+move finger 0: type 1 2, info 1 at 50,60, range contact primary update, of 1 2
+down finger 1: type 1 2, info 1 at 150,160, range contact down, of 1 2
+sent 1
+up finger 0: type 1 2, info 1 at 50,60, primary up, of 1 2
+up finger 1: type 1 2, info 1 at 150,160, up, of 1 2
+-- a tap that nobody takes
+down finger 0: type 1 2, info 1 at 70,80, range contact primary down, of 1 1
+up finger 0: type 1 2, info 1 at 70,80, primary up, of 1 1
+button down at 70,80, of a finger 1
+button up at 70,80, of a finger 1
+-- a window for WM_TOUCH
+before 0, registered 1, now 1 2
+down finger 0: type 1 2, info 1 at 90,100, range contact primary down, of 1 1
+WM_TOUCH 1: 1 [90,100 down primary], closed 1
+button down at 90,100, of a finger 1
+up finger 0: type 1 2, info 1 at 90,100, primary up, of 1 1
+WM_TOUCH 1: 1 [90,100 up primary], closed 1
+button up at 90,100, of a finger 1
+unregistered 1, then 0
+[exit 0]

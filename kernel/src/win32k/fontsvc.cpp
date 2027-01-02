@@ -10,6 +10,7 @@
 #include "../boot.hpp"
 #include "../fs.hpp"
 #include "../log.hpp"
+#include "../nls.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
 #include "draw.hpp"
@@ -236,7 +237,10 @@ NTSYS(NtGdiGetTextCharsetInfo) {
 NTSYS(NtGdiGetCharSet) {
     auto f = font_of(c);
     u8 cs = f ? charset_of(*f) : 0;
-    return (u32(cs) << 16) | codepage_of(cs);
+    // Where Windows is Chinese, Japanese or Korean, text in a Western font is in the language's code page too (Windows calls it font
+    // association): programs there ask for Arial or Tahoma with the character set 0 and draw Chinese with it.
+    const bool associated = (cs == 0 || cs == 255) && cp_double_byte(g_config.acp);
+    return (u32(cs) << 16) | (associated ? g_config.acp : codepage_of(cs));
 }
 
 // NtGdiGetRealizationInfo(hdc, FONT_REALIZATION_INFO*): {size, flags, cache number, instance, files,
@@ -346,7 +350,7 @@ NTSYS(NtGdiGetOutlineTextMetricsInternalW) {
 
 // A glyph's contours as programs get them: for each a TTPOLYGONHEADER {bytes, 24, start}, then TTPOLYCURVEs {type, points, point...}:
 // lines (1), and the font's quadratic splines (2) or Bezier curves (3). Coordinates are 16.16, with y up.
-static std::string native_outline(const Contours& contours, bool bezier) {
+std::string native_outline(const Contours& contours, bool bezier) {
     using P = FontFile::Point;
     std::string out;
     auto put16 = [&](u32 v) { out.append(reinterpret_cast<const char*>(&v), 2); };

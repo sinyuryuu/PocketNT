@@ -1,0 +1,15 @@
+device 0, output yes
+DuplicateOutput 0
+as large as the screen yes, format 87, in memory 0
+colour 0: arrived, a time yes, in a changed part yes, last 0
+colour 1: arrived, a time yes, in a changed part yes, last 0
+colour 2: arrived, a time yes, in a changed part yes, last 0
+colour 3: arrived, a time yes, in a changed part yes, last 0
+the arrow: place yes, type 2, square yes, drawn yes
+its own: place yes, type 1, square yes, drawn yes, 32x64, points at 3,5, row 3f ff, 00 80
+ReleaseFrame without one 887a0001
+a second one 80070057
+when nothing changes 887a0027
+one after the first 0
+its first frame 0, with a picture yes
+[exit 0]

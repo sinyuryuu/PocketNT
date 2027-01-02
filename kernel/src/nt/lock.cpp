@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <utility>
 #include <vector>
@@ -140,14 +141,25 @@ void section_closed(int fd) {
     fcntl(fd, F_OFD_SETLK, &l);
 }
 
+// A file is free as soon as its program has ended: whoever waited for that writes it anew at once. So mappings go, too.
 void release_files() {
     for (auto& [h, e] : handles().snapshot())
-        if (e.obj->type == ObjType::File && static_cast<File*>(e.obj.get())->dev == Device::Disk) handles().close(h);
+        if (e.obj->type == ObjType::Section || (e.obj->type == ObjType::File && static_cast<File*>(e.obj.get())->dev == Device::Disk))
+            handles().close(h);
     for (auto& s : AddressSpace::get().sections())  // the view keeps the host's file open until the very end
         if (s->fd >= 0 && !s->host_path.empty()) section_closed(s->fd);
 }
 
-bool file_has_section(int fd) { return marked(fd, HasSection); }
+// A program that was ended from outside is over for whoever waited for it, but the host takes a moment to close its files.
+bool file_has_section(int fd) {
+    bool ends = false;
+    for (int ms = 0; marked(fd, HasSection); ++ms) {
+        ends = ends || ke::someone_ends();
+        if (!ends || ms == 100) return true;
+        usleep(1000);
+    }
+    return false;
+}
 
 bool file_has_image(int fd) { return marked(fd, HasImage); }
 bool file_can_be_replaced(const std::string& host_path, bool posix) {

@@ -5,6 +5,7 @@ crashlog      is about PocketNT's own list of crashes
 captured      nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 clip          nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 closing       nobody is at the keyboard of GitHub's Windows, and its mouse does not move
+dragtaken     nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 handover      nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 hotkeys       nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 hung          nobody is at the keyboard of GitHub's Windows, and its mouse does not move
@@ -14,6 +15,7 @@ menuvisuals   nobody is at the keyboard of GitHub's Windows, and its mouse does 
 messagepos    nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 pointermove   nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 pointers      nobody is at the keyboard of GitHub's Windows, and its mouse does not move
+touches       GitHub's Windows takes the injected fingers, but no window gets them: nobody is signed in at its screen
 pressed       nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 rawinput      nobody is at the keyboard of GitHub's Windows, and its mouse does not move
 resting       nobody is at the keyboard of GitHub's Windows, and its mouse does not move
@@ -41,6 +43,7 @@ siblings      its screen cannot be read where our tests look, or shows other thi
 textscale     its screen cannot be read where our tests look, or shows other things
 themedbars    its screen cannot be read where our tests look, or shows other things
 vk_draw       its screen cannot be read where our tests look, or shows other things
+outputdup     its screen cannot be read where our tests look, or shows other things
 vk_objects    its screen cannot be read where our tests look, or shows other things
 windowshape   its screen cannot be read where our tests look, or shows other things
 barscale      about PocketNT's own desktop or its drivers
@@ -87,3 +90,4 @@ serviceorder  needs services or rights that are set up in another way there
 services      needs services or rights that are set up in another way there
 desktops      about PocketNT's own desktop or its drivers
 bartip        about PocketNT's own desktop or its drivers
+imagezero     is about PE32 images and needs X86=1

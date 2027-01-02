@@ -105,6 +105,7 @@
     <string name="display_scale_custom_value">Scară: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Netezește imaginea la zoom</string>
     <string name="display_finger_draws">Un deget desenează și trage, două derulează</string>
+    <string name="display_touches">Ecran tactil pentru programe: primesc direct fiecare deget (reporniți programul)</string>
     <string name="display_smooth_zoom_about">La dimensiunea reală (1:1), imaginea este mereu clară. Dezactivează pentru pixeli clari, fără netezire, chiar și când mărești.</string>
     <string name="display_stretch">Întinde imaginea pe tot ecranul</string>
     <string name="display_stretch_about">Pentru jocuri cu rezoluție mică, precum 640 x 480, care altfel lasă negru pe margini. Formele devin mai late.</string>

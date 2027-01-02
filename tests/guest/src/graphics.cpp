@@ -11,6 +11,7 @@
 #include <dwrite.h>
 #include <dxgi1_3.h>
 #include <stdio.h>
+#include <string.h>
 
 #define CK(x) \
     do { \
@@ -293,7 +294,8 @@ struct Owner : IUnknown {  // of a tracker: it is told where that is
     }
 };
 
-static int compositor() {
+static int compositor(const char* mode = nullptr) {
+    const auto only = [&](const char* name) { return mode && !strcmp(mode, name); };
     HWND h = make("Windows.UI.Composition");
     struct Options { DWORD size, thread, apartment; };
     HMODULE base = LoadLibraryA("combase.dll");
@@ -378,8 +380,10 @@ static int compositor() {
         call(b, 11, hollow);                         // IsCenterHollow
         return b;
     };
-    place(sprite(nine(picture(drawn, 1), 0), all), 10, 80);
-    place(sprite(nine(colour({255, 0, 0, 255}), 1), all), 150, 80);
+    void* const tiles = nine(picture(drawn, 1), 0);
+    void* const rim = nine(colour({255, 0, 0, 255}), 1);
+    place(sprite(tiles, all), 10, 80);
+    place(sprite(rim, all), 150, 80);
     void* const clipped = place(sprite(colour({255, 0, 0, 0}), all), 80, 80);
     void *inset, *exact;
     CK(call(c1, 16, 20.f, 10.f, 5.f, 10.f, &inset));  // CreateInsetClip
@@ -396,6 +400,168 @@ static int compositor() {
         }
         return status == 1 ? "complete" : "not heard of";
     };
+    if (only("--brush-matrix")) {
+        const GUID brush2 = {0xd27174d5, 0x64f5, 0x4692, {0x9d, 0xc7, 0x71, 0xb6, 0x1d, 0x7e, 0x58, 0x80}};
+        place(sprite(colour({255,255,255,255}), all), 218, 70, 86);
+        void* b = picture(drawn, 0);  // center a 40x20 texture at (10,20) in a 60x60 sprite
+        place(sprite(b, all), 225, 80);
+        HDC screen = GetDC(0);
+        POINT origin{225, 80};
+        ClientToScreen(h, &origin);
+        const auto at = [&](int x, int y) { return GetPixel(screen, origin.x + x, origin.y + y); };
+        constexpr COLORREF red = RGB(255,0,0), green = RGB(0,255,0), blue = RGB(0,0,255), white = RGB(255,255,255);
+        bool ok = true;
+        auto sample = [&](const char* name, D2D1_MATRIX_3X2_F matrix, auto matches) {
+            HRESULT hr = call(as(b, brush2), 19, matrix);  // ICompositionSurfaceBrush2::put_TransformMatrix
+            bool pass = SUCCEEDED(hr) && !strcmp(commit(), "complete") && matches();
+            printf("%s: %s\n", name, pass ? "PASS" : "FAIL");
+            ok &= pass;
+        };
+        const auto identity = [&] { return at(15,28) == red && at(35,28) == green && at(47,28) == blue && at(55,28) == white; };
+        sample("identity", {1,0,0,1,0,0}, identity);
+        sample("scale and translate", {2,0,0,.5f,-10,15}, [&] {
+            return at(15,28) == red && at(48,28) == green && at(55,28) == green && at(63,28) == white && at(15,22) == white;
+        });
+        sample("quarter turn", {0,1,-1,0,60,0}, [&] {
+            return at(30,15) == red && at(30,30) == green && at(30,47) == blue && at(15,30) == white;
+        });
+        sample("identity again", {1,0,0,1,0,0}, identity);
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return !ok;
+    }
+    if (only("--nine-grid-narrow")) {
+        // Insets that leave no middle: the left one is whole if there is room for it, and the right one is pressed into the rest.
+        place(sprite(colour({255,255,255,255}), all), 218, 70, 86);
+        void* b = nine(picture(drawn, 1), 0);  // a texture of 40x20
+        void* const shown = place(sprite(b, all), 225, 80);
+        HDC screen = GetDC(0);
+        POINT origin{225, 80};
+        ClientToScreen(h, &origin);
+        bool ok = true;
+        // `want` has a letter for the pixels 2, 7, 12 … of a row.
+        auto sample = [&](const char* name, float left, float right, float width, const char* want) {
+            char got[13] = {};
+            CK(call(b, 27, left, 5.f, right, 5.f));    // SetInsets
+            CK(call(shown, 36, V2{width, 60}));        // Size
+            const char* committed = commit();
+            for (int i = 0; i < 12; ++i) {
+                const COLORREF q = GetPixel(screen, origin.x + 2 + i * 5, origin.y + 30);
+                got[i] = q == RGB(255,0,0) ? 'r' : q == RGB(0,255,0) ? 'g' : q == RGB(0,0,255) ? 'b' : q == RGB(255,255,255) ? '.' : '?';
+            }
+            const bool pass = !strcmp(got, want) && !strcmp(committed, "complete");
+            printf("%s: %s", name, pass ? "PASS\n" : "FAIL ");
+            if (!pass) printf("%s\n", got), ok = false;
+            return 0;
+        };
+        sample("room for all", 10, 10, 60, "rrggggggggbb");
+        sample("no room for a middle", 20, 20, 30, "rrgggb......");
+        sample("nor for the right one", 20, 20, 10, "rg..........");
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return !ok;
+    }
+    if (only("--matrix-expression")) {
+        // These two matrices do not commute: changing only the order moves a different pair of pixels.
+        struct M4 { float a[16]; };
+        const M4 translate{{1,0,0,0, 0,1,0,0, 0,0,1,0, 10,5,0,1}}, scale{{2,0,0,0, 0,2,0,0, 0,0,1,0, 0,0,0,1}};
+        place(sprite(colour({255,255,255,255}), all), 212, 75, 92);
+        void* v = place(sprite(colour({255,255,0,0}), all), 218, 85, 10);
+        void *set = nullptr, *expression = nullptr;
+        CK(call(c1, 18, &set));  // CreatePropertySet
+        CK(call(set, 8, (void*)Name(L"First"), translate));  // InsertMatrix4x4
+        CK(call(set, 8, (void*)Name(L"Second"), scale));
+        CK(call(c1, 14, (void*)Name(L"p.First * p.Second"), &expression));
+        CK(call(as(expression, kAnimation), 12, (void*)Name(L"p"), as(set, kObject)));
+        CK(call(as(v, kObject), 9, (void*)Name(L"TransformMatrix"), as(expression, kAnimation)));
+        HDC screen = GetDC(0);
+        POINT origin{218, 85};
+        ClientToScreen(h, &origin);
+        auto read = [&](int x, int y) { return GetPixel(screen, origin.x + x, origin.y + y); };
+        auto check = [&](const char* name, bool reversed) {
+            bool done = !strcmp(commit(), "complete");
+            const COLORREF red = RGB(255,0,0), white = RGB(255,255,255);
+            bool ok = done && read(2,2) == white && read(25,15) == red &&
+                      read(12,8) == (reversed ? red : white) && read(35,25) == (reversed ? white : red);
+            printf("%s: %s\n", name, ok ? "PASS" : "FAIL");
+            if (!ok) printf("  sampled pixels: %06lx %06lx %06lx %06lx\n", read(2,2), read(25,15), read(12,8), read(35,25));
+            return ok;
+        };
+        bool ok = check("translation then scale", false);
+        CK(call(set, 8, (void*)Name(L"First"), scale));
+        CK(call(set, 8, (void*)Name(L"Second"), translate));
+        ok &= check("scale then translation", true);
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return !ok;
+    }
+    if (only("--a8-redraw")) {
+        // An A8 drawing surface is a coverage atlas, not the pixels of the window. Do not attach it to a color brush.
+        void* alpha = nullptr;
+        CK(call(graphics, 6, V2{40, 20}, 65 /* A8_UNORM */, 1 /* premultiplied */, &alpha));
+        void* const on = as(alpha, kSurfaceInterop);
+        auto update = [&](BYTE value) {
+            RECT part{0, 0, 40, 20};
+            POINT offset{};
+            ID3D11Texture2D* tx = nullptr;
+            CK(call(on, 3, &part, &__uuidof(ID3D11Texture2D), (void**)&tx, &offset));
+            D3D11_TEXTURE2D_DESC desc{};
+            tx->GetDesc(&desc);
+            if (desc.Format != DXGI_FORMAT_A8_UNORM || offset.x < 0 || offset.y < 0 ||
+                UINT(offset.x) + 40 > desc.Width || UINT(offset.y) + 20 > desc.Height) {
+                tx->Release();
+                call(on, 4);
+                return 1;
+            }
+            BYTE row[40 * 20];
+            memset(row, value, sizeof row);
+            D3D11_BOX box{UINT(offset.x), UINT(offset.y), 0, UINT(offset.x) + 40, UINT(offset.y) + 20, 1};
+            dc->UpdateSubresource(tx, 0, &box, row, 40, 0);
+            tx->Release();
+            CK(call(on, 4));  // EndDraw
+            const char* completion = commit();
+            HRESULT reason = d->GetDeviceRemovedReason();
+            printf("A8 draw %u on format %u: commit %s, device %08lx\n", UINT(value), UINT(desc.Format), completion, DWORD(reason));
+            return strcmp(completion, "complete") != 0 || FAILED(reason) ? 1 : 0;
+        };
+        bool ok = !update(128) && !update(255);
+        DestroyWindow(h);
+        return !ok;
+    }
+    if (only("--solid-mask")) {
+        // Paint on blue with a mask whose RGB bytes differ but whose right two stripes have the same alpha.
+        void *mask_surface = nullptr, *masked = nullptr;
+        CK(call(graphics, 6, V2{40, 20}, 87 /*B8G8R8A8*/, 1 /*premultiplied*/, &mask_surface));
+        for (int i = 0; i < 40 * 20; ++i) {
+            const DWORD stripes[]{0, 0x80800000, 0xff00ff00, 0xff0000ff};
+            bits[i] = stripes[i % 40 / 10];
+        }
+        if (draw(mask_surface, {0, 0, 40, 20})) return 1;
+        place(sprite(colour({255,0,0,255}), all), 218, 70, 86);
+        CK(call(as(c, kCompositor2), 13, &masked));  // CreateMaskBrush
+        CK(call(masked, 7, as(picture(mask_surface, 1), kBrush)));  // Mask, Stretch=Fill
+        place(sprite(masked, all), 225, 80, 60);
+        HDC screen = GetDC(0);
+        POINT origin{225, 80};
+        ClientToScreen(h, &origin);
+        auto at = [&](int x) { return GetPixel(screen, origin.x + x, origin.y + 30); };
+        auto sample = [&](const char* name, Color2 tint) {
+            HRESULT hr = call(masked, 9, as(colour(tint), kBrush));  // Source
+            bool committed = SUCCEEDED(hr) && !strcmp(commit(), "complete");
+            const COLORREF half = at(22), solid = RGB(tint.r, tint.g, tint.b);
+            const BYTE channel = tint.r ? GetRValue(half) : GetGValue(half);
+            bool pass = committed && at(7) == RGB(0,0,255) && channel > 60 && channel < 205 &&
+                        GetBValue(half) > 60 && GetBValue(half) < 205 && (tint.r ? GetGValue(half) : GetRValue(half)) == 0 &&
+                        at(37) == solid && at(52) == solid && at(63) == RGB(0,0,255);
+            printf("%s: %s\n", name, pass ? "PASS" : "FAIL");
+            return pass;
+        };
+        bool ok = sample("red through coverage", {255,255,0,0});
+        ok &= sample("green through coverage", {255,0,255,0});
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return !ok;
+    }
     printf("  the commit is %s\n", commit());
     HDC screen = GetDC(0);  // it is over the window, not in it
     POINT o = {};
@@ -414,6 +580,21 @@ static int compositor() {
     row("a border", 150, 80);
     row("clipped", 80, 80);
     printf("  a quarter: %06lx %06lx\n", pixel(158, 180), pixel(162, 180));
+
+    // Source keeps its 10/5/10/5 pixel cuts. A 60x60 sprite now shows a 20/10/5/2.5 border.
+    CK(call(tiles, 29, 2.f, 2.f, .5f, .5f));  // SetInsetScales(left, top, right, bottom)
+    CK(call(rim, 29, 2.f, 2.f, .5f, .5f));
+    commit();
+    const bool textured = pixel(25, 100) == RGB(255, 0, 0) && pixel(63, 100) == RGB(0, 255, 0);
+    const auto blue = RGB(0, 0, 255);
+    const bool border = pixel(165, 100) == blue && pixel(203, 100) != blue && pixel(175, 87) == blue && pixel(175, 136) != blue;
+    printf("  scaled nine-grid: %s texture, %s border\n", textured ? "expected" : "wrong", border ? "expected" : "wrong");
+
+    if (only("--nine-grid")) {
+        ReleaseDC(0, screen);
+        DestroyWindow(h);
+        return textured && border ? 0 : 1;
+    }
 
     // A view of 60x60 onto a large surface that has something in three places, in more than one texture. A tracker moves and scales it,
     // up and down by another one that is bound to it.
@@ -504,12 +685,44 @@ static int compositor() {
     return 0;
 }
 
-int main(int argc, char**) {
-    if (argc > 1) g_driver = D3D_DRIVER_TYPE_HARDWARE;
+// A redirected drawing update is not a flip-model swap chain. Leave A8 out of the latter.
+static int alpha_flip_formats() {
+    ID3D11Device* d = nullptr;
+    IDXGIFactory2* factory = nullptr;
+    CK(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                         nullptr, 0, D3D11_SDK_VERSION, &d, nullptr, nullptr));
+    CK(CreateDXGIFactory2(0, __uuidof(IDXGIFactory2), (void**)&factory));
+    auto create = [&](DXGI_FORMAT format) {
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Width = desc.Height = 64;
+        desc.Format = format;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.Scaling = DXGI_SCALING_STRETCH;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+        desc.AlphaMode = DXGI_ALPHA_MODE_PREMULTIPLIED;
+        IDXGISwapChain1* chain = nullptr;
+        HRESULT hr = factory->CreateSwapChainForComposition(d, &desc, nullptr, &chain);
+        if (chain) chain->Release();
+        printf("flip swap chain format %u: %08lx\n", UINT(format), DWORD(hr));
+        return hr;
+    };
+    HRESULT bgra = create(DXGI_FORMAT_B8G8R8A8_UNORM), alpha = create(DXGI_FORMAT_A8_UNORM);
+    factory->Release();
+    d->Release();
+    return bgra == S_OK && alpha == DXGI_ERROR_INVALID_CALL ? 0 : 1;
+}
+
+int main(int argc, char** argv) {
+    if (argc == 2 && !strcmp(argv[1], "--a8-flip-formats")) return alpha_flip_formats();
+    const char* const mode = argc == 2 && !strncmp(argv[1], "--", 2) ? argv[1] : nullptr;  // one part alone
+    if (argc > 1 && !mode) g_driver = D3D_DRIVER_TYPE_HARDWARE;
     setvbuf(stdout, 0, _IONBF, 0);
     WNDCLASSA wc = {};
     wc.lpfnWndProc = DefWindowProcA;
     wc.lpszClassName = "graphics";
     RegisterClassA(&wc);
+    if (mode) return compositor(mode);
     return direct3d(DXGI_SWAP_EFFECT_DISCARD) || direct3d(DXGI_SWAP_EFFECT_FLIP_DISCARD) || direct3d(DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL) || direct2d() || composition() || compositor();
 }

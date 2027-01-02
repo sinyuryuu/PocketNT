@@ -31,6 +31,9 @@ void gpu_wait(u32 serial);
 // A texture's shared handle for another process, as a descriptor that stays ours (-1: it cannot go), and from one, which is taken over.
 int texture_to_send(const pn::Object& handle);
 std::shared_ptr<pn::Object> texture_received(int fd);
+// What channels of DirectComposition share (dcomp.cpp): its number, or 0 for anything else, with the type; and the one with that number.
+u64 composition_to_send(const pn::Object& o, u32& type);
+std::shared_ptr<pn::Object> composition_received(u64 id, u32 type);
 void gpu_crossed();  // another process has been given a texture of this one
 
 struct DirectSwapWire {

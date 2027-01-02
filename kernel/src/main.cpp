@@ -34,6 +34,7 @@ static void usage() {
                  "usage: pocketnt [options] PROGRAM [ARGS...]\n"
                  "  --root DIR     Windows root directory (contains Windows\\System32); drive C:\n"
                  "  --drive D=DIR[=LABEL]  another drive\n"
+                 "  --card F=DIR   a drive for cards that come and go: DIR/at is a link to the card's folder, DIR/label its name\n"
                  "  --iso FILE     put this disc image into drive E:, where it stays\n"
                  "  --usb-drive E=SOCKET   mount a physical USB optical drive via Android bridge\n"
                  "  --cwd PATH     current directory (default C:\\Users\\user)\n"
@@ -79,7 +80,7 @@ int main(int argc, char** argv) {
             child = true;
             continue;
         }
-        if ((a == "--root" || a == "--drive" || a == "--usb-drive" || a == "--acp" || a == "--log") && i + 1 < argc) {
+        if ((a == "--root" || a == "--drive" || a == "--card" || a == "--usb-drive" || a == "--acp" || a == "--log") && i + 1 < argc) {
             kernel_args.push_back(a);
             kernel_args.push_back(argv[i + 1]);
         } else if (a == "--console" || a == "--no-console" || a == "-v" || a == "-vv" || a == "-vvv") {
@@ -89,6 +90,9 @@ int main(int argc, char** argv) {
         else if (a == "--drive" && i + 1 < argc) {
             if (!add_drive(argv[++i])) usage();
         } else if (a == "--iso" && i + 1 < argc) iso = argv[++i];
+        else if (a == "--card" && i + 1 < argc) {
+            if (!add_card(argv[++i])) usage();
+        }
         else if (a == "--usb-drive" && i + 1 < argc) {
             const std::string spec = argv[++i];
             if (spec.size() >= 3 && spec[1] == '=') usb_drive_socket = spec.substr(2);
@@ -229,5 +233,6 @@ int main(int argc, char** argv) {
     AddressSpace::get().init();
     win32k::session_register();
     trap_init();  // before any Windows code is mapped
+    cards_may_go();
     boot(spec);
 }

@@ -86,16 +86,24 @@ struct Window {
     bool tell_size = false;  // WM_SIZE and WM_MOVE are due when it is first shown
     bool thin = false;         // of a program older than Windows Vista: fixed frames have no padding
     u32 previous_dpi = 0;  // before the first scale change still waiting for this thread
+    // Mouse-in-pointer registration is a window-lifetime contract. Once
+    // explicitly registered, a window cannot switch to the opposite policy.
+    enum PointerPolicy : u8 { PointerUnset, PointerDisabled, PointerEnabled };
+    PointerPolicy pointer_policy = PointerUnset;
+    bool touches = false;      // RegisterTouchWindow: fingers that it does not take as pointers come as WM_TOUCH
+    u32 touch_flags = 0;       // TWF_*
     bool server_proc = false;  // messages are handled by the kernel (menus)
     bool frame_ours = true;    // WM_NCPAINT came to us; otherwise uxtheme draws the frame, but for the scroll bars
     bool nc_active = false;    // the caption shows the window as active
     bool dark = false;         // the program wants a dark caption
     bool still = false;        // and no motion when it opens, closes or changes its size (DWMWA_TRANSITIONS_FORCEDISABLED)
+    i32 backdrop = 0;           // DWMWA_SYSTEMBACKDROP_TYPE, as the program has set it; see backdrop.hpp
     bool looks_behind = false;  // DWMWA_USE_HOSTBACKDROPBRUSH: a brush in it may show what is behind it
     bool bar_own = false;      // it paints its menu bar itself, see menu_bar_by_program
     bool bar_asked = false;    // it is painting it
     bool dark_bars = false;    // scroll bars, see match_scroll_bars
     u8 pressed = 0;            // the caption button that is held down, as a hit test code
+    u8 hovered = 0;            // the caption button under the pointer, as a hit test code
     // DwmExtendFrameIntoClientArea: how far the frame shows through the client area where the program
     // left it transparent. Negative: everywhere.
     bool glass = false;
@@ -103,6 +111,7 @@ struct Window {
     // DwmEnableBlurBehindWindow: what is behind it shows through as its picture has it, whose colours are multiplied by alpha. Not
     // through the frame, and not where it has glass.
     bool sheer = false;
+    bool gives_picture = false;  // DWMWA_HAS_ICONIC_BITMAP: the program has pictures of it for the taskbar
     bool by_alpha() const { return sheer && !glass; }
     u64 menu = 0;              // HMENU of a top-level window
     u64 sysmenu = 0;           // its copy of the system menu, once asked for
@@ -257,6 +266,12 @@ struct Msg {
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)
     SinkPlace sink = {};  // the mouse over what an input sink takes
     u64 left = 0;         // and the one of the same thread that it was over before, which is to hear of that first
+    u32 keys = 0;         // MK_* of the buttons, with what this says; wParam has them only in the client area
+    u8 told = 0;          // 1: its window has heard of it as a message of a pointer. What DefWindowProc got of that comes as one of the mouse. 2: and it is for another window now
+    u32 frame = 0;     // of a finger: what all fingers did then (touch.cpp)
+    u64 extra = 0;     // GetMessageExtraInfo
+    bool pointer_delivery = false;  // genuine queue input translated for the receiver, never a posted message
+    u64 pointer_counter = 0;  // receipt time of the queued mouse frame
 };
 
 struct Timer {
@@ -296,6 +311,7 @@ struct LlMouse {
     i32 to_x = 0, to_y = 0;        // what was said of it, and how far a mouse went
     i32 by[2] = {};
     bool relative = false;
+    u64 pointer_counter = 0;  // keep the original timestamp through a delayed hook
 };
 
 struct Queue {
@@ -405,7 +421,9 @@ void track_button(Call& c, Window* w, u32 hit);     // follows a press on one un
 bool fills_screen(Window* w);
 bool fit_screen(Window* w, Rect& r);  // whether r, for a window that can be sized, had to be made to fit
 void redraw_title(Window* w);
-void draw_glass(Painter& p, Window* w);         // the frame as extended into the client area
+void draw_glass(Painter& p, Window* w, bool ground = true);  // the frame as extended into the client area; or only what is on it
+void draw_caption(Painter& p, Window* w);      // what is on the caption, without its ground
+Rect caption_strip(const Window* w);           // where that is, in screen coordinates
 std::vector<Rect> glass_region(Window* w);      // where that is, in screen coordinates
 // Asks for WM_PAINT now for what is to be painted in w and below.
 void update_now(Call& c, Window* w);
@@ -537,9 +555,13 @@ struct Input {
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
     u64 over = 0;        // the window the pointer was last on
+    bool over_sink = false;  // and that is the one of an input sink, which has no place of its own
     SinkPlace sink;          // and the input sink, if there is one
     u32 sink_flags = 0;      // POINTER_MESSAGE_FLAG_* as that last heard of them
     bool sink_held = false;  // a button went down there, and it has the mouse until none is down
+    u64 pointed = 0;         // the window that last heard of the mouse as of a pointer, where there is no sink
+    u32 pointed_flags = 0;   // and what it heard, as in sink_flags
+    u64 pointed_held = 0;    // it has the mouse, like a sink, until no button is down
     u64 under = 0, layout = 0;  // the topmost one there, and layout_generation, when look_under_mouse last looked
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
@@ -570,6 +592,14 @@ u32 thread_layout(u32 tid);        // effective KLID of the thread, including it
 void set_key(u8* keys, u8 vk, bool down);
 void cursor_pos(i32& x, i32& y);
 void set_cursor_pos(i32 x, i32 y);
+// The pointer's picture for programs that draw it themselves, as DXGI_OUTDUPL_POINTER_SHAPE_INFO has it.
+struct PointerShape {
+    u32 type = 0;  // 1: two masks with a bit for each pixel, 2: BGRA
+    u32 width = 0, height = 0, pitch = 0;
+    i32 hot_x = 0, hot_y = 0;
+    std::vector<u8> bits;
+};
+bool pointer_shape_of(u64 cursor, PointerShape& p);  // with the user lock held
 Rect cursor_clip();                  // where the mouse can go: the screen, if no program says less
 void keep_in_clip(i32& x, i32& y);
 u64 mouse_keys();  // MK_* of the buttons and modifiers
@@ -584,8 +614,24 @@ void raw_gone(u32 pid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
 void leave_sink(Msg* next = nullptr);  // the same for an input sink. One of the thread that gets the next message is called before that, others find it in their queue
-void pointer_unhandled(Window* w);  // DefWindowProc: what an input sink has heard becomes a message of the mouse
-void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
+void leave_pointed(Window* now);  // and for a window that hears of the mouse as of a pointer, when the next one is of another thread
+bool mouse_is_pointer();          // this thread has got a message of the mouse as of a pointer
+void pointer_unhandled(Call& c);  // DefWindowProc: what was heard of a pointer comes as a message of the mouse, too
+void check_leave(i32 x, i32 y, Window* now, bool sink = false);  // the pointer is on `now`: tells the window it was on, if that asked
+// Fingers as touches (touch.cpp). The screen takes them so only where the user said so in the app; otherwise a finger is a mouse, and
+// the app makes clicks and turns of the wheel of it.
+bool touch_screen();
+constexpr u64 kTouchDevice = 0x10049;                  // what programs know it by
+u64 touch_info(Call& c);                               // NtUserGetPointerInfoList for a finger
+void touch_line(const char* line);                     // from the app: which fingers are where
+void touch_screen_line(const char* line);              // 0 or 1
+// A finger's message at place i is the next of the queue. False: it has been dealt with, and the queue has changed.
+bool touch_for_program(Call& c, Queue& q, size_t i);
+void touch_taken(const Msg& m);                        // it goes to the program now
+void touch_left(Call& c, Window* w, u32 msg, u64 wp);  // the program has given it to DefWindowProc
+// What the mouse does for a finger, with the mark by which a program knows such a message.
+void mouse_by_touch(i32 x, i32 y, u32 buttons);
+void wheel_by_touch(i32 delta, bool sideways);
 void look_under_mouse();
 
 // ---- window events (events.cpp) -----------------------------------------------------------
@@ -673,6 +719,7 @@ struct Display {
     ShmEvent changed;
     Rect changed_at[16];
     bool looked_behind = false;  // there is such a window, or was
+    bool flat = false;           // "Transparency effects" is off, as far as a backdrop by DWM needs it
     u32 views = 0;   // how many windows are in views of their own
     u64 front = 0;   // the one that has the input, 0: the desktop
     u32 keyboard_notice = 0;  // KLID to show after a keyboard shortcut, under the user lock
@@ -742,17 +789,20 @@ private:
     struct State;
     State* s_;
 };
-u32 clipboard_sequence();
+u32 clipboard_sequence();  // for the outside: another number when new text or a new picture has come
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
-bool clipboard_ask();
-void clipboard_owner_goes(Call& c, Window* w);
+bool clipboard_ask(bool files);  // the program that only offered a text, a picture or files for it; false: not now, as the clipboard is open
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
 void clipboard_set_text(const std::u16string& s);
 void clipboard_set_files(const std::u16string& paths);  // one on each line
+void clipboard_render_all(Call& c, Window* w);  // w is about to go: if the clipboard is its own, it is asked for what it only offered
+void clipboard_owner_gone(u64 hwnd);            // the clipboard is nobody's now, and what was not supplied is no longer there
+void clipboard_window_gone(u64 hwnd);           // the same, and it is no longer open for that window
+bool clipboard_files(std::u16string& paths);            // those that a program has copied, also one on each line
+bool clipboard_late_files();                            // there are some, and the program has not been asked for them
 void clipboard_gone(u32 pid);
-void clipboard_owner_gone();
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);
 void accels_gone(u32 pid);

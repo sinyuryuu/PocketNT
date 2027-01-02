@@ -22,10 +22,11 @@ The reasons are in `docs/roadmap.md` under *Compatibility: repairs that stay rep
   own, and only a few in one version. Such a change is tried with the set of programs before the next one is merged.
 - **Before every release, the set of about 20 programs is compared with the last release**, each kept open for some minutes, on the Pixel 10 Pro first and then on the
   Pixel 6. A program that worked with the last release and does not with the new one stops the release. So does a clear loss of speed or a clear growth of memory.
-- **Volunteers from the groups try a version for a day before it is published.** Only an urgent repair of a few commits may leave out this day, never the
-  comparison or the basics above.
+- **A version is published as soon as our own tests pass**: the basics, the tests, the comparison and a fresh install. No release candidate and no day with volunteers is needed.
 - **Before every release, virus scanners are asked about its files** (VirusTotal), and the result is compared with the last release. New reports are looked into before
   it is published, and false alarms are reported to their makers. Nothing is packed, encrypted or hidden to get past a scanner.
+- **A pull request whose CI has not passed is not merged yet**, unless there is a good reason to, such as a failure that has nothing to do with the change. The merge then says the
+  reason.
 - **A full table refuses the one request**, as Windows does. It does not end the program or the session.
 
 ## When the maintainer says "check"

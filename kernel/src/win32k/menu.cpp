@@ -472,7 +472,7 @@ u64 system_menu(Call& c, Window* w) {
     Menu* m = menu_of(w->sysmenu);
     if (!m) {
         w->sysmenu = create_menu(w32(c).tid, true);
-        m = menu_of(w->sysmenu);
+        if (!(m = menu_of(w->sysmenu))) return 0;  // the table of handles is full
         m->system = w->hwnd;
         auto put = [&](u32 id, const char16_t* text) {
             MenuItem x;

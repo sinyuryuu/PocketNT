@@ -29,6 +29,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "../vm.hpp"
+#include "backdrop.hpp"
 #include "blend.hpp"
 #include "draw.hpp"
 #include "dxgk.hpp"
@@ -47,7 +48,7 @@ enum : u32 {
     kAnimation = 2, kSurfaceRef = 41, kEffectGroup = 57, kRectangleClip = 126, kRotate = 135, kScale = 139,
     kSection = 156, kTranslate = 176, kVisual = 182,
     // Of Windows.UI.Composition, 26H2 only: the number there and 2000.
-    kColourBrush = 2022, kTransform = 2030, kFormula = 2058, kTracker = 2088, kBinding = 2089, kNineGrid = 2111, kProperties = 2122,
+    kColourBrush = 2022, kBrushTransform = 2029, kTransform = 2030, kFormula = 2058, kTracker = 2088, kBinding = 2089, kMaskBrush = 2105, kNineGrid = 2111, kProperties = 2122,
     kSprite = 2164, kSurfaceBrush = 2167, kBackdropBrush = 2009, kWallpaperBrush = 2015, kHostBrush = 2187, kEffectList = 2028, kEffectBrush = 2055,
     // Transforms and groups of them. Those of three dimensions are effects.
     kMatrix = 2107, kSkew = 2159, kGroup = 2173, kMatrix3 = 2108, kTurn3 = 2135, kScale3 = 2139, kGroup3 = 2172, kMove3 = 2175,
@@ -110,14 +111,14 @@ u32 element_of(u32 type, u32 k) {
 // part of it that has changed). It is shown as large as it is, or as the sprite: exactly, inside of it or around it; what is left
 // over is shared out by the two alignments.
 namespace sprite { enum : u32 { Brush = 52 }; }
-namespace brush { enum : u32 { Surface = 0, Part = 1, AlignX = 3, AlignY = 4, Stretch = 5 }; }
+namespace brush { enum : u32 { Surface = 0, Part = 1, AlignX = 3, AlignY = 4, Stretch = 5, Transform = 7 }; }
 enum : i64 { kNone, kFill, kUniform, kUniformToFill };
 constexpr i64 kInvert = 1;  // a visual's mode
 namespace colour { enum : u32 { Rgba = 0 }; }
 // An effect brush has a list of effects (filter.hpp) in a section, the values of the properties that have a name, and its pictures.
 namespace list { enum : u32 { Section = 0, Offset = 1, Size = 2 }; }
 namespace effects { enum : u32 { List = 0, Values = 1, Source = 0x80000000 }; }
-namespace nine { enum : u32 { Bottom = 0, Hollow = 2, Left = 3, Right = 5, Source = 7, Top = 8 }; }
+namespace nine { enum : u32 { Bottom = 0, BottomScale = 1, Hollow = 2, Left = 3, LeftScale = 4, Right = 5, RightScale = 6, Source = 7, Top = 8, TopScale = 9 }; }
 // A drawn surface (type 116 of 26H2): its textures, and where in a section the geometry is.
 namespace drawn { enum : u32 { Textures = 0, Section = 2, Offset = 3, Size = 4 }; }
 // A formula gives a property of another resource its value, or a part of it ("Offset.X"), from the time it runs until it stops.
@@ -135,6 +136,7 @@ struct Surface : pn::Object {
     Surface() : pn::Object(pn::ObjType::Other) { kind = kKind; }
     std::mutex mu;
     std::shared_ptr<Frame> frame;
+    std::shared_ptr<dxgk::Object> coverage;  // alpha-only: not a four-byte color frame
     std::shared_ptr<Semaphore> slot;  // of the swap chain, see frame_slot_of
     const u64 id = [] {
         static std::atomic<u64> last{0};
@@ -143,9 +145,16 @@ struct Surface : pn::Object {
     u64 count = 0;
     static inline std::atomic<int> textured{0};  // those with a texture that the program draws on
     ~Surface() { set(nullptr); }
+    void bind_coverage(std::shared_ptr<dxgk::Object> a) {  // mu held
+        if (coverage == a) return;
+        if (coverage) --coverage->coverage_bindings;
+        if (a) ++a->coverage_bindings;
+        coverage = std::move(a);
+    }
     // changed: where it is not like the one before.
-    void set(std::shared_ptr<Frame> f, const Rect& changed = {}) {
+    void set(std::shared_ptr<Frame> f, const Rect& changed = {}, std::shared_ptr<dxgk::Object> a = {}) {
         std::lock_guard lk(mu);
+        bind_coverage(std::move(a));
         textured += int(f && f->live) - int(frame && frame->live);
         if (f && !f->live) {
             const bool like = frame && frame->surface == id && frame->width == f->width && frame->height == f->height;
@@ -186,8 +195,9 @@ struct Gone {
 struct Resource;
 struct InputSink : pn::Object {
     static constexpr char kKind[] = "composition input sink";
-    explicit InputSink(u64 w) : pn::Object(pn::ObjType::Other), hwnd(w) { kind = kKind; }
+    explicit InputSink(u64 w) : pn::Object(pn::ObjType::Composition), hwnd(w) { kind = kKind; }
     const u64 hwnd;  // hears of it
+    const u64 luid = allocate_luid();  // its own: another handle does not change it, and it stays when the window is gone
     // One visual has it at a time, of all channels.
     bool give(const std::shared_ptr<Resource>& to) {
         std::lock_guard lk(mu);
@@ -259,9 +269,10 @@ struct Resource {
         return true;
     }
     // The same to write to, four at least.
-    float* numbers(u32 k) {
+    float* numbers(u32 k, u32 count = 4) {
         auto& b = buffers[k];
-        if (b.size() < 16) b.resize(16);
+        const size_t bytes = std::max(4u, count) * sizeof(float);
+        if (b.size() < bytes) b.resize(bytes);
         return reinterpret_cast<float*>(b.data());
     }
     // A property for a formula, however it is kept.
@@ -398,7 +409,7 @@ struct Brushed;
 struct Picture {
     enum Kind : u8 { kShown, kBegin, kEnd } kind = kShown;
     std::shared_ptr<const Frame> frame;  // only until it is drawn: what a window shows is not to keep a program's memory
-    u32 colour = 0;
+    u32 colour = 0;  // with a frame, the source colour shown through its alpha
     bool inverts = false;  // what is there, by the colour
     Box from{0, 0, 1, 1}, to{};
     Matrix m;
@@ -441,13 +452,28 @@ std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
 }
 
 // A place in one channel's tree for a tree of another channel: a visual there, and here a target with a root, as a window's is. What
-// it shows stays when the target goes, until another root is committed.
+// it shows stays when the target goes, until another root is committed. A resource of another type has one only as its name, by which
+// others open it.
 struct Shared : pn::Object {
     static constexpr char kKind[] = "shared composition resource";
-    Shared() : pn::Object(pn::ObjType::Other) { kind = kKind; }
+    Shared(u64 n, u32 t) : pn::Object(pn::ObjType::Other), id(n), type(t) { kind = kKind; }
+    const u64 id;  // the same in each process that has it
+    const u32 type;
     Resource::Ref root;                // of the last commit
     std::weak_ptr<Resource> taken[2];  // as the target and as the place: once each at a time
 };
+
+std::shared_ptr<Shared> shared_resource(u32 type, u64 id = 0) {  // 0: a new one
+    static std::mutex mu;
+    static std::map<u64, std::weak_ptr<Shared>> all;
+    static u32 last = 0;
+    std::lock_guard lk(mu);
+    std::erase_if(all, [](auto& p) { return p.second.expired(); });
+    if (!id) id = u64{current_pid()} << 32 | ++last;
+    auto s = all[id].lock();
+    if (!s) all[id] = s = std::make_shared<Shared>(id, type);
+    return s;
+}
 
 // A filter in the window, and what it is made of: other ones, pictures, and if there are neither, what is in its group.
 void let_go(std::vector<Picture>& all);
@@ -612,9 +638,9 @@ namespace op { enum : u32 {
     Vector = 4, Input = 9, Abs = 11, Negate, Add, Subtract, Multiply, Divide, Modulo, Min, Max, Clamp, Lerp = 24, Ceil = 41, Floor,
     Round, Root, Power, Square, If = 51, Equal = 53, Unequal, Less, AtMost, More, AtLeast, And, Or, Not, Vector2, Vector3, Vector4, Parts = 101 }; }
 
-// Up to four numbers. A truth is 1 or 0.
+// Scalars, vectors, or a row-major 4x4 transform. A truth is 1 or 0.
 struct Value {
-    float v[4]{};
+    float v[16]{};
     u32 n = 1;
 };
 
@@ -678,25 +704,35 @@ struct Formula {
                 if (!what) v.v[0] = p[1] & 0xFF ? 1 : 0;
                 at += v.n * 4;
                 s.push_back(v);
+            } else if (what == op::Multiply && s.size() >= 2 && s.back().n == 16 && s[s.size() - 2].n == 16) {
+                const Value b = s.back();
+                s.pop_back();
+                Value m{{}, 16};
+                for (int i = 0; i < 4; ++i)
+                    for (int j = 0; j < 4; ++j)
+                        for (int k = 0; k < 4; ++k)
+                            m.v[4 * i + j] += s.back().v[4 * i + k] * b.v[4 * k + j];
+                s.back() = m;
             } else if (what == op::Input) {
+                if (end - at < 4) return false;
                 auto in = r.buffers.find(formula::Inputs);
                 auto from = r.lists.find(formula::Sources);
                 if (in == r.buffers.end() || from == r.lists.end() || p[1] >= in->second.size() / 20) return false;
                 u32 q[5];  // {property, type: how many numbers:28 and what they are, 2, 0, whose}
                 std::memcpy(q, in->second.data() + p[1] * 20, 20);
-                if (q[4] >= from->second.size() || !from->second[q[4]] || q[1] >> 4 > 4) return false;
+                if (q[4] >= from->second.size() || !from->second[q[4]] || (q[1] >> 4 > 4 && q[1] != 0x109)) return false;
                 at += 4;
                 s.push_back({{}, q[1] >> 4});
                 from->second[q[4]]->tell(q[0], s.back().v, s.back().n);
             } else if (what == op::If) {  // {length of what counts if it is so, and if not}
-                if (s.empty() || p[1] > end - at - 8 || p[2] > end - at - 8 - p[1]) return false;
+                if (s.empty() || end - at < 8 || p[1] > end - at - 8 || p[2] > end - at - 8 - p[1]) return false;
                 const bool is = s.back().v[0];
                 s.pop_back();
                 at += 8;
                 if (!(is ? run(at, at + p[1]) : run(at + p[1], at + p[1] + p[2]))) return false;
                 at += p[1] + p[2];
             } else if (what == op::Parts) {
-                if (s.empty() || (p[2] & 0xFF) > 4) return false;
+                if (end - at < 12 || s.empty() || s.back().n > 4 || (p[2] & 0xFF) > 4) return false;
                 const Value v = s.back();
                 s.back().n = p[2] & 0xFF;
                 for (u32 i = 0; i < s.back().n; ++i) s.back().v[i] = v.v[part(p + 2, i)];
@@ -704,6 +740,8 @@ struct Formula {
             } else if (vector || n) {
                 if (s.size() < vector + n) return false;
                 const Value* v = &s[s.size() - vector - n];
+                for (u32 i = 0; i < vector + n; ++i)
+                    if (v[i].n > 4) return false;
                 Value out{{}, std::max(vector, 1u)};
                 for (u32 i = 0; i < n; ++i) out.n = std::max(out.n, v[i].n);
                 auto of = [&](u32 k, u32 i) { return k < n ? v[k].v[v[k].n == 1 ? 0 : i] : 0; };  // one number goes with each of several
@@ -729,8 +767,11 @@ bool count(const Resource& r) {
     const u32 k = u32(r.whole(formula::Property, 0)), type = u32(r.whole(formula::Type, 0));
     u32 parts[3];
     const bool some = r.vector(formula::Part, parts);
+    if (type == 0x11 && v.n != 1) return false;
     if (type == 0x11) return std::exchange(to->ints[k], v.v[0] != 0) != (v.v[0] != 0);
-    float* at = type == 0x12 && !some && to->type != kProperties ? &to->floats[k] : to->numbers(k);
+    if ((type == 0x109 && (v.n != 16 || some)) || (type != 0x109 && v.n > 4)) return false;
+    if (type == 0x12 && !some && v.n != 1) return false;
+    float* at = type == 0x12 && !some && to->type != kProperties ? &to->floats[k] : to->numbers(k, v.n);
     bool changed = false;
     for (u32 i = 0; i < v.n; ++i)
         if (!std::isnan(v.v[i])) changed |= std::exchange(at[some ? part(parts + 1, i) : i], v.v[i]) != v.v[i];
@@ -847,19 +888,24 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
             }
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
+            if (op == 2 && p[3] & 1 && (r->type == kSurfaceRef || r->type == kSection)) {  // these are not for others
+                s = st::INVALID_PARAMETER;
+                break;
+            }
             r->by_mark = given_up_by_mark(p[op == 2 ? 2 : 4]);
             r->shared = op == 2 && p[3] & 1;
             if (op == 3) {
                 HandleEntry e;
                 const bool found = handles().entry(*gp<u64>(at + 8), e);
-                const bool fits = r->type == kVisual ? as<Shared>(e.obj) || as<Target>(e.obj) : !as<Shared>(e.obj);
+                const auto of = as<Shared>(e.obj);
+                const bool fits = of ? of->type == r->type : r->type != kVisual || as<Target>(e.obj);
                 if (!found || !fits) {
-                    s = !found ? st::INVALID_HANDLE : r->type == kVisual ? st::OBJECT_TYPE_MISMATCH : st::INVALID_PARAMETER;
+                    s = !found ? st::INVALID_HANDLE : of ? st::INVALID_PARAMETER : st::OBJECT_TYPE_MISMATCH;
                     break;
                 }
                 r->object = e.obj;
-                r->place = p[5] & 1;
-                if (auto shared = as<Shared>(r->object)) {
+                r->place = p[5] & 0xFF;
+                if (auto shared = as<Shared>(r->object); shared && shared->type == kVisual) {
                     auto& t = shared->taken[r->place];
                     if (!t.expired()) {
                         s = st::ACCESS_DENIED;
@@ -868,6 +914,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                     t = r;
                     if (!r->place) targets.push_back(shared);
                 }
+            } else if (r->shared && r->type == kVisual) {  // a place from the beginning
+                auto shared = shared_resource(kVisual);
+                shared->taken[1] = r;
+                r->object = shared, r->place = true;
             }
             resources[id] = r;
             filters |= filter_type(r->type) != 0;
@@ -893,12 +943,17 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 s = r ? st::NOT_SUPPORTED : st::ACCESS_DENIED;
                 break;
             }
-            if (!r->name) r->name = std::make_shared<Generic>(pn::ObjType::Other);
+            if (!r->name) r->name = r->place ? r->object : shared_resource(r->type);
             *gp<u64>(at + 8) = handles().insert(r->name, 3);
         } else if (op == 18 && !get(p[3])) {
             s = st::INVALID_PARAMETER;
         } else if (auto r = get(id)) {
             const bool visual = r->type == kVisual || r->type == kSprite;
+            // What another channel has the place for has a root, and nothing else of a visual.
+            if (const auto of = as<Shared>(r->object); of && of->type == kVisual && !r->place && (op == 11 || op == 12 || op == 15 || op == 17 || op == 20 || op == 23 || (op == 16 && p[2] != vis::Root))) {
+                s = st::INVALID_PARAMETER;
+                break;
+            }
             switch (op) {
             case 11:
                 r->ints[p[2]] = *gp<i64>(at + 16);
@@ -945,6 +1000,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
             case 16:
                 if (r->place && p[2] == vis::Content) {  // what it shows is the other channel's
                     s = st::UNSUCCESSFUL;
+                    break;
+                }
+                if (r->place && p[2] == vis::Root) {
+                    s = st::INVALID_PARAMETER;
                     break;
                 }
                 if (p[3] && !get(p[3])) {
@@ -1004,7 +1063,9 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 break;
             }
             case 23:  // a child, or all of them
-                if (auto k = get(p[2]); k && k->parent.lock() == r) {
+                if (r->place) {
+                    s = st::INVALID_PARAMETER;
+                } else if (auto k = get(p[2]); k && k->parent.lock() == r) {
                     std::erase(r->children, k);
                     k->parent.reset();
                 } else if (p[2]) {
@@ -1202,7 +1263,7 @@ Rect difference(const std::vector<Picture>& was, const std::vector<Picture>& now
 // It is shown pixel by pixel: dx and dy lead from the window's to the frame's.
 bool plain(const Picture& p, i32& dx, i32& dy) {
     const Matrix& m = p.m;
-    if (!m.flat() || m.a != 1 || m.d != 1 || m.b != 0 || m.c != 0) return false;
+    if ((p.frame && p.colour) || !m.flat() || m.a != 1 || m.d != 1 || m.b != 0 || m.c != 0) return false;
     const float sx = (p.from.r - p.from.l) / (p.to.r - p.to.l), sy = (p.from.b - p.from.t) / (p.to.b - p.to.t);
     if (!(std::fabs(sx - 1) < 1e-4f && std::fabs(sy - 1) < 1e-4f)) return false;
     const float x = p.from.l - p.to.l - m.x, y = p.from.t - p.to.t - m.y;
@@ -1257,6 +1318,9 @@ void put(Canvas& cv, const Picture& p) {
     float w = right - l, h = bottom - t, det = m.det();
     u32 k = static_cast<u32>(std::lround(std::min(p.opacity, 1.f) * 256)), solid = f.opaque ? 0xFF000000 : 0;
     float sx = (from.r - from.l) / w, sy = (from.b - from.t) / h;
+    const bool tinted = p.frame && p.colour;
+    auto shown = [&](u32 v) { return tinted ? scaled(p.colour, ((v >> 24) * k + 127) / 255) : k == 256 ? v : scaled(v, k); };
+    auto sample = [&](u32 v) { return shown(v | solid); };
     if (i32 dx, dy; plain(p, dx, dy)) {
         x0 = std::max(x0, -dx), x1 = std::min(x1, f.width - dx), y0 = std::max(y0, -dy), y1 = std::min(y1, f.height - dy);
         for (i32 y = y0; y < y1; ++y) {
@@ -1300,8 +1364,8 @@ void put(Canvas& cv, const Picture& p) {
             u32* const line = cv.line.data() + x0;
             mix(line, cv.mixed[a].data(), cv.mixed[b].data(), share, size_t(x1 - x0));
             if (f.rgba) swap_rb_row(line, line, x1 - x0, 0);
-            if (k != 256)
-                for (i32 x = 0; x < x1 - x0; ++x) line[x] = scaled(line[x], k);
+            if (k != 256 || tinted)
+                for (i32 x = 0; x < x1 - x0; ++x) line[x] = shown(line[x]);
             over_row(cv.px + size_t(y) * cv.w + x0, line, x1 - x0);
         }
         return;
@@ -1320,7 +1384,7 @@ void put(Canvas& cv, const Picture& p) {
                 const u32* s = cv.read(f, last = py, 0, f.width);
                 for (i32 x = x0; x < x1; ++x) {
                     const i32 px = cv.column[size_t(x)];
-                    cv.line[size_t(x)] = px < 0 ? 0 : scaled(s[px] | solid, k);
+                    cv.line[size_t(x)] = px < 0 ? 0 : sample(s[px]);
                 }
             }
             over_row(cv.px + size_t(y) * cv.w + x0, cv.line.data() + x0, x1 - x0);
@@ -1346,7 +1410,7 @@ void put(Canvas& cv, const Picture& p) {
                 const u32 *one = f.row(py), *two = f.row(down.next(py));
                 u32 s = mix(mix(one[px] | solid, one[nx] | solid, right_of), mix(two[px] | solid, two[nx] | solid, right_of), below);
                 if (f.rgba) swap_rb_row(&s, &s, 1, 0);
-                *d = over_one(k == 256 ? s : scaled(s, k), *d);
+                *d = over_one(shown(s), *d);
             }
         }
         for (i32 x = a; x < b; ++x) {
@@ -1366,8 +1430,9 @@ void put(Canvas& cv, const Picture& p) {
                 if (px < 0 || py < 0 || px >= f.width || py >= f.height) continue;
                 s = *cv.read(f, py, px, 1) | solid;
             }
+            s = shown(s);
             u32& d = cv.px[size_t(y) * cv.w + x];
-            d = over_one(k == 256 ? s : scaled(s, k), d);
+            d = over_one(s, d);
         }
     }
 }
@@ -1517,45 +1582,6 @@ Image seen_behind(Canvas& cv, const Rect& at, const Matrix& m) {
     return out;
 }
 
-// The wallpaper, blurred: one pixel for a square of so many, as it is the same nearly everywhere around it.
-constexpr i32 kCoarse = 16;
-struct Wallpaper {
-    Image raw;
-    std::shared_ptr<const Image> soft;
-    // A few pixels tell enough of it. True: it is not the one that it was.
-    bool look() {
-        const Display& d = display();
-        const i32 w = d.w, h = d.h;
-        Image now = Image::of({0, 0, (w + kCoarse - 1) / kCoarse, (h + kCoarse - 1) / kCoarse});
-        const u32* const from = gp<u32>(d.background);
-        if (!d.background || u64(w) * u64(h) * 4 > d.background_size) return false;
-        for (i32 y = 0; y < now.at.bottom; ++y)
-            for (i32 x = 0; x < now.at.right; ++x) {
-                u32 n = 0, sum[3]{};
-                for (i32 j = y * kCoarse + 2; j < std::min((y + 1) * kCoarse, h); j += 4)
-                    for (i32 i = x * kCoarse + 2; i < std::min((x + 1) * kCoarse, w); i += 4, ++n)
-                        for (i32 c = 0; c < 3; ++c) sum[c] += from[size_t(j) * size_t(w) + size_t(i)] >> c * 8 & 0xFF;
-                u32& p = now.row(y)[x] = 0xFF000000;
-                for (i32 c = 0; n && c < 3; ++c) p |= (sum[c] + n / 2) / n << c * 8;
-            }
-        if (same_place(now.at, raw.at) && now.px == raw.px) return false;
-        raw = std::move(now), soft = std::make_shared<const Image>(blurred(raw, 120.f / kCoarse, raw.at));
-        return true;
-    }
-    static u32 at(const Image& soft, i32 x, i32 y) {
-        const i32 u = std::max(x * 2 + 1 - kCoarse, 0), v = std::max(y * 2 + 1 - kCoarse, 0);  // in halves of its pixels
-        const i32 x0 = std::min(u / (2 * kCoarse), soft.at.right - 1), y0 = std::min(v / (2 * kCoarse), soft.at.bottom - 1);
-        const i32 x1 = std::min(x0 + 1, soft.at.right - 1), y1 = std::min(y0 + 1, soft.at.bottom - 1);
-        const u32 a = u32(u % (2 * kCoarse)), b = u32(v % (2 * kCoarse)), n = 2 * kCoarse;
-        const u32 *one = soft.row(y0), *two = soft.row(y1);
-        u32 p = 0xFF000000;
-        for (u32 c = 0; c < 24; c += 8) {
-            auto of = [&](u32 q) { return q >> c & 0xFF; };
-            p |= ((of(one[x0]) * (n - a) + of(one[x1]) * a) * (n - b) + (of(two[x0]) * (n - a) + of(two[x1]) * a) * b + n * n / 2) / (n * n) << c;
-        }
-        return p;
-    }
-};
 Wallpaper& wallpaper() {  // under the lock of the channels
     static auto& w = *new Wallpaper;
     return w;
@@ -1956,13 +1982,31 @@ void paint_effect(Canvas& cv, const Resource& b, float w, float h, const Matrix&
 // Paints a rectangle of that size with a brush. The clip is inside of it.
 void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, const Box& clip, float opacity, bool inverts) {
     if (b.type == kEffectBrush || b.type == kHostBrush || b.type == kWallpaperBrush) return paint_effect(cv, b, w, h, m, clip, opacity);
+    auto premultiply = [](const float (&q)[4]) {
+        auto byte = [](float v) { return u32(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
+        return byte(q[3]) << 24 | byte(q[0] * q[3]) << 16 | byte(q[1] * q[3]) << 8 | byte(q[2] * q[3]);
+    };
+    if (b.type == kMaskBrush) {
+        // The mask's alpha multiplies the premultiplied source; its RGB does not affect the output.
+        const auto source = b.ref(0), mask = b.ref(1);
+        float rgba[4];
+        if (!source || source->type != kColourBrush || !source->vector(colour::Rgba, rgba) || !mask || mask->type != kSurfaceBrush) return;
+        const u32 tint = premultiply(rgba);
+        if (!(tint >> 24)) return;
+        const size_t first = cv.all.size();
+        paint(cv, *mask, w, h, m, clip, opacity, false);
+        for (size_t i = first; i < cv.all.size(); ++i) {
+            cv.all[i].colour = tint;
+            cv.all[i].opaque = false;
+        }
+        return;
+    }
     const auto cut = b.type == kNineGrid ? b.ref(nine::Source) : nullptr;  // another brush, whose picture this one cuts up
     const Resource& of = cut ? *cut : b;
     const auto s = of.type == kSurfaceBrush ? of.ref(brush::Surface) : nullptr;
     float q[4]{};
     if (!s && !(of.type == kColourBrush && of.vector(colour::Rgba, q) && q[3] > 0)) return;
-    auto byte = [](float v) { return u32(std::lround(std::clamp(v, 0.f, 1.f) * 255)); };
-    const u32 one = byte(q[3]) << 24 | byte(q[0] * q[3]) << 16 | byte(q[1] * q[3]) << 8 | byte(q[2] * q[3]);
+    const u32 one = premultiply(q);
     if (!s && inverts) return picture(cv, {.colour = one, .inverts = true, .to = clip, .clip = clip, .opacity = opacity});
     auto draw = [&](Box from, Box to) {
         if (const Box in = within(to, {0, 0, w, h}); !(in == to) && !in.empty()) {  // no more than the visual
@@ -1978,11 +2022,25 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     const Box part{float(from[0]), float(from[1]), float(from[2]), float(from[3])};
     if (cut) {  // corners as they are, edges stretched along the sides, the middle both ways
         const float l = cv.of(b, nine::Left), t = cv.of(b, nine::Top), r = cv.of(b, nine::Right), d = cv.of(b, nine::Bottom);
-        const float fx[4]{part.l, part.l + l, part.r - r, part.r}, fy[4]{part.t, part.t + t, part.b - d, part.b};
-        const float x[4]{0, l, w - r, w}, y[4]{0, t, h - d, h};
+        // What is on the right and below gets what the others leave of a side that is too short for both, and is pressed into that.
+        auto divide = [](float (&at)[4], float from, float to, float before, float after) {
+            at[0] = from, at[3] = to, at[1] = std::min(from + before, to), at[2] = std::max(at[1], to - after);
+        };
+        float fx[4], fy[4], x[4], y[4];
+        divide(fx, part.l, part.r, l, r), divide(fy, part.t, part.b, t, d);
+        // Insets cut the source in its own pixels. Their four scales only change the widths drawn on the sprite.
+        divide(x, 0, w, l * cv.of(b, nine::LeftScale, 1), r * cv.of(b, nine::RightScale, 1));
+        divide(y, 0, h, t * cv.of(b, nine::TopScale, 1), d * cv.of(b, nine::BottomScale, 1));
+        const bool hollow = b.whole(nine::Hollow, 0);
+        if (!s) {  // one colour: no seams, which would be seen between pixels
+            if (!hollow) return draw({}, {0, 0, w, h});
+            for (const Box& side : {Box{0, 0, w, y[1]}, Box{0, y[1], x[1], y[2]}, Box{x[2], y[1], w, y[2]}, Box{0, y[2], w, h}})
+                if (!side.empty()) draw({}, side);
+            return;
+        }
         for (int j = 0; j < 3; ++j)
             for (int i = 0; i < 3; ++i)
-                if (i != 1 || j != 1 || !b.whole(nine::Hollow, 0)) draw({fx[i], fy[j], fx[i + 1], fy[j + 1]}, {x[i], y[j], x[i + 1], y[j + 1]});
+                if (const Box to{x[i], y[j], x[i + 1], y[j + 1]}; !to.empty() && (i != 1 || j != 1 || !hollow)) draw({fx[i], fy[j], fx[i + 1], fy[j + 1]}, to);
         return;
     }
     if (!s) return draw({}, {0, 0, w, h});
@@ -1995,7 +2053,25 @@ void paint(Canvas& cv, const Resource& b, float w, float h, const Matrix& m, con
     case kUniformToFill: x = y = std::max(x, y); break;
     }
     const float left = (w - pw * x) * cv.of(b, brush::AlignX, .5f), top = (h - ph * y) * cv.of(b, brush::AlignY, .5f);
-    draw(part, {left, top, left + pw * x, top + ph * y});
+    const Box to{left, top, left + pw * x, top + ph * y};
+    // A surface brush transforms the stretched and aligned image in sprite space. The sprite's clip does not move.
+    if (auto t = of.ref(brush::Transform); t && t->type == kBrushTransform) {
+        float n[6];  // of a matrix of two dimensions
+        if (t->vector(7, n)) {
+            const Matrix local{n[0], n[1], n[2], n[3], n[4], n[5]};
+            const Matrix into = local.then(m);
+            const Box all = moved(to, into);
+            if (!std::isfinite(all.l) || !std::isfinite(all.t) || !std::isfinite(all.r) || !std::isfinite(all.b)) return;
+            const auto outer = cv.cut;
+            const bool soft = cv.soft;
+            if (!m.flat() || m.b || m.c) cv.cut = std::make_shared<const Cut>(Cut{seen_from({{0, 0}, {w, 0}, {w, h}, {0, h}}, m), outer, soft});
+            if (local.b || local.c) cv.soft = false;  // the edges of the picture itself are never soft if it is turned in the sprite
+            surface(cv, *s, part, to, into, within(clip, moved({0, 0, w, h}, m)), opacity);
+            cv.cut = outer, cv.soft = soft;
+            return;
+        }
+    }
+    draw(part, to);
 }
 
 constexpr Box kAll{-1e6f, -1e6f, 1e6f, 1e6f};
@@ -2584,13 +2660,19 @@ NTSYS(NtCreateCompositionSurfaceHandle) {
     return st::SUCCESS;
 }
 // The texture behind a handle of Direct3D's, as it is whenever one looks, or null.
-static std::shared_ptr<Frame> shared_texture(u64 handle) {
+static std::shared_ptr<Frame> shared_texture(u64 handle, std::shared_ptr<dxgk::Object>& alpha) {
     NTSTATUS s;
     for (auto& o : dxgk::shared_objects(handle, s))
         for (auto& t : o->whole)
             if (t->memory) {
-                auto f = std::make_shared<Frame>(Frame{i32(t->what.width), i32(t->what.height), {}, t, gp<u8>(t->memory), t->what.pitch});
-                f->rgba = t->what.format >= 27 && t->what.format <= 29;  // R8G8B8A8 and its kin
+                const auto& a = t->what;
+                if (a.format == 65) {
+                    if (a.width && a.height && a.pitch >= a.width && u64(a.height - 1) * a.pitch + a.width <= t->size)
+                        alpha = t;
+                    return nullptr;  // do not sample one-byte coverage as a color frame
+                }
+                auto f = std::make_shared<Frame>(Frame{i32(a.width), i32(a.height), {}, t, gp<u8>(t->memory), a.pitch});
+                f->rgba = a.format >= 27 && a.format <= 29;  // R8G8B8A8 and its kin
                 return f;
             }
     return nullptr;
@@ -2602,12 +2684,24 @@ NTSYS(NtBindCompositionSurface) {
     if (!s) return st::INVALID_HANDLE;
     if (u64 p = c.arg(5)) {
         p += programs_own(p) ? 0x94 : 0x9C;
-        if (*gp<u32>(p) != 1) return st::SUCCESS;
-        s->set(shared_texture(get_word(p + 4)));
+        if (*gp<u32>(p) != 1) {
+            std::lock_guard lk(s->mu);
+            s->bind_coverage(nullptr);
+            return st::SUCCESS;
+        }
+        std::shared_ptr<dxgk::Object> alpha;
+        auto frame = shared_texture(get_word(p + 4), alpha);
+        s->set(std::move(frame), {}, std::move(alpha));
     }
     return st::SUCCESS;
 }
-NTSYS(NtUnBindCompositionSurface) { return object_as<Surface>(c.arg(0)) ? st::SUCCESS : st::INVALID_HANDLE; }
+NTSYS(NtUnBindCompositionSurface) {
+    auto s = object_as<Surface>(c.arg(0));
+    if (!s) return st::INVALID_HANDLE;
+    std::lock_guard lk(s->mu);
+    s->bind_coverage(nullptr);
+    return st::SUCCESS;
+}
 
 // NtTokenManagerCreateCompositionTokenHandle({surface, area}*, how many, ...): that is where the program has drawn. dcomp.dll never
 // asks for the token itself.
@@ -2652,12 +2746,20 @@ NTSYS(NtDCompositionReleaseAllResources) {
     return st::SUCCESS;
 }
 
+u64 composition_to_send(const pn::Object& o, u32& type) {
+    if (o.kind != Shared::kKind) return 0;
+    const auto& s = static_cast<const Shared&>(o);
+    type = s.type;
+    return s.id;
+}
+std::shared_ptr<pn::Object> composition_received(u64 id, u32 type) { return shared_resource(type, id); }
+
 // NtDCompositionCreateSharedResourceHandle(type, handle* out): command 3 takes it into a channel, as the place (1) or as the target (0).
 NTSYS(NtDCompositionCreateSharedResourceHandle) {
     // Windows (26100.9711) makes them of two types, which are not in every build what they are here.
     const u32 type = c.arg32(0);
     if (!c.arg(1) || (type != 180 && type != 183 && known_type(type) != kVisual)) return st::INVALID_PARAMETER;
-    put_word(c.arg(1), handles().insert(std::make_shared<Shared>(), 0x1F0003));
+    put_word(c.arg(1), handles().insert(shared_resource(known_type(type)), 0x1F0003));
     return st::SUCCESS;
 }
 
@@ -2802,42 +2904,72 @@ NTSYS(NtUserCreateDCompositionHwndTarget) {
 }
 NTSYS(NtUserDestroyDCompositionHwndTarget) { return 1; }
 
-// NtUserGetResizeDCompositionSynchronizationObject(hwnd, handle* out): return a signaled event handle so callers
-// coordinating DComp resize do not receive STATUS_NOT_IMPLEMENTED / an uninitialized handle.
+// Each process can obtain more than one handle for a window. Keep them
+// referring to the same event while a caller holds a handle.
+static std::map<u64, std::weak_ptr<Event>> resize_events;
 NTSYS(NtUserGetResizeDCompositionSynchronizationObject) {
-    if (!window(c.arg(0)) || !c.arg(1)) return 0;
-    put_word(c.arg(1), handles().insert(std::make_shared<Event>(true, true), 0x1F0003));
+    Window* w = window(c.arg(0));
+    if (!w || !AddressSpace::get().writable(c.arg(1), programs_own(c.arg(1)) ? 4 : 8)) return 0;
+    std::erase_if(resize_events, [](const auto& e) { return e.second.expired(); });
+    auto& ref = resize_events[w->hwnd];
+    auto event = ref.lock();
+    if (!event) ref = event = std::make_shared<Event>(true, true);
+    put_word(c.arg(1), handles().insert(event, 0x1F0003));
+    return 1;
+}
+
+NTSYS(NtUserLayoutCompleted) {
+    Window* w = window(c.arg(0));
+    if (!w) return 0;
+    auto it = resize_events.find(w->hwnd);
+    if (it != resize_events.end()) {
+        if (auto event = it->second.lock()) {
+            std::lock_guard lock(wait_mutex());
+            event->set(true);
+        }
+    }
     return 1;
 }
 
 // NtCreateCompositionInputSink({size, 4 x {what hears of a kind of input (2: a window, 0: nothing), that window:8, ...}}*, handle* out).
-// WinUI 3 gives the same window four times.
+// WinUI 3 gives the same window four times, and XAML in a window of its own three times. A sink for no window is one as well: where
+// DirectComposition asks for one with each target, nothing that is composed would be seen without it.
 NTSYS(NtCreateCompositionInputSink) {
-    if (!c.arg(0) || !c.arg(1)) return st::INVALID_PARAMETER;
-    const u32 size = *gp<u32>(c.arg(0));
+    auto& vm = AddressSpace::get();
+    const u64 desc = c.arg(0), out = c.arg(1);
+    if (!vm.readable(desc, sizeof(u32)) || !vm.writable(out, programs_own(out) ? 4 : 8)) return st::ACCESS_VIOLATION;
+    const u32 size = *gp<u32>(desc);
     u64 hwnd = 0;
-    for (u32 i = 0, at = 8; i < 4 && at + 0x10 <= size; ++i, at += 0x38) {  // the window has to be there
-        if (*gp<u32>(c.arg(0) + at) != 2) continue;
-        const u64 h = *gp<u64>(c.arg(0) + at + 8);
-        if (!window(h)) return st::INVALID_PARAMETER;
-        if (!i) hwnd = h;
+    for (u32 i = 0, at = 8; i < 4 && at + 0x10 <= size; ++i, at += 0x38) {
+        if (!vm.readable(desc + at, 0x10)) return st::ACCESS_VIOLATION;
+        if (*gp<u32>(desc + at) != 2) continue;
+        const Window* w = window(*gp<u64>(desc + at + 8));
+        if (!w || w->dead || w->destroying) return st::INVALID_PARAMETER;
+        if (w->pid != static_cast<u32>(process().pid)) return st::ACCESS_DENIED;
+        if (!i) hwnd = w->hwnd;
     }
-    put_word(c.arg(1), handles().insert(std::make_shared<InputSink>(hwnd), 0x1F0003));
+    auto sink = std::make_shared<InputSink>(hwnd);
+    sink->grantable = 0x20003;
+    put_word(out, handles().insert(sink, sink->grantable));
     g_sinks = true;
+    return st::SUCCESS;
+}
+
+NTSYS(NtQueryCompositionInputSinkLuid) {
+    HandleEntry e;
+    if (!handles().entry(c.arg(0), e)) return st::INVALID_HANDLE;
+    auto sink = as<InputSink>(e.obj);
+    if (!sink || e.obj->type != pn::ObjType::Composition) return st::OBJECT_TYPE_MISMATCH;
+    if (!(e.access & 1)) return st::ACCESS_DENIED;
+    const u64 out = c.arg(1);
+    if (!AddressSpace::get().writable(out, sizeof(u64))) return st::ACCESS_VIOLATION;
+    std::memcpy(gp<void>(out), &sink->luid, sizeof(sink->luid));
     return st::SUCCESS;
 }
 
 // NtDCompositionSetChannelConnectionId(channel, ...): associates a composition channel with a connection id.
 NTSYS(NtDCompositionSetChannelConnectionId) {
     return object_as<Channel>(c.arg(0)) ? st::SUCCESS : st::INVALID_HANDLE;
-}
-
-// NtQueryCompositionInputSinkLuid(sink, LUID* out, ...): returns the adapter LUID used for composition.
-NTSYS(NtQueryCompositionInputSinkLuid) {
-    if (!c.arg(1)) return st::INVALID_PARAMETER;
-    *gp<u32>(c.arg(1)) = gpu_enabled() ? gpu_luid_low() : 0x9A5E;
-    *gp<u32>(c.arg(1) + 4) = gpu_luid_high();
-    return st::SUCCESS;
 }
 
 // NtCompositionSetDropTarget(sink, ...): registers a drop target on a composition input sink.

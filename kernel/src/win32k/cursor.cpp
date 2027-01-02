@@ -2,7 +2,10 @@
 // hands over belong to it, so their pixels are copied into the session.
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
+#include "../fs.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
@@ -155,6 +158,29 @@ void reload_system_cursors() {
     for (auto& [h, ci] : cursors().all)
         if (is_windows_own(ci)) load_picture(ci);
     ++cursors().version;
+}
+
+bool pointer_shape_of(u64 h, PointerShape& p) {
+    CurIcon* ci = h ? find(h) : nullptr;
+    if (!ci) return false;
+    const Frame& f = ci->frame;
+    if (!f.cx || !f.cy) return false;
+    const u32 w = u32(f.cx), rows = u32(f.cy);
+    if (f.has_color) {
+        p = {2, w, rows, w * 4, ci->hot_x, ci->hot_y, {}};
+        p.bits.resize(size_t(w) * rows * 4);
+        u32* out = reinterpret_cast<u32*>(p.bits.data());
+        for (size_t i = 0; i < size_t(w) * rows; ++i) out[i] = f.has_alpha ? f.color[i] : f.mask[i] & 1 ? 0 : f.color[i] | 0xFF000000u;
+        return true;
+    }
+    const u32 pitch = (w + 31) / 32 * 4;
+    p = {1, w, rows * 2, pitch, ci->hot_x, ci->hot_y, {}};
+    p.bits.resize(size_t(pitch) * rows * 2);
+    for (u32 y = 0; y < rows; ++y)
+        for (u32 x = 0; x < w; ++x)
+            for (u32 half = 0; half < 2; ++half)
+                if (f.mask[size_t(y) * w + x] >> half & 1) p.bits[size_t(y + half * rows) * pitch + x / 8] |= u8(0x80 >> (x % 8));
+    return true;
 }
 
 u32 pointer_shape() {

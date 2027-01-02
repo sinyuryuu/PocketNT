@@ -21,6 +21,12 @@ This page is about phones and tablets. The keys, the clipboard and the files on 
 
 For drawing and for marking text, turn on **One finger draws and drags, two fingers scroll** in the menu, **Display**.
 
+Programs that are made for a touch screen can have the fingers themselves, all ten of them: games with buttons on the screen, maps, drawing programs, browsers. Turn on
+**Touch screen for programs** in **Display**, and start the program again. What a finger does is then up to the program. Where it makes nothing of it, the
+finger is a mouse as before, with the table above down to the drag; the gestures with several fingers are the program's.
+
+Where *Zoom with two fingers* is off in **Display**, two fingers apart or together turn the wheel with Ctrl held: most programs make the page larger or smaller then.
+
 Three and four fingers work while the picture is not zoomed, and only where Android does not take them for itself: many phones
 make a screenshot with three. Their settings can turn that off.
 
@@ -56,7 +62,7 @@ the virtual mouse. They are hidden while the menu or the keyboard is there. Choo
 A small dock holds the left and right buttons and the wheel. The round button with the arrow folds it to one small button;
 a tap on that brings it back. Drag either of them to move the dock. *Mouse buttons* in the menu, there
 while the mouse is on, hides the dock altogether and shows it again. Hold a button and slide to drag, drag the wheel to
-scroll, down to go on in the page, or hold it to scroll further, and tap the wheel for the middle button. It hides while the keyboard is up. An
+scroll, down to go on in the page, to the left or right for what is wider than the window, or hold it to scroll further, and tap the wheel for the middle button. It hides while the keyboard is up. An
 outside mouse or pen hides the drawn pointer and points for itself. *Mouse* again goes back to touching the desktop
 directly; the choice is remembered. While the mouse is on, the three- and four-finger gestures above do not apply.
 

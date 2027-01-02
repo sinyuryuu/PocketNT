@@ -212,26 +212,31 @@ static i32 caption_buttons(Painter& p, Window* w, i32 x1, i32 y0, i32 height, bo
     const u32 faint = w->dark ? 0x5A5A5A : 0xC0C0C0;
     if (!(style & WS_SYSMENU)) return x1;
     i32 bx = x1, bw = (style & WS_MINIMIZE) || (ex & WS_EX_TOOLWINDOW) ? dp(28) : dp(46);
-    auto button = [&](u32 hit, int kind, u32 px) {
+    auto button = [&](u32 hit, int kind, u32 px, bool enabled_btn = true) {
         bx -= bw;
         if (w->pressed == hit) {
-            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : w->dark ? 0x454545 : 0xE0E0E0);
+            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xB22719 : w->dark ? 0x4A4A4A : 0xD6D6D6);
             if (hit == 20) px = 0xFFFFFF;
+        } else if (enabled_btn && w->hovered == hit) {
+            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : w->dark ? 0x353535 : 0xE5E5E5);
+            px = (hit == 20 || w->dark) ? 0xFFFFFF : 0x000000;
         }
         caption_glyph(p, Rect{bx, y0, bx + bw, y0 + height}, kind, px, optical_center);
     };
-    button(20, 0, ink);
+    button(20, 0, ink, true);
     if (style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX)) {
-        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, (style & WS_MAXIMIZEBOX) ? ink : faint);
-        button(8, 3, (style & WS_MINIMIZEBOX) ? ink : faint);
+        const bool can_max = (style & WS_MAXIMIZEBOX) != 0 || (style & WS_MINIMIZE) != 0;
+        const bool can_min = (style & WS_MINIMIZEBOX) != 0;
+        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, can_max ? ink : faint, can_max);
+        button(8, 3, can_min ? ink : faint, can_min);
     }
     return bx;
 }
 
 // The frame where it is extended into the client area, for the compositor to put behind the window.
-void draw_glass(Painter& p, Window* w) {
+void draw_glass(Painter& p, Window* w, bool ground) {
     Rect r = w->rect();
-    p.fill(r, w->dark ? 0x202020 : 0xFFFFFF);
+    if (ground) p.fill(r, w->dark ? 0x202020 : 0xFFFFFF);
     if (w->client().top > r.top || !(w->style() & WS_THICKFRAME)) return;
     u32 line = to_pixel(w->nc_active ? sys_color(13) : 0xAAAAAA);
     p.fill(Rect{r.left, r.top, r.right, r.top + 1}, line);
@@ -290,6 +295,60 @@ bool Window::wizard_caption() const {
     return false;
 }
 
+// The caption of a frame that is drawn up to these edges.
+static void caption(Painter& p, Window* w, i32 x0, i32 y0, i32 x1, i32 y1, bool ground) {
+    const Rect r = w->rect();
+    const u32 style = w->style(), ex = w->exstyle(), face = w->dark ? 0x202020 : 0xFFFFFF;
+    const bool active = w->nc_active, top = !w->child();
+    // Include the top sizing margin in the visible title bar. The menu
+    // and client still start at their original positions.
+    const bool floating = top && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !w->view_w && w->opaque_frame() && !w->has_shape;
+    const i32 cap_top = floating ? r.top + 1 : y0;
+    Rect cap{x0, cap_top, x1, (style & WS_MINIMIZE) ? y1 : y0 + dp(23)};
+    bool small = (ex & WS_EX_TOOLWINDOW) != 0;
+    const bool wizard = w->wizard_caption();
+    if (ground) p.fill(cap, wizard ? face : w->dark ? (active ? 0x202020 : 0x2B2B2B) : floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
+    const i32 content_y = y0 - (y0 - cap_top + 1) / 2;
+    i32 bx = x1, tx = x0 + dp(8);
+    u32 ink = !active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
+    if (style & WS_SYSMENU) {
+        if (!wizard && !small && !(ex & WS_EX_DLGMODALFRAME)) {
+            u64 icon = w->icon_small ? w->icon_small : w->icon ? w->icon : w->cls->icon_small ? w->cls->icon_small : w->cls->icon;
+            const i32 icon_x = x0 + dp(floating ? 8 : 6);
+            Rect ir = offset(p.place(Rect{icon_x, content_y + dp(3), icon_x + dp(16), content_y + dp(19)}), -p.d.top_x, -p.d.top_y);
+            if (!draw_icon(p.d, icon, ir.left, ir.top, dp(16), dp(16))) {
+                p.fill(Rect{icon_x, content_y + dp(4), icon_x + dp(15), content_y + dp(18)}, to_pixel(sys_color(13)));
+                p.fill(Rect{icon_x + dp(1), content_y + dp(7), icon_x + dp(14), content_y + dp(17)}, 0xFFFFFF);
+            }
+            tx = x0 + dp(floating ? 30 : 28);
+        }
+        bx = caption_buttons(p, w, x1, cap_top, floating ? cap.height() : dp(22), floating);
+    }
+    // Segoe UI is drawn from its ascent. Its visible ink sits about one DIP
+    // below centre; shift the text, not the caption or its hit targets.
+    const i32 text_y = content_y + dp(floating ? 3 : 4);
+    if (!wizard) p.text(Rect{tx, cap_top, bx - dp(4), cap.bottom}, tx, text_y, w->title(), ink);
+}
+// As draw_frame has it: the outline and the rest of the frame come first.
+static i32 before_caption(const Window* w) {
+    const u32 style = w->style();
+    if (style & WS_MINIMIZE) return 1;
+    return (style & (WS_THICKFRAME | WS_DLGFRAME | WS_BORDER)) || (w->exstyle() & WS_EX_DLGMODALFRAME) ? std::max(frame_width(w), 1) : 0;
+}
+Rect caption_strip(const Window* w) {
+    const Rect r = w->rect();
+    if ((w->style() & WS_CAPTION) != WS_CAPTION || w->client().top < r.top + dp(23)) return {};
+    const i32 n = before_caption(w);
+    return {r.left + n, r.top + 1, r.right - n, r.top + n + dp(23)};
+}
+void draw_caption(Painter& p, Window* w) {
+    const Rect r = w->rect();
+    const i32 n = before_caption(w);
+    if (mirrored(w)) p.mirror(r);
+    caption(p, w, r.left + n, r.top + n, r.right - n, r.bottom - n, false);
+    p.flip = false;
+}
+
 void draw_frame(Window* w) {
     if (!w || w == desktop() || w->dead || !really_visible(w)) return;
     const Rect r = w->rect(), cl = in_frame(w, w->client());  // laid out from the left; the painter turns it if need be
@@ -319,34 +378,7 @@ void draw_frame(Window* w) {
         if (rest > 0) frame(rest, face);
     }
     if ((style & WS_CAPTION) == WS_CAPTION) {
-        // Include the top sizing margin in the visible title bar. The menu
-        // and client still start at their original positions.
-        const bool floating = top && !(style & (WS_MINIMIZE | WS_MAXIMIZE)) && !w->view_w && w->opaque_frame() && !w->has_shape;
-        const i32 cap_top = floating ? r.top + 1 : y0;
-        Rect cap{x0, cap_top, x1, (style & WS_MINIMIZE) ? y1 : y0 + dp(23)};
-        bool small = (ex & WS_EX_TOOLWINDOW) != 0;
-        const bool wizard = w->wizard_caption();
-        p.fill(cap, wizard ? face : w->dark ? (active ? 0x202020 : 0x2B2B2B) : floating ? (active ? 0xF3F4F6 : 0xF7F7F7) : 0xFFFFFF);
-        const i32 content_y = y0 - (y0 - cap_top + 1) / 2;
-        i32 bx = x1, tx = x0 + dp(8);
-        u32 ink = !active ? 0x808080 : w->dark ? 0xFFFFFF : 0x000000;
-        if (style & WS_SYSMENU) {
-            if (!wizard && !small && !(ex & WS_EX_DLGMODALFRAME)) {
-                u64 icon = w->icon_small ? w->icon_small : w->icon ? w->icon : w->cls->icon_small ? w->cls->icon_small : w->cls->icon;
-                const i32 icon_x = x0 + dp(floating ? 8 : 6);
-                Rect ir = offset(p.place(Rect{icon_x, content_y + dp(3), icon_x + dp(16), content_y + dp(19)}), -p.d.top_x, -p.d.top_y);
-                if (!draw_icon(p.d, icon, ir.left, ir.top, dp(16), dp(16))) {
-                    p.fill(Rect{icon_x, content_y + dp(4), icon_x + dp(15), content_y + dp(18)}, to_pixel(sys_color(13)));
-                    p.fill(Rect{icon_x + dp(1), content_y + dp(7), icon_x + dp(14), content_y + dp(17)}, 0xFFFFFF);
-                }
-                tx = x0 + dp(floating ? 30 : 28);
-            }
-            bx = caption_buttons(p, w, x1, cap_top, floating ? cap.height() : dp(22), floating);
-        }
-        // Segoe UI is drawn from its ascent. Its visible ink sits about one DIP
-        // below centre; shift the text, not the caption or its hit targets.
-        const i32 text_y = content_y + dp(floating ? 3 : 4);
-        if (!wizard) p.text(Rect{tx, cap_top, bx - dp(4), cap.bottom}, tx, text_y, w->title(), ink);
+        caption(p, w, x0, y0, x1, y1, true);
         y0 += dp(23);
     }
     if (style & WS_MINIMIZE) return;
@@ -464,10 +496,10 @@ NTSYS(NtUserUpdateWindow) {
     return 1;
 }
 
-void lay_over(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) {
+static void lay_over_rect(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) {
     const Rect at = w->client(), r = intersect(r0, at);
     if (r.empty() || !w->visible()) return;
-    if (w->over)
+    if (w->over && r.left < at.left + w->over_w)
         for (i32 y = r.top; y < std::min(r.bottom, at.top + w->over_h); ++y) {
             const u32* from = w->over + size_t(y - at.top) * w->over_w + (r.left - at.left);
             over_row(to + size_t(y - top) * pitch + (r.left - left), from, std::min(r.right, at.left + w->over_w) - r.left);
@@ -475,6 +507,15 @@ void lay_over(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) 
     std::vector<Window*> kids;
     for (Window* k = w->first_child(); k; k = k->next()) kids.push_back(k);
     for (size_t i = kids.size(); i-- > 0;) lay_over(kids[i], r, to, pitch, left, top);
+}
+
+// Clip the whole subtree, including child visuals, to the window's visible pieces.
+void lay_over(Window* w, const Rect& r, u32* to, i32 pitch, i32 left, i32 top) {
+    if (!w->has_shape) return lay_over_rect(w, r, to, pitch, left, top);
+    for (const Rect& piece : window_extent(w)) {
+        const Rect part = intersect(r, piece);
+        if (!part.empty()) lay_over_rect(w, part, to, pitch, left, top);
+    }
 }
 
 // The program of w, which may be another one, paints all of it again, and the windows in it; this waits for that, however long it takes.

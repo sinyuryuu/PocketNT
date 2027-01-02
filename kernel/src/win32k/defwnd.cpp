@@ -10,6 +10,7 @@
 #include "../log.hpp"
 #include "../nls.hpp"
 #include "../syscall.hpp"
+#include "backdrop.hpp"
 #include "draw.hpp"
 #include "keyboard.hpp"
 #include "window.hpp"
@@ -22,7 +23,7 @@ constexpr u32 kServerMsgs[] = {
     0x0002, 0x0006, 0x000b, 0x000c, 0x000f, 0x0010, 0x0011, 0x0013, 0x0014, 0x0018, 0x0020, 0x0021,
     0x0024, 0x0046, 0x004d, 0x0050, 0x0051, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
     0x00a3, 0x00a5, 0x0100, 0x0104, 0x0105, 0x0106, 0x0112, 0x001f, 0x007b, 0x0205, 0x020a, 0x020e, 0x0313,
-    0x0245, 0x0246, 0x0247, 0x024e, 0x024f, 0x0317,
+    0x0241, 0x0242, 0x0243, 0x0245, 0x0246, 0x0247, 0x024e, 0x024f, 0x0317,
 };
 
 i32 lo16(u64 v) { return static_cast<i16>(v & 0xFFFF); }
@@ -132,6 +133,7 @@ void track_button(Call& c, Window* w, u32 hit) {
     if (q.capture == h) change_capture(c, q, 0);
     if (!window(h)) return;
     w->pressed = 0;
+    if (done) w->hovered = 0;
     draw_frame(w);
     if (!done) return;
     i32 x, y;
@@ -161,8 +163,10 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         // Scroll bars get their state now.
         return 1;
     }
+    case 0x241: case 0x242: case 0x243:                          // WM_NCPOINTERUPDATE, -DOWN, -UP
     case 0x245: case 0x246: case 0x247: case 0x24E: case 0x24F:  // WM_POINTERUPDATE, -DOWN, -UP, -WHEEL, -HWHEEL
-        pointer_unhandled(w);
+        if (u16(wp) == 1) pointer_unhandled(c);  // the mouse
+        else touch_left(c, w, msg, wp);          // a finger
         return 0;
     case 0x317: {  // WM_PRINT(hdc, flags): 2 frame, 4 client area, 8 background, 0x10 children, 1 only if visible
         if (!wp || ((lp & 1) && !really_visible(w))) return 0;
@@ -678,6 +682,7 @@ NTSYS(NtUserMessageCall) {
             set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
             return 0;
         }
+        if (msg == 0x1A /*WM_SETTINGCHANGE*/) look_at_transparency();
         std::vector<u64> all;
         for (Window* k = means_its_own(msg) ? nullptr : desktop()->first_child(); k; k = k->next())
             if (!k->server_proc) all.push_back(k->hwnd);

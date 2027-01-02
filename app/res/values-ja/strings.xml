@@ -105,6 +105,7 @@
     <string name="display_scale_custom_value">拡大率: %1$d%%（%2$d DPI）</string>
     <string name="display_smooth_zoom">ズーム時になめらかに表示</string>
     <string name="display_finger_draws">1 本指で描画とドラッグ、2 本指でスクロール</string>
+    <string name="display_touches">プログラムにタッチスクリーンを提供: 指の動きを直接受け取ります (プログラムの再起動が必要)</string>
     <string name="display_smooth_zoom_about">等倍（1:1）表示は常にくっきりしています。オフにすると、拡大時もピクセルをぼかさずそのまま表示します。</string>
     <string name="display_stretch">画像を画面全体に引き伸ばす</string>
     <string name="display_stretch_about">640 x 480 などの低解像度のゲーム向けです。オフのときは左右が黒くなります。形は横に広がります。</string>

@@ -6,14 +6,22 @@ import android.os.Build;
 import android.os.Environment;
 import android.os.storage.StorageManager;
 import android.os.storage.StorageVolume;
+import android.util.Log;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * SD cards and USB drives, which Android has mounted, as drives from F: on. E: is for discs. A card keeps its letter, since programs
- * may be installed on it, and a session is told of the known ones that are not there, too: such a drive comes once its card does.
+ * may be installed on it. A session has a folder for each letter (kernel/src/fs.hpp, add_card), which leads to the card that has the
+ * letter now: one that is plugged in while Windows runs is there at once.
  * "All files access" covers them from Android 11 on; before, apps may not write to them.
  */
 final class Cards {
@@ -23,6 +31,7 @@ final class Cards {
         final char letter;
         final String id, label;
         final File folder;
+        boolean here;  // mounted, and not about to go
 
         Card(char letter, String id, File folder, String label) {
             this.letter = letter;
@@ -33,6 +42,35 @@ final class Cards {
     }
 
     private Cards() { }
+
+    /** The folder of each letter for the kernel, by the letter, as the cards are now. */
+    static synchronized Map<Character, File> folders(Context ctx) {
+        Map<Character, File> folders = new TreeMap<>();
+        if (Build.VERSION.SDK_INT < 30) return folders;
+        for (char letter : LETTERS.toCharArray()) {
+            File folder = new File(ctx.getFilesDir(), "drives/" + letter);
+            folder.mkdirs();
+            folders.put(letter, folder);
+        }
+        for (Card c : all(ctx)) {
+            File folder = folders.get(c.letter), at = new File(folder, "at"), fresh = new File(folder, "new");
+            try {
+                if (!c.here) {
+                    if (Files.isSymbolicLink(at.toPath())) at.renameTo(new File(folder, "gone"));
+                    continue;
+                }
+                Path to = c.folder.toPath();
+                if (Files.isSymbolicLink(at.toPath()) && Files.readSymbolicLink(at.toPath()).equals(to)) continue;
+                Files.write(new File(folder, "label").toPath(), c.label.getBytes(StandardCharsets.UTF_8));
+                Files.deleteIfExists(fresh.toPath());
+                Files.createSymbolicLink(fresh.toPath(), to);
+                if (!fresh.renameTo(at)) throw new IOException("rename");
+            } catch (IOException e) {
+                Log.w("PocketNT", "drive " + c.letter + ":", e);
+            }
+        }
+        return folders;
+    }
 
     /** All that are known, by their letters. */
     static synchronized List<Card> all(Context ctx) {
@@ -56,7 +94,7 @@ final class Cards {
             int at = 0;
             while (at < known.length && (known[at] == null || !known[at].id.equals(id))) at++;
             if (at == known.length) fresh.add(new Card(' ', id, folder, label.isEmpty() ? id : label));
-            else here[at] = true;
+            else here[at] = known[at].here = true;
         }
         for (Card c : fresh) {
             // A letter that nobody has, else that of a card that is not here.
@@ -66,6 +104,7 @@ final class Cards {
             if (at == known.length) break;
             here[at] = true;
             known[at] = new Card(LETTERS.charAt(at), c.id, c.folder, c.label);
+            known[at].here = true;
             prefs.edit().putString("drive " + LETTERS.charAt(at), c.id + "\n" + c.folder + "\n" + c.label).apply();
         }
         for (Card c : known) if (c != null) cards.add(c);

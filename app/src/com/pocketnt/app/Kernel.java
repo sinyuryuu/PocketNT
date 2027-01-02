@@ -261,13 +261,13 @@ final class Kernel {
             cmd.add("--drive");
             cmd.add("D=" + WindowsFiles.storage() + "=" + ctx.getString(R.string.phone));
             given.put("D", WindowsFiles.storage());
-            for (Cards.Card c : Cards.all(ctx)) {
-                cmd.add("--drive");
-                cmd.add(c.letter + "=" + c.folder + "=" + c.label);
-                given.put(String.valueOf(c.letter), c.folder);
+            for (Map.Entry<Character, File> c : Cards.folders(ctx).entrySet()) {
+                cmd.add("--card");
+                cmd.add(c.getKey() + "=" + c.getValue());
             }
         }
         drives = given;
+        cardsChanged();
         if (usbBridge != null && usbBridge.running()) {
             cmd.add("--usb-drive");
             cmd.add("E=" + usbBridge.socketName());
@@ -394,6 +394,15 @@ final class Kernel {
                 + (Gpu.unfit() ? ", without the GPU" : "");
     }
 
+    /** Android has mounted a card or a USB drive, or one is gone. */
+    void cardsChanged() {
+        if (!hasDriveD()) return;  // no access to files when the session started, so no drives for cards
+        Cards.folders(ctx);
+        Map<String, File> now = new TreeMap<>(drives);
+        for (Cards.Card c : Cards.all(ctx)) now.put(String.valueOf(c.letter), c.folder);
+        drives = now;
+    }
+
     /** Whether the running session has the phone's storage as drive D:. */
     boolean hasDriveD() {
         return drives.containsKey("D");
@@ -424,6 +433,30 @@ final class Kernel {
         }
         proc = null;
         killStrays();
+    }
+
+    /** For development: ends the session's process with SIGKILL, as the system does; the watcher and the link tell the rest. */
+    void killHost() {
+        File[] procs = new File("/proc").listFiles();
+        if (procs == null) return;
+        int self = android.os.Process.myPid();
+        String exe = binary().getAbsolutePath();
+        for (File p : procs) {
+            int pid;
+            try {
+                pid = Integer.parseInt(p.getName());
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (pid == self) continue;
+            try {
+                if (!exe.equals(new File(p, "exe").getCanonicalPath())) continue;
+                String stat = new String(Files.readAllBytes(new File(p, "stat").toPath()), StandardCharsets.UTF_8);
+                String[] after = stat.substring(stat.lastIndexOf(')') + 2).split(" ", 3);
+                if (after.length > 1 && Integer.parseInt(after[1]) == self) android.os.Process.killProcess(pid);
+            } catch (IOException | SecurityException | NumberFormatException ignored) {
+            }
+        }
     }
 
     /** Ends kernel processes left behind by an app process that died. */

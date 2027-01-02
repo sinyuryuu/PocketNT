@@ -31,6 +31,7 @@
 
 #include "../../driver/sound/device.hpp"
 #include "setup.hpp"
+#include "status.hpp"
 #include "text.hpp"
 #include "tray.hpp"
 #include "updates.hpp"
@@ -268,6 +269,22 @@ struct App {
     // clipboard
     std::string clip;
     SDL_Gamepad* pads[4] = {};
+    // host status (battery, network, Bluetooth, backlight)
+    std::string last_battery, last_status;
+    Uint64 status_at = 0;
+    void push_status(bool force = false) {
+        if (test || !there) return;
+        const auto lines = host_status::query();
+        if (force || lines.battery != last_battery) {
+            last_battery = lines.battery;
+            send(lines.battery);
+        }
+        if (force || lines.status != last_status) {
+            last_status = lines.status;
+            send(lines.status);
+        }
+        status_at = SDL_GetTicks() + 5000;
+    }
     void tray_update(const std::string& s) {
         if (test) return;
         const size_t tab = s.find('\t');
@@ -509,6 +526,7 @@ struct App {
         } else if (s.starts_with("h ")) {
             there = true, wait.clear(), dirty = true;
             give_clipboard();
+            push_status(true);
             for (auto& p : later) session->run(p);
             later.clear();
         } else if (s.starts_with("p ")) {
@@ -528,6 +546,8 @@ struct App {
         else if (s.starts_with("s open /")) runs(l + 7) ? reveal_path(l + 7) : void(SDL_OpenURL(file_uri(l + 7).c_str()));
         else if (s.starts_with("s reveal /")) reveal_path(l + 9);
         else if (s.starts_with("s menu")) open_menu();
+        else if (s.starts_with("s status")) push_status(true);
+        else if (std::sscanf(l, "s brightness %d", &a) == 1) host_status::set_brightness(a), push_status(true);
         else if (std::sscanf(l, "s taskbar %d", &a) == 1) button = std::clamp(a, 0, 1000);
         else if (s.starts_with("x ")) ended = true, again = s != "x 0";
     }
@@ -1161,6 +1181,7 @@ int main(int argc, char** argv) {
             if (tray_toggle) SDL_SetTrayEntryLabel(tray_toggle, "Hide");
         }
         if (app.resize_at && SDL_GetTicks() >= app.resize_at) app.resize_at = 0, app.send(app.size());
+        if (!app.test && app.there && app.status_at && SDL_GetTicks() >= app.status_at) app.push_status(false);
         if (app.dirty && !app.leaving) app.draw();
     }
     if (app.session) app.session->end();

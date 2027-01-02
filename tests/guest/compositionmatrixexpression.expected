@@ -1,0 +1,4 @@
+Windows.UI.Composition: client area 320x240
+translation then scale: PASS
+scale then translation: PASS
+[exit 0]

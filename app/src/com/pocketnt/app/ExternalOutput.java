@@ -9,6 +9,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.RectF;
@@ -22,14 +23,18 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Display;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
+import android.view.SurfaceHolder;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import java.util.ArrayList;
@@ -309,7 +314,7 @@ final class ExternalOutput {
             syncSettings();
             Link link = session.link();
             if (link != null && link.frame() != null && view != null) {
-                view.show(link.frame());
+                view.show(link.frame(), null);
             }
             syncSize();
             notifyListener();
@@ -434,9 +439,10 @@ final class ExternalOutput {
 
     // ---- Frame, cursor and IME updates ----
 
-    void onFrame(Bitmap frame) {
+    /** On the link's thread. `changed` is null if anything may be new. */
+    void onFrame(Bitmap frame, Rect changed) {
         ExternalDisplayView v = view;
-        if (v != null) v.show(frame);
+        if (v != null) v.show(frame, changed);
     }
 
     void onCaret(Rect c) {
@@ -457,7 +463,7 @@ final class ExternalOutput {
         main.post(() -> {
             cursorShape = shape;
             ExternalDisplayView v = view;
-            if (v != null) v.invalidate();
+            if (v != null) v.pointerChanged();
         });
     }
 
@@ -465,7 +471,7 @@ final class ExternalOutput {
         main.post(() -> {
             cursorArt.picture(picture, x, y, unit);
             ExternalDisplayView v = view;
-            if (v != null) v.invalidate();
+            if (v != null) v.pointerChanged();
         });
     }
 
@@ -474,7 +480,7 @@ final class ExternalOutput {
             cursorClip = clip;
             clampCursor();
             ExternalDisplayView v = view;
-            if (v != null) v.invalidate();
+            if (v != null) v.pointerChanged();
         });
     }
 
@@ -488,7 +494,7 @@ final class ExternalOutput {
             cursorButtons = buttons;
             clampCursor();
             ExternalDisplayView v = view;
-            if (v != null) v.invalidate();
+            if (v != null) v.pointerChanged();
         });
     }
 
@@ -504,7 +510,7 @@ final class ExternalOutput {
         lastLocalMove = SystemClock.uptimeMillis();
         clampCursor();
         ExternalDisplayView v = view;
-        if (v != null) v.invalidate();
+        if (v != null) v.pointerChanged();
     }
 
     private void clampCursor() {
@@ -575,7 +581,11 @@ final class ExternalOutput {
                 }
             }
             displayView = new ExternalDisplayView(getContext());
-            setContentView(displayView, new ViewGroup.LayoutParams(
+            FrameLayout all = new FrameLayout(getContext());
+            all.addView(displayView.picture, new FrameLayout.LayoutParams(0, 0));
+            all.addView(displayView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            setContentView(all, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             if (w != null) {
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT);
@@ -617,7 +627,20 @@ final class ExternalOutput {
         }
     }
 
-    private final class ExternalDisplayView extends View {
+    /**
+     * The desktop is in a surface below this view, which takes the input and draws what is on top. Only the part of a frame
+     * that is new goes there, and on the link's thread. Drawn by the view, all of a frame went to the GPU whenever a part
+     * of it was new: at 4K that took several frames of the display, in which the main thread could not move the pointer.
+     */
+    private final class ExternalDisplayView extends View implements SurfaceHolder.Callback {
+        final SurfaceView picture;
+        private final Object drawing = new Object();
+        private int pictureW, pictureH;  // of the surface, 0 while there is none
+        private boolean incomplete = true;  // the surface lacks more than what is new
+        private volatile boolean covered;  // by what this view has drawn itself
+        private final PointerLayer pointer = PointerLayer.available() ? new PointerLayer() : null;
+        private boolean pointerHere;  // drawn by this view
+        private final Runnable pointerAgain = this::pointerChanged;
         private final Paint paint = new Paint();
         private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF dst = new RectF();
@@ -631,37 +654,137 @@ final class ExternalOutput {
 
         ExternalDisplayView(Context ctx) {
             super(ctx);
-            setBackgroundColor(Color.BLACK);
+            picture = new SurfaceView(ctx);
+            picture.getHolder().setFormat(PixelFormat.RGBX_8888);
+            picture.getHolder().addCallback(this);
             setFocusable(true);
             setFocusableInTouchMode(true);
             // Hide Android's system pointer over the external display so our Windows cursor is the single cursor.
             setPointerIcon(PointerIcon.getSystemIcon(ctx, PointerIcon.TYPE_NULL));
             addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
-                if (r - l != or2 - ol || b - t != ob - ot) syncSize();
+                if (r - l == or2 - ol && b - t == ob - ot) return;
+                syncSize();
+                post(this::place);
             });
         }
 
         void setSmoothWhenZoomed(boolean smooth) {
             if (smoothWhenZoomed == smooth) return;
             smoothWhenZoomed = smooth;
-            invalidate();
+            place();
+            drawPicture(null);
         }
 
         void setPointerSize(int percent) {
             if (pointerSize == percent) return;
             pointerSize = percent;
-            invalidate();
+            pointerChanged();
         }
 
         void setFillScreen(boolean fill) {
             if (fillScreen == fill) return;
             fillScreen = fill;
+            place();
+        }
+
+        void show(Bitmap b, Rect changed) {
+            Bitmap before = shown;
+            shown = b;
+            if (before == null || before.getWidth() != b.getWidth() || before.getHeight() != b.getHeight()) post(this::place);
+            drawPicture(changed);
+        }
+
+        /** Puts the surface where the desktop is. It has the desktop's pixels, and the display's hardware scales them. */
+        private void place() {
+            Bitmap b = shown;
+            updateDst();
+            if (b == null || dst.isEmpty()) return;
+            int left = Math.round(dst.left), top = Math.round(dst.top);
+            int w = Math.round(dst.right) - left, h = Math.round(dst.bottom) - top;
+            FrameLayout.LayoutParams at = (FrameLayout.LayoutParams) picture.getLayoutParams();
+            if (at.width != w || at.height != h || at.leftMargin != left || at.topMargin != top) {
+                at.width = w;
+                at.height = h;
+                at.gravity = Gravity.LEFT | Gravity.TOP;
+                at.leftMargin = left;
+                at.topMargin = top;
+                picture.setLayoutParams(at);
+            }
+            picture.getHolder().setFixedSize(b.getWidth(), b.getHeight());
+            pointerChanged();
             invalidate();
         }
 
-        void show(Bitmap b) {
-            shown = b;
-            postInvalidateOnAnimation();
+        /** What only a hardware canvas can draw, or nobody but a canvas: pixels that are to be seen as such. */
+        private boolean drawsItself(Bitmap b) {
+            Link link = session.link();
+            if (link != null && link.direct()) return true;
+            return !smoothWhenZoomed && (b.getWidth() != getWidth() || b.getHeight() != getHeight());
+        }
+
+        /**
+         * Brings the surface up to date, on the link's thread or the main one. The link does not write into this frame
+         * meanwhile: it has two others, and waits here before it comes back to it.
+         */
+        private void drawPicture(Rect changed) {
+            synchronized (drawing) {
+                Bitmap b = shown;
+                if (b == null) return;
+                if (drawsItself(b)) {
+                    incomplete = true;
+                    covered = true;
+                    postInvalidateOnAnimation();
+                    return;
+                }
+                if (b.getWidth() != pictureW || b.getHeight() != pictureH) {
+                    incomplete = true;  // surfaceChanged() comes
+                    return;
+                }
+                Rect part = incomplete || changed == null ? new Rect(0, 0, pictureW, pictureH) : new Rect(changed);
+                Canvas c = picture.getHolder().lockCanvas(part);  // which makes it larger if the surface has lost more
+                incomplete = c == null;
+                if (c == null) return;
+                try {
+                    c.drawBitmap(b, part, part, null);
+                } finally {
+                    picture.getHolder().unlockCanvasAndPost(c);
+                }
+            }
+            if (covered) {
+                covered = false;
+                postInvalidateOnAnimation();
+            }
+        }
+
+        @Override
+        public void surfaceCreated(SurfaceHolder holder) {
+            if (pointer != null) pointer.release();  // the window may have another surface, too
+            pointerChanged();
+        }
+
+        @Override
+        public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
+            synchronized (drawing) {
+                pictureW = width;
+                pictureH = height;
+                incomplete = true;
+            }
+            drawPicture(null);
+        }
+
+        @Override
+        public void surfaceDestroyed(SurfaceHolder holder) {
+            synchronized (drawing) {
+                pictureW = pictureH = 0;
+                incomplete = true;
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            removeCallbacks(pointerAgain);
+            if (pointer != null) pointer.release();
+            super.onDetachedFromWindow();
         }
 
         private float updateDst() {
@@ -696,21 +819,57 @@ final class ExternalOutput {
             if (b == null || getWidth() <= 0 || getHeight() <= 0) return;
             float scale = updateDst();
             if (dst.isEmpty()) return;
-            Link.draw(canvas, b, dst, paint);
-            if (session.link() != null) session.link().drawDirect(canvas, dst.left, dst.top, dst.width() / b.getWidth(), dst.height() / b.getHeight(), paint);
+            if (covered) {
+                canvas.drawColor(Color.BLACK);
+                Link.draw(canvas, b, dst, paint);
+            }
+            if (covered && session.link() != null) session.link().drawDirect(canvas, dst.left, dst.top, dst.width() / b.getWidth(), dst.height() / b.getHeight(), paint);
             if (!composing.isEmpty()) drawComposing(canvas, scale);
-            drawCursor(canvas, b);
+            if (pointerHere) drawCursor(canvas, b);
+        }
+
+        private boolean cursorSeen() {
+            return cursorKnown && cursorX >= 0 && cursorY >= 0 && cursorShape != 0;
+        }
+
+        private float cursorSize() {
+            return Math.max(18f, 24f * getResources().getDisplayMetrics().density) * pointerSize / 100f;
+        }
+
+        private float cursorPress() {
+            return cursorButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil ? 0.9f : 1f;
+        }
+
+        /** The pointer is somewhere else, or looks different. */
+        void pointerChanged() {
+            removeCallbacks(pointerAgain);
+            Bitmap b = shown;
+            boolean inLayer = false;
+            if (pointer != null && b != null && isAttachedToWindow()) {
+                updateDst();
+                if (!cursorSeen() || dst.isEmpty()) {
+                    pointer.hide();
+                    inLayer = true;
+                } else {
+                    clampCursor();
+                    inLayer = pointer.show(this, cursorArt, cursorShape, dst.left + cursorX * dst.width() / b.getWidth(),
+                            dst.top + cursorY * dst.height() / b.getHeight(), cursorSize(), cursorPress());
+                    long pulse = clickPulseUntil - SystemClock.uptimeMillis();
+                    if (inLayer && CursorArt.turns(cursorShape)) postDelayed(pointerAgain, 50);
+                    else if (inLayer && pulse > 0) postDelayed(pointerAgain, pulse);
+                }
+                if (!inLayer) pointer.hide();
+            }
+            if (!inLayer || pointerHere) invalidate();
+            pointerHere = !inLayer;
         }
 
         private void drawCursor(Canvas canvas, Bitmap b) {
-            if (!cursorKnown || cursorX < 0 || cursorY < 0 || cursorShape == 0) return;
+            if (!cursorSeen()) return;
             clampCursor();
             float x = dst.left + cursorX * dst.width() / b.getWidth();
             float y = dst.top + cursorY * dst.height() / b.getHeight();
-            float density = getResources().getDisplayMetrics().density;
-            float size = Math.max(18f, 24f * density) * pointerSize / 100f;
-            boolean pressed = cursorButtons != 0 || SystemClock.uptimeMillis() < clickPulseUntil;
-            cursorArt.draw(canvas, cursorShape, x, y, size, pressed ? 0.9f : 1f);
+            cursorArt.draw(canvas, cursorShape, x, y, cursorSize(), cursorPress());
             CursorArt.turn(this, cursorShape);
         }
 
@@ -780,7 +939,7 @@ final class ExternalOutput {
             lastLocalMove = SystemClock.uptimeMillis();
             clampCursor();
             link.pointer(Math.round(cursorX), Math.round(cursorY), buttons);
-            invalidate();
+            pointerChanged();
             return true;
         }
 
@@ -793,7 +952,7 @@ final class ExternalOutput {
                 Link link = session.link();
                 if (link != null) link.pointer(Math.round(cursorX), Math.round(cursorY), 0);
             }
-            invalidate();
+            pointerChanged();
         }
 
         @Override
@@ -843,7 +1002,7 @@ final class ExternalOutput {
             movedY -= byY;
             lastLocalMove = SystemClock.uptimeMillis();
             link.pointer(Math.round(cursorX), Math.round(cursorY), cursorButtons, byX, byY);
-            invalidate();
+            pointerChanged();
         }
 
         private float padX, padY, padDownX, padDownY;

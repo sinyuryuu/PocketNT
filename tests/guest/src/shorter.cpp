@@ -1,4 +1,5 @@
 // A file is overwritten with a shorter text, in the two ways that set its allocation size: nothing of the old text may stay.
+// And a file that is mapped is not cut, whichever way it is tried: whoever reads the view would find nothing behind it.
 #include <windows.h>
 
 #include <cstdio>
@@ -38,16 +39,143 @@ static void make() {
     set(h, FileEndOfFileInfo, 10000);
     CloseHandle(h);
 }
-static void allocate(LONGLONG size, DWORD access = GENERIC_WRITE) {
+static void allocate(LONGLONG size, DWORD access = GENERIC_WRITE, FILE_INFO_BY_HANDLE_CLASS what = FileAllocationInfo) {
     HANDLE h = open(OPEN_EXISTING, access);
-    const DWORD e = set(h, FileAllocationInfo, size) ? 0 : GetLastError();
+    const DWORD e = set(h, what, size) ? 0 : GetLastError();
     LARGE_INTEGER now{};
     GetFileSizeEx(h, &now);
     CloseHandle(h);
     printf("%lld: error %lu, size %lld\n", size, e, now.QuadPart);
 }
 
-int main() {
+static void end(LONGLONG size, DWORD access = GENERIC_WRITE) { allocate(size, access, FileEndOfFileInfo); }
+static void again(const char *what, DWORD how) {
+    HANDLE h = open(how);
+    const DWORD e = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    if (!e) CloseHandle(h);
+    h = open(OPEN_EXISTING, GENERIC_READ);
+    LARGE_INTEGER now;
+    now.QuadPart = -1;
+    GetFileSizeEx(h, &now);
+    CloseHandle(h);
+    printf("%s: error %lu, size %lld\n", what, e, now.QuadPart);
+}
+// The file's mapping of `size` bytes, 0 for all of it.
+static HANDLE mapping(DWORD size) {
+    HANDLE h = open(OPEN_EXISTING, GENERIC_READ);
+    HANDLE map = CreateFileMappingW(h, nullptr, PAGE_READONLY, 0, size, nullptr);
+    CloseHandle(h);
+    return map;
+}
+
+// Whoever waited for a program's end can write its file anew, however it ended.
+static void ended(const char *what, const wchar_t *how) {
+    HANDLE ready = CreateEventW(nullptr, FALSE, FALSE, L"shorter-ready");
+    int refused = 0;
+    for (int i = 0; i < 20; ++i) {
+        make();
+        wchar_t line[64] = L"c:\\t\\shorter.exe ";
+        lstrcatW(line, how);
+        STARTUPINFOW si{sizeof si};
+        PROCESS_INFORMATION pi{};
+        if (!CreateProcessW(nullptr, line, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return void(puts("no program"));
+        if (WaitForSingleObject(ready, 10000)) return void(puts("it has no mapping"));
+        if (*how == 's') TerminateProcess(pi.hProcess, 0);
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        HANDLE h = open(CREATE_ALWAYS);
+        refused += h == INVALID_HANDLE_VALUE;
+        CloseHandle(h), CloseHandle(pi.hThread), CloseHandle(pi.hProcess);
+    }
+    CloseHandle(ready);
+    printf("%s: refused %d times of 20\n", what, refused);
+}
+
+static void ends() {
+    puts("end of a file of 10000 bytes set to");
+    for (LONGLONG size : {20000, 10000, 9999, 0, -1}) {
+        make();
+        end(size);
+    }
+    puts("without the right to write data");
+    make();
+    end(0, FILE_APPEND_DATA);
+    make();
+    end(0, GENERIC_READ);
+    HANDLE all = open(OPEN_EXISTING, GENERIC_READ | GENERIC_WRITE), reads = nullptr;
+    DuplicateHandle(GetCurrentProcess(), all, GetCurrentProcess(), &reads, GENERIC_READ, FALSE, 0);
+    printf("a copy of a handle, for reading: error %lu\n", set(reads, FileEndOfFileInfo, 0) ? 0 : GetLastError());
+    CloseHandle(reads), CloseHandle(all);
+
+    puts("mapped");
+    make();
+    HANDLE h = open(OPEN_EXISTING);
+    SetFilePointer(h, 9999, nullptr, FILE_BEGIN);
+    write(h, "x");
+    CloseHandle(h);
+    HANDLE map = mapping(0);
+    const char *view = static_cast<const char *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
+    CloseHandle(map);
+    for (LONGLONG size : {10000, 9999, 4096, 0}) end(size);
+    again("CREATE_ALWAYS", CREATE_ALWAYS);
+    again("TRUNCATE_EXISTING", TRUNCATE_EXISTING);
+    h = open(OPEN_EXISTING);
+    SetFilePointer(h, 100, nullptr, FILE_BEGIN);
+    const DWORD e = SetEndOfFile(h) ? 0 : GetLastError();
+    printf("SetEndOfFile: error %lu, size %lu\n", e, GetFileSize(h, nullptr));
+    CloseHandle(h);
+    end(20000);
+    printf("the view's last byte: %s\n", view[9999] == 'x' ? "still there" : "lost");
+    UnmapViewOfFile(view);
+    puts("not mapped any more");
+    end(5000);
+    again("CREATE_ALWAYS", CREATE_ALWAYS);
+
+    puts("a mapping without a view");
+    make();
+    map = mapping(0);
+    end(5000);
+    CloseHandle(map);
+
+    puts("the program that had the mapping");
+    ended("has ended", L"leaves");
+    ended("was ended", L"stays");
+
+    puts("only the first 4096 bytes mapped");
+    make();
+    map = mapping(4096);
+    view = static_cast<const char *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
+    CloseHandle(map);
+    for (LONGLONG size : {8192, 4096, 4095}) end(size);
+    UnmapViewOfFile(view);
+
+    puts("only the first 5000 bytes mapped");
+    make();
+    map = mapping(5000);
+    view = static_cast<const char *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
+    CloseHandle(map);
+    for (LONGLONG size : {8192, 8191, 5000, 4999}) end(size);
+    UnmapViewOfFile(view);
+
+    puts("mapped, and longer since");
+    make();
+    map = mapping(0);
+    view = static_cast<const char *>(MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0));
+    CloseHandle(map);
+    for (LONGLONG size : {20000, 15000, 10000, 9999}) end(size);
+    puts("mapped, and refused for another reason, too");
+    end(-1);
+    end(0, FILE_APPEND_DATA);
+    UnmapViewOfFile(view);
+    DeleteFileW(kFile);
+}
+
+int main(int argc, char **argv) {
+    if (argc > 1) {  // one of those programs: it never closes its mapping
+        if (!MapViewOfFile(mapping(0), FILE_MAP_READ, 0, 0, 0)) return 1;
+        SetEvent(OpenEventW(EVENT_MODIFY_STATE, FALSE, L"shorter-ready"));
+        if (*argv[1] == 's') Sleep(INFINITE);
+        return 0;
+    }
     setvbuf(stdout, nullptr, _IONBF, 0);
     overwrite("TRUNCATE_EXISTING", TRUNCATE_EXISTING, false);  // Notepad++, PowerShell's Set-Content
     overwrite("allocation of 0", OPEN_ALWAYS, true);           // programs made with Rust
@@ -86,4 +214,5 @@ int main() {
         printf("%lx: error %lu, size %lld\n", protect, e, now.QuadPart);
         CloseHandle(m), CloseHandle(h);
     }
+    ends();
 }

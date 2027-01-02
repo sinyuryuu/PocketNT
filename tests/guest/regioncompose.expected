@@ -1,0 +1,7 @@
+dcomp-transparent: GDI clipping PASS
+dcomp-transparent: pixels PASS
+dcomp-opaque: GDI clipping PASS
+dcomp-opaque: pixels PASS
+layer: pixels PASS
+layer-hidden: pixels PASS
+[exit 0]

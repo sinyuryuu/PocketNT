@@ -1,0 +1,5 @@
+Windows.UI.Composition: client area 320x240
+room for all: PASS
+no room for a middle: PASS
+nor for the right one: PASS
+[exit 0]

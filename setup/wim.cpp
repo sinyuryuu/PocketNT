@@ -264,6 +264,7 @@ std::unique_ptr<Node> Wim::read_node(const std::vector<u8>& d, u64& at, u64& bel
     below = le64(p + 16);
     n->written = le64(p + 56);
     std::memcpy(n->hash.b, p + 64, 20);
+    if (!(n->attributes & 0x410)) n->link = le64(p + 88);
     const int streams = le16(p + 96), name = le16(p + 100);
     if (102u + name > length) fail("The image is damaged: a name is cut off.");
     n->name = utf8(p + 102, static_cast<size_t>(name) / 2);

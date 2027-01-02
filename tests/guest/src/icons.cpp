@@ -2,6 +2,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <initializer_list>
 
 static DWORD count() { return GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS); }
 
@@ -86,4 +87,28 @@ int main() {
     }
     ICONINFO cursor{};
     printf("loaded ones are icons: %d of 3, a copied cursor: %d\n", icons, GetIconInfo(copy, &cursor) ? int(cursor.fIcon) : -1);
+    // Programs that record the screen ask for the picture of Windows' own pointers, and draw it.
+    for (WORD id : {32512, 32513, 32514, 32646, 32649}) {
+        ICONINFO info{};
+        const BOOL got = GetIconInfo(LoadCursorW(nullptr, MAKEINTRESOURCEW(id)), &info);
+        BITMAP b{};
+        // The one for text has no colours, and both halves in its mask.
+        const HBITMAP shown = info.hbmColor ? info.hbmColor : info.hbmMask;
+        GetObjectW(shown, sizeof b, &b);
+        const LONG rows = info.hbmColor ? b.bmHeight : b.bmHeight / 2;
+        static DWORD bits[256 * 256];
+        int seen = 0;
+        if (info.hbmColor && b.bmWidth <= 256 && b.bmHeight <= 256)
+            for (LONG n = GetBitmapBits(info.hbmColor, sizeof bits, bits) / 4, i = 0; i < n; ++i) seen += bits[i] >> 24 != 0;
+        if (!info.hbmColor && b.bmHeight <= 512) {
+            static BYTE mask[256 / 8 * 512];
+            GetBitmapBits(shown, sizeof mask, mask);
+            for (LONG y = 0; y < rows; ++y)
+                for (LONG x = 0; x < b.bmWidth; ++x) seen += !(mask[y * b.bmWidthBytes + x / 8] >> (7 - x % 8) & 1) || (mask[(rows + y) * b.bmWidthBytes + x / 8] >> (7 - x % 8) & 1);
+        }
+        printf("pointer %u: %d, in colour %s, square %s, something in it %s, points at a corner %s\n", id, got, info.hbmColor ? "yes" : "no", b.bmWidth && b.bmWidth == rows ? "yes" : "no",
+               seen > 20 && seen < b.bmWidth * rows ? "yes" : "no", info.xHotspot < 2 && info.yHotspot < 2 ? "yes" : "no");
+        DeleteObject(info.hbmColor);
+        DeleteObject(info.hbmMask);
+    }
 }

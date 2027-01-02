@@ -415,6 +415,18 @@ bool share(const std::shared_ptr<Object>& o) {
             c->abandoned = m->abandoned;
             break;
         }
+        case ObjType::Thread: {
+            auto& th = *static_cast<Thread*>(o.get());
+            if (th.remote) return false;  // old process-backed thread proxies are still sent by kind 6
+            c = new_cell(o->type);
+            c->pid = process().pid;
+            c->host_pid = getpid();
+            c->main_tid = th.tid;
+            c->main_teb = th.first_teb;
+            c->exit_status = th.exited ? th.exit_status : st::PENDING;
+            c->state = th.exited;
+            break;
+        }
         case ObjType::Job: {
             c = new_cell(o->type);
             c->job = shm_new<Job>();
@@ -494,6 +506,20 @@ std::shared_ptr<Object> proxy(Cell* c) {
             o = p;
             break;
         }
+        case ObjType::Thread: {
+            auto p = open_process(c->pid);
+            if (p && p->remote) o = remote_thread(p, c->main_tid);
+            else o = find_thread(c->main_tid);
+            if (!o) {
+                auto th = std::make_shared<Thread>();
+                th->tid = c->main_tid;
+                th->exited = c->state;
+                th->exit_status = c->exit_status;
+                o = th;
+            }
+            static_cast<Thread*>(o.get())->first_teb = static_cast<Thread*>(o.get())->teb = c->main_teb;
+            break;
+        }
         case ObjType::Port: o = alpc_port_object(c); break;
         case ObjType::Job: o = std::make_shared<Generic>(ObjType::Job); break;
         default: fatal("ke: no proxy for a %s", type_name(c->type));
@@ -529,6 +555,14 @@ void release(Cell* c) {
     if (g_detached || it == proxies().end() || !it->second.expired()) return;
     proxies().erase(it);
     drop(c, my_slot());
+}
+
+void thread_exited(Thread& th) {
+    if (!th.cell) return;
+    Guard g;
+    th.cell->exit_status = th.exit_status;
+    th.cell->state = true;
+    changed(th.cell);
 }
 
 void thread_ended(u64 tid) {
@@ -678,6 +712,13 @@ std::vector<std::pair<int, std::u16string>> running() {
     for (auto& s : state().slots)
         if (s.host_pid > 0 && s.process) out.emplace_back(s.host_pid, str(s.process->nt_path));
     return out;
+}
+
+bool someone_ends() {
+    Guard g;
+    for (auto& s : state().slots)
+        if (s.host_pid > 0 && s.process && s.process->exit_status != st::PENDING) return true;
+    return false;
 }
 
 void reap_dead() {
@@ -848,6 +889,11 @@ bool encode_object(const std::shared_ptr<Object>& o, SpecHandle& h, std::vector<
         case ObjType::Thread: {
             auto* t = static_cast<Thread*>(o.get());
             auto p = t->remote ? t->remote : process_ref();
+            if (t->cell || (!t->remote && share(o))) {
+                h.kind = 2;
+                h.cell = send_cell(*o);
+                return h.cell != 0;
+            }
             h.kind = 6;
             h.cell = send_cell(*p);
             h.size = t->tid;
@@ -856,6 +902,11 @@ bool encode_object(const std::shared_ptr<Object>& o, SpecHandle& h, std::vector<
         case ObjType::Graphics:
             h.kind = 8;
             return send_fd(win32k::texture_to_send(*o));
+        case ObjType::Other:
+            h.kind = 9;
+            h.size = win32k::composition_to_send(*o, h.options);
+            if (!h.size) logf("[object] a %s cannot go to another process", o->kind ? o->kind : "thing without a name");
+            return h.size != 0;
         case ObjType::Section:
             if (!o->cell) {
                 auto* s = static_cast<Section*>(o.get());
@@ -938,6 +989,7 @@ std::shared_ptr<Object> decode_object(const SpecHandle& h, std::vector<int>& fds
             return d;
         }
         case 8: return win32k::texture_received(take_fd());
+        case 9: return win32k::composition_received(h.size, h.options);
     }
     return nullptr;
 }
@@ -1128,6 +1180,9 @@ void answer(Message& q, Message& a) {
             if (nt_success(a.status) && th) {
                 a.a[0] = th->tid;
                 a.a[1] = th->first_teb ? th->first_teb : th->teb;
+                std::lock_guard lk(wait_mutex());
+                if (!share(th)) { a.status = st::NO_MEMORY; break; }
+                a.a[2] = send_cell(*th);
             }
             break;
         }
@@ -1147,6 +1202,8 @@ void answer(Message& q, Message& a) {
         case RpcOp::ResumeThread:
         case RpcOp::GetContextThread:
         case RpcOp::SetContextThread:
+        case RpcOp::GetWow64ContextThread:
+        case RpcOp::SetWow64ContextThread:
         case RpcOp::SuspendProcess:
         case RpcOp::ResumeProcess:
         case RpcOp::DebugPostEvent:

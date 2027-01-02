@@ -11,14 +11,14 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      matrix: {part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}
+      matrix: {part: "${{ fromJSON(inputs.tests && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}"}
     defaults: {run: {shell: bash}}
     steps:
       - uses: actions/checkout@v4
       - name: What this Windows is
         run: cmd.exe //c ver; tzutil //s "India Standard Time"; pip install ziglang==0.17.0 || pip install ziglang
       - name: Guest tests
-        env: {TESTS: "${{ inputs.tests }}", PART: "${{ matrix.part }}/10"}
+        env: {TESTS: "${{ inputs.tests }}", PART: "${{ matrix.part }}/${{ strategy.job-total }}"}
         run: OUT=$PWD/out scripts/test_windows.sh $TESTS; cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

@@ -11,6 +11,8 @@ import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.TransportInfo;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.nfc.NfcAdapter;
 import android.os.Build;
@@ -19,6 +21,7 @@ import android.os.Looper;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.telephony.SignalStrength;
+import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.view.WindowManager;
 
@@ -79,7 +82,9 @@ final class PhoneStatus {
     void startMonitoring() {
         if (!monitoring) {
             monitoring = true;
-            app.registerReceiver(saver, new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED));
+            IntentFilter f = new IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            f.addAction(WifiManager.RSSI_CHANGED_ACTION);
+            app.registerReceiver(saver, f);
             try {
                 app.getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(network, main);
             } catch (RuntimeException ignored) {  // Android allows an app only so many of them
@@ -124,10 +129,16 @@ final class PhoneStatus {
     private int brightness() {
         if (ownBrightness > 0) return ownBrightness;
         int raw = Settings.System.getInt(app.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128), most = 255;
-        try {  // some phones count further
-            int id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
-            if (id != 0) most = Math.max(most, Resources.getSystem().getInteger(id));
-        } catch (Resources.NotFoundException ignored) {
+        // Some phones count further. Others say so, but tell apps 1 to 255 as all did before: full was 40 percent there. So their
+        // number counts from when it was seen above 255 once.
+        android.content.SharedPreferences kept = app.getSharedPreferences("app", Context.MODE_PRIVATE);
+        if (raw > 255 && !kept.getBoolean("fine brightness", false)) kept.edit().putBoolean("fine brightness", true).apply();
+        if (raw > 255 || kept.getBoolean("fine brightness", false)) {
+            try {
+                int id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
+                if (id != 0) most = Math.max(most, Resources.getSystem().getInteger(id));
+            } catch (Resources.NotFoundException ignored) {
+            }
         }
         double v = Math.max(0.0, Math.min(1.0, raw / (double) Math.max(most, raw))) * 12.0;
         double g = v <= 1.0 ? R * Math.sqrt(v) : A * Math.log(v - B) + C;
@@ -183,13 +194,33 @@ final class PhoneStatus {
                 type = NET_ETHERNET;
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
                 type = NET_WIFI;
-                bars = wifiBars(caps.getSignalStrength());
+                WifiInfo wi = wifiInfo(caps);
+                int rssi = caps.getSignalStrength();
+                if ((rssi == NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || rssi >= 0) && wi != null)
+                    rssi = wi.getRssi();
+                bars = wifiBars(rssi);
+                if (wi != null) {
+                    String ssid = wi.getSSID();
+                    if (ssid != null && !ssid.isEmpty() && !ssid.equals("<unknown ssid>") && !ssid.equals("0x")) {
+                        if (ssid.length() >= 2 && ssid.startsWith("\"") && ssid.endsWith("\""))
+                            ssid = ssid.substring(1, ssid.length() - 1);
+                        name = ssid;
+                    }
+                }
             } else if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) {
                 type = NET_CELLULAR;
-                TelephonyManager phone = app.getSystemService(TelephonyManager.class);
+                TelephonyManager phone = activeDataPhone();
                 SignalStrength signal = phone == null ? null : phone.getSignalStrength();
-                bars = signal == null ? 4 : Math.min(4, signal.getLevel());
-                if (phone != null) name = phone.getNetworkOperatorName();
+                if (signal != null) {
+                    bars = Math.max(0, Math.min(4, signal.getLevel()));
+                } else {
+                    bars = cellBars(caps.getSignalStrength());
+                }
+                if (phone != null) {
+                    name = phone.getNetworkOperatorName();
+                    String gen = cellularGen(phone);
+                    if (!gen.isEmpty()) name = name.isEmpty() ? gen : (name + " " + gen);
+                }
             } else if (vpn) {
                 type = NET_VPN_ONLY;
             }
@@ -201,10 +232,67 @@ final class PhoneStatus {
         link.phoneStatus(line);
     }
 
-    @SuppressWarnings("deprecation")  // the new one needs a WifiManager and Android 11
+    /** Returns the TelephonyManager bound to the active 4G/5G mobile-data SIM on dual-SIM phones. */
+    private TelephonyManager activeDataPhone() {
+        TelephonyManager phone = app.getSystemService(TelephonyManager.class);
+        if (phone == null) return null;
+        try {
+            int subId = SubscriptionManager.getDefaultDataSubscriptionId();
+            if (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                TelephonyManager dataPhone = phone.createForSubscriptionId(subId);
+                if (dataPhone != null) return dataPhone;
+            }
+        } catch (RuntimeException ignored) {
+        }
+        return phone;
+    }
+
+    @SuppressWarnings("deprecation")
+    private WifiInfo wifiInfo(NetworkCapabilities caps) {
+        try {
+            TransportInfo ti = caps.getTransportInfo();
+            if (ti instanceof WifiInfo) return (WifiInfo) ti;
+        } catch (RuntimeException ignored) {
+        }
+        try {
+            WifiManager wm = app.getSystemService(WifiManager.class);
+            if (wm != null) return wm.getConnectionInfo();
+        } catch (RuntimeException ignored) {
+        }
+        return null;
+    }
+
     private static int wifiBars(int dbm) {
+        if (dbm == NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || dbm <= -127 || dbm >= 0) return 4;
+        if (dbm >= -55) return 4;
+        if (dbm >= -67) return 3;
+        if (dbm >= -78) return 2;
+        return 1;
+    }
+
+    private static int cellBars(int dbm) {
         if (dbm == NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || dbm >= 0) return 4;
-        return Math.max(1, WifiManager.calculateSignalLevel(dbm, 5));
+        if (dbm >= -85) return 4;
+        if (dbm >= -95) return 3;
+        if (dbm >= -105) return 2;
+        if (dbm >= -115) return 1;
+        return 0;
+    }
+
+    private static String cellularGen(TelephonyManager phone) {
+        try {
+            int nt = phone.getDataNetworkType();
+            if (nt == 20) return "5G";  // TelephonyManager.NETWORK_TYPE_NR
+            if (nt == TelephonyManager.NETWORK_TYPE_LTE || nt == 19) return "4G";
+            if (nt == TelephonyManager.NETWORK_TYPE_UMTS || nt == TelephonyManager.NETWORK_TYPE_HSDPA
+                    || nt == TelephonyManager.NETWORK_TYPE_HSUPA || nt == TelephonyManager.NETWORK_TYPE_HSPA
+                    || nt == TelephonyManager.NETWORK_TYPE_HSPAP || nt == TelephonyManager.NETWORK_TYPE_EVDO_0
+                    || nt == TelephonyManager.NETWORK_TYPE_EVDO_A || nt == TelephonyManager.NETWORK_TYPE_EVDO_B)
+                return "3G";
+            if (nt == TelephonyManager.NETWORK_TYPE_EDGE || nt == TelephonyManager.NETWORK_TYPE_GPRS) return "2G";
+        } catch (RuntimeException ignored) {
+        }
+        return "";
     }
 
     private AudioDeviceInfo bluetoothSound() {

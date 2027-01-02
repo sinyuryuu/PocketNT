@@ -541,7 +541,8 @@ static void place();
 static void close_popup();
 
 // Another shell with a taskbar of its own hides this one, as it does with Explorer's. It stays hidden then: showing it again
-// and again would have the two flicker. It comes back when those that may have hidden it, who have a window on top, are gone.
+// and again would have the two flicker. It comes back when who hid it (the kernel leaves its number) and those with a window on top,
+// who may go on with its work, are gone.
 static bool g_away;                    // hidden by ourselves
 static std::vector<HANDLE> g_hiders;  // processes
 
@@ -567,6 +568,7 @@ static bool hidden_by_others() {
                 ids.push_back(id);
             return TRUE;
         }, reinterpret_cast<LPARAM>(&ids));
+        ids.push_back(static_cast<DWORD>(reinterpret_cast<ULONG_PTR>(GetPropW(g_window, L"PocketNT.HiddenBy"))));
         for (DWORD id : ids)
             if (HANDLE h = OpenProcess(SYNCHRONIZE, FALSE, id)) g_hiders.push_back(h);
     }

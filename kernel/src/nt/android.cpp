@@ -7,6 +7,7 @@
 
 #include "../../../driver/common/status.hpp"
 #include "../fs.hpp"
+#include "../linux.hpp"
 #include "../log.hpp"
 #include "../win32k/host.hpp"
 #include "../win32k/window.hpp"
@@ -22,6 +23,7 @@ NTSTATUS android_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& 
             win32k::UserGuard g;
             copy = win32k::display().phone;
         }
+        if (on_linux()) copy.flags |= phone_status::kManyProcesses;
         std::memcpy(gp<void>(out), &copy, sizeof copy);
         info = sizeof copy;
         return st::SUCCESS;
@@ -49,6 +51,10 @@ NTSTATUS android_ioctl(u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& 
     if (verb == u"taskbar") {  // where its button for the app's menu is, a number
         if (what.empty() || what.size() > 4 || !std::all_of(what.begin(), what.end(), [](char c) { return c >= '0' && c <= '9'; })) return st::INVALID_PARAMETER;
         return win32k::tell_display("taskbar " + what) ? st::SUCCESS : 0xC00000A3 /* STATUS_DEVICE_NOT_READY */;
+    }
+    if (verb == u"carried") {  // files from outside that are dragged here: which ones, and what the window under the pointer would do with them
+        if (what.empty() || what.size() > 20 || !std::all_of(what.begin(), what.end(), [](char c) { return (c >= '0' && c <= '9') || c == ' '; })) return st::INVALID_PARAMETER;
+        return win32k::tell_display("carried " + what) ? st::SUCCESS : 0xC00000A3 /* STATUS_DEVICE_NOT_READY */;
     }
     if (verb == u"eject") return disc_eject();
     if (verb != u"open" && verb != u"share" && verb != u"mount") return st::INVALID_PARAMETER;

@@ -77,7 +77,9 @@ bool have_gpu() {
 }
 // The adapter the display is on.
 u32 display_luid() { return have_gpu() ? kGpuLuidLow : kLuidLow; }
-bool is_adapter(u32 h) { return h == kAdapter || (h == kGpu && have_gpu()); }
+}  // namespace
+bool dxgk::is_adapter(u32 h) { return h == kAdapter || (h == kGpu && have_gpu()); }
+namespace {
 bool is_luid(const u32* luid) { return luid[1] == kLuidHigh && (luid[0] == kLuidLow || (luid[0] == kGpuLuidLow && have_gpu())); }
 const std::u16string& adapter_name(bool gpu) {
     static const std::u16string gpu_name = [] {
@@ -571,6 +573,25 @@ NTSYS(NtDxgkEnumProcesses) {
 // --- the display configuration (wingdi.h, DISPLAYCONFIG_*): one path, from the adapter's source 0
 // to its target 0 ---
 
+// DispBroker creates an unnamed display manager before it queries the
+// local display. The handle belongs to this process and is closed by NtClose.
+struct DisplayManager : pn::Object {
+    DisplayManager() : pn::Object(pn::ObjType::Other) { kind = "display manager"; }
+};
+NTSYS(NtGdiDdDDIDispMgrCreate) {
+    auto& vm = AddressSpace::get();
+    const u64 p = c.arg(0);
+    if (!vm.readable(p, 16) || !vm.writable(p + 16, 8)) return st::ACCESS_VIOLATION;
+    const u64 attrs = *gp<u64>(p);
+    if (attrs) {
+        if (!vm.readable(attrs, 48)) return st::ACCESS_VIOLATION;
+        if (*gp<u32>(attrs) != 48 || *gp<u64>(attrs + 16)) return st::NOT_SUPPORTED;
+    }
+    if (*gp<u32>(p + 12) & ~1u) return st::NOT_SUPPORTED;
+    *gp<u64>(p + 16) = handles().insert(std::make_shared<DisplayManager>(), *gp<u32>(p + 8));
+    return st::SUCCESS;
+}
+
 // NtUserGetDisplayConfigBufferSizes(flags, paths*): user32 makes the number of modes of it
 NTSYS(NtUserGetDisplayConfigBufferSizes) {
     if (!c.arg(1)) return st::INVALID_PARAMETER;
@@ -751,6 +772,37 @@ NTSYS(NtGdiDdDDICreateContext) {
     return st::SUCCESS;
 }
 NTSYS(NtGdiDdDDIDestroyContext) { return c.arg(0) && drop(*gp<u32>(c.arg(0))) ? st::SUCCESS : st::INVALID_PARAMETER; }
+// D3DKMT_{SET,GET}CONTEXTINPROCESSSCHEDULINGPRIORITY: {context, int Priority}.
+// WARP legacy contexts are dispatched by their own workers; the queued context
+// scheduler honors this relative preference when starting ready work. No global
+// GPU/OS priority or device readiness is granted by these operations.
+NTSYS(NtGdiDdDDISetContextInProcessSchedulingPriority) {
+    const u64 p = c.arg(0);
+    if (!AddressSpace::get().readable(p, 8)) return st::INVALID_PARAMETER;
+    u32 h = *gp<u32>(p);
+    const i32 priority = *gp<i32>(p + 4);
+    auto o = find(h, Object::Context);
+    if (!o || (priority != 0 && priority != 1)) {
+        PN_TRACE("[dxgk] relative context priority denied: context=%x priority=%d valid=%d", h, priority, o != nullptr);
+        return st::INVALID_PARAMETER;
+    }
+    std::lock_guard lk(g_mu);
+    o->in_process_priority = priority;
+    PN_TRACE("[dxgk] relative context priority: context=%x priority=%d queued=%d", h, priority, o->queued);
+    return st::SUCCESS;
+}
+
+NTSYS(NtGdiDdDDIGetContextInProcessSchedulingPriority) {
+    const u64 p = c.arg(0);
+    if (!AddressSpace::get().readable(p, 8) || !AddressSpace::get().writable(p + 4, 4))
+        return st::INVALID_PARAMETER;
+    auto o = find(*gp<u32>(p), Object::Context);
+    if (!o) return st::INVALID_PARAMETER;
+    std::lock_guard lk(g_mu);
+    *gp<i32>(p + 4) = o->in_process_priority;
+    return st::SUCCESS;
+}
+
 
 static std::vector<u8> bytes_at(u64 at, u32 n) { return at && n ? std::vector<u8>(gp<u8>(at), gp<u8>(at) + n) : std::vector<u8>(); }
 
@@ -1335,7 +1387,11 @@ NTSYS(NtGdiDdDDIPresent) {
     // DXGI formats: B8G8R8A8, B8G8R8X8 and R8G8B8A8, each with their sRGB and typeless kin.
     bool bgra = (a.format >= 87 && a.format <= 88) || (a.format >= 90 && a.format <= 93), rgba = a.format >= 27 && a.format <= 29;
     const bool other_bits = a.format == 10 || (a.format >= 23 && a.format <= 24) || a.format == 85 || a.format == 113;
-    if (!bgra && !rgba && !other_bits) {
+    // A8 may be the coverage atlas in a redirected composition update (D3DKMT_PM_REDIRECTED_COMPOSITION).
+    // It is not a display format: never send alpha-only pixels through the color blit/flip path.
+    const bool alpha_atlas = a.format == 65 && src->coverage_bindings && flags == 0x8000 /* RedirectedFlip */ &&
+                            !*gp<u64>(p + 8) && *gp<u32>(p + 0x168) == 7;
+    if (!bgra && !rgba && !other_bits && !alpha_atlas) {
         PN_INFO("[dxgk] a frame of format %u is not supported", a.format);
         return st::NOT_SUPPORTED;
     }
@@ -1355,6 +1411,12 @@ NTSYS(NtGdiDdDDIPresent) {
     const bool gpu = !src->owned;
     const bool has_win = whole || *gp<u64>(p + 8) != 0;
     const u32 serial = gpu_submitted();
+    if (alpha_atlas) {
+        // This token notifies the compositor that drawing has ended. Wait for the backing memory just as
+        // for a color atlas; there is no output buffer to convert or place on the screen here.
+        if (gpu) frames_shown(), gpu_wait(serial);
+        return present_composed(p, flags, src, false, {});
+    }
     ::gpu::DirectFrame direct{};
     bool was_direct = gpu && gpu_direct_take_frame(src->memory, a.size, a.mips, direct);
     if (gpu) {
@@ -1761,6 +1823,5 @@ std::vector<GpuProcessStats> gpu_stats_snapshot() {
     return out;
 }
 
-NTSYS(NtGdiDdDDISetContextInProcessSchedulingPriority) { return st::SUCCESS; }
 
 }  // namespace pn::win32k

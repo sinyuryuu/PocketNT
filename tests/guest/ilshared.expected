@@ -1,0 +1,9 @@
+bits 64
+two views: True, each says where it is: True
+the library answers 42
+written: True, another process sees it: False
+bits 32
+two views: True, each says where it is: True
+the library answers 42
+written: True, another process sees it: False
+[exit 0]

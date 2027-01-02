@@ -1,0 +1,9 @@
+the command prompt: ARM64
+anycpu as amd64: 64 bits, PROCESSOR_ARCHITECTURE AMD64, wow 0
+anycpu as arm64: 64 bits, PROCESSOR_ARCHITECTURE ARM64, wow 0
+anycpu as x86: 32 bits, PROCESSOR_ARCHITECTURE x86, wow 14c
+anycpu32bitpreferred: 32 bits, PROCESSOR_ARCHITECTURE x86, wow 14c
+anycpu32bitpreferred as x86: 32 bits, PROCESSOR_ARCHITECTURE x86, wow 14c
+x64: 64 bits, PROCESSOR_ARCHITECTURE AMD64, wow 0
+x64 as amd64: 64 bits, PROCESSOR_ARCHITECTURE AMD64, wow 0
+[exit 0]

@@ -39,7 +39,7 @@ guest() {
     while [ "$(jobs -rp | wc -l)" -ge $jobs_at_once ]; do sleep 0.2; done
     python -m ziglang c++ -target "$target-windows-gnu" -O1 -s -w -fno-exceptions -fno-rtti "$src" "$@" -o "/c/t/$name.exe" 2>"$OUT/$name.build" &
 }
-while IFS= read -r line; do eval "${line%%#*}"; done < <(grep -E '^    guest [a-z0-9_]+' scripts/test_device.sh)
+while IFS= read -r line; do eval "${line%%#*}"; done < <(grep -E '^    (cpu=[a-z0-9_]+ dir=[^ ]+ )?guest [a-z0-9_]+' scripts/test_device.sh)
 wait
 find "$OUT" -name '*.build' -size 0 -delete
 

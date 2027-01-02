@@ -1,0 +1,9 @@
+regrant without modeled DACL denied: 1
+two independent window sinks: 1
+repeat and duplicate: 1
+per-handle query access: 1
+wrong type preserves output: 1
+retained after window close: 1
+closed handle preserves output: 1
+normalized duplicate access: 1
+[exit 0]

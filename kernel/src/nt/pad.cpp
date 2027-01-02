@@ -47,7 +47,9 @@ struct Report {
 struct Watcher {
     u64 state = 0;
     bool all = false;
-    u8 guid[16] = {};
+    bool instances = false;  // it waits for devices, not for their interfaces
+    u8 guid[16] = {};        // of the interfaces
+    char16_t id[200] = {};   // of the device
     u32 count = 0;
     svector<u8> events;
 };
@@ -202,26 +204,49 @@ static_assert(sizeof(State) == 29 && sizeof(Capabilities) == 36 && sizeof(FirstS
 
 }  // namespace
 
-static void tell_watchers(int i, bool there) {
-    // The kind of event: GUID_DEVICE_INTERFACE_ARRIVAL and _REMOVAL
+static void tell(Watcher& w, std::vector<u8>& e) {
+    *reinterpret_cast<u32*>(e.data()) = static_cast<u32>(e.size());
+    if (w.events.size() > 0x8000) w.events.clear(), w.count = 0;  // it does not look
+    for (u8 b : e) w.events.push_back(b);
+    ++w.count;
+    const u32 bytes = static_cast<u32>(4 + w.events.size());
+    wnf_publish(w.state, reinterpret_cast<const u8*>(&bytes), 4);
+}
+
+// What cfgmgr32.dll hears of a device: {bytes, whether an answer is wanted, kind@8, kind@0xC, CM_NOTIFY_EVENT_DATA@0x1C {what of, 0, ...}}
+enum : u32 { kFound = 4, kAway = 0xA, kStarted = 0xB };
+static void tell_of_device(int i, bool hid, u32 kind) {
+    const std::u16string id = id_of(i, hid);
+    for (auto& w : pads().watchers) {
+        if (!w.instances || (!w.all && upcase(w.id) != upcase(id))) continue;
+        std::vector<u8> e((0x24 + id.size() * 2 + 2 + 3) & ~size_t{3});
+        e[8] = static_cast<u8>(kind), e[0x1C] = 2;
+        std::memcpy(&e[0x24], id.data(), id.size() * 2);
+        tell(w, e);
+    }
+}
+static void tell_of_interface(int i, bool hid, bool there) {
+    // GUID_DEVICE_INTERFACE_ARRIVAL and _REMOVAL
     const u8 kind[16] = {static_cast<u8>(there ? 4 : 5), 0x40, 0x3A, 0xCB, 0xF0, 0x46, 0xD0, 0x11, 0xB0, 0x8F, 0x00, 0x60, 0x97, 0x13, 0x05, 0x3F};
-    for (auto& w : pads().watchers)
-        for (const bool hid : {false, true}) {
-            const u8* guid = hid ? kHid : kXusb;
-            if (!w.all && std::memcmp(w.guid, guid, 16)) continue;
-            // {bytes, whether an answer is wanted, kind@0xC, CM_NOTIFY_EVENT_DATA@0x1C {0 for an interface, 0, class, its name}}
-            const std::u16string name = u"\\\\?\\" + path_of(i, hid);
-            std::vector<u8> e((0x34 + name.size() * 2 + 2 + 3) & ~size_t{3});
-            *reinterpret_cast<u32*>(e.data()) = static_cast<u32>(e.size());
-            std::memcpy(&e[0xC], kind, 16);
-            std::memcpy(&e[0x24], guid, 16);
-            std::memcpy(&e[0x34], name.data(), name.size() * 2);
-            if (w.events.size() > 0x8000) w.events.clear(), w.count = 0;  // it does not look
-            for (u8 b : e) w.events.push_back(b);
-            ++w.count;
-            const u32 bytes = static_cast<u32>(4 + w.events.size());
-            wnf_publish(w.state, reinterpret_cast<const u8*>(&bytes), 4);
-        }
+    const u8* guid = hid ? kHid : kXusb;
+    const std::u16string name = u"\\\\?\\" + path_of(i, hid);
+    for (auto& w : pads().watchers) {
+        if (w.instances || (!w.all && std::memcmp(w.guid, guid, 16))) continue;
+        std::vector<u8> e((0x34 + name.size() * 2 + 2 + 3) & ~size_t{3});
+        std::memcpy(&e[0xC], kind, 16);
+        std::memcpy(&e[0x24], guid, 16);
+        std::memcpy(&e[0x34], name.data(), name.size() * 2);
+        tell(w, e);
+    }
+}
+// The controller, and the HID device below it. Windows.Gaming.Input takes no interface of a device that it was not told of.
+static void tell_watchers(int i, bool there) {
+    for (const bool first : {true, false}) {
+        const bool hid = first != there;
+        if (there) tell_of_device(i, hid, kFound), tell_of_device(i, hid, kStarted);
+        tell_of_interface(i, hid, there);
+        if (!there) tell_of_device(i, hid, kAway);
+    }
 }
 
 NTSTATUS cm_notify(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, u64& info) {
@@ -231,10 +256,11 @@ NTSTATUS cm_notify(File& f, u32 code, u64 in, u32 in_len, u64 out, u32 out_len, 
         const u32 flags = *gp<u32>(in + 0x20C), type = *gp<u32>(in + 0x210);
         const u64 state = wnf_new_name(3, 4);
         *gp<u64>(out) = state, info = 8;
-        if (type == 0) {
+        if (type == 0 || (type == 2 && ((flags & 2) || in_len >= 0x218 + sizeof Watcher::id))) {
             Watcher w;
-            w.state = state, w.all = flags & 1;
-            std::memcpy(w.guid, gp<void>(in + 0x218), 16);
+            w.state = state, w.instances = type == 2, w.all = flags & (w.instances ? 2 : 1);
+            if (!w.instances) std::memcpy(w.guid, gp<void>(in + 0x218), 16);
+            else if (!w.all) std::memcpy(w.id, gp<void>(in + 0x218), sizeof w.id - 2);
             pads().watchers.push_back(w);
         }
         f.state = std::shared_ptr<u64>(new u64(state), [](u64* p) {

@@ -376,12 +376,22 @@ bool has(const std::vector<VkExtensionProperties>& all, const char* name) {
 
 // A driver that fails without a reason gets the shaders once more in other words (spirv.hpp). These stand between the calls and the driver.
 spirv::Modules g_modules;
+bool g_own_textures = false;
 decltype(vk.CreateShaderModule) g_make_module;
 decltype(vk.DestroyShaderModule) g_drop_module;
 decltype(vk.CreateComputePipelines) g_make_compute;
 decltype(vk.CreateGraphicsPipelines) g_make_graphics;
 
 VkResult VKAPI_PTR make_module(VkDevice d, const VkShaderModuleCreateInfo* i, const VkAllocationCallbacks* a, VkShaderModule* m) {
+    // Where the compiler would take this process with it, a second try is too late.
+    if (g_own_textures) {
+        if (const spirv::Code code = spirv::own_textures(i->pCode, i->codeSize / 4); !code.empty()) {
+            VkShaderModuleCreateInfo other = *i;
+            other.codeSize = code.size() * 4;
+            other.pCode = code.data();
+            if (g_make_module(d, &other, a, m) == VK_SUCCESS) return g_modules.add(*m, code.data(), code.size()), VK_SUCCESS;
+        }
+    }
     const VkResult r = g_make_module(d, i, a, m);
     if (r == VK_SUCCESS) g_modules.add(*m, i->pCode, i->codeSize / 4);
     return r;
@@ -394,6 +404,11 @@ void VKAPI_PTR drop_module(VkDevice d, VkShaderModule m, const VkAllocationCallb
 
 template <class Info, class Make>
 VkResult pipelines(VkDevice d, VkPipelineCache cache, uint32_t n, const Info* p, VkPipeline* out, Make make) {
+    static const bool keep = getenv("POCKETNT_FAILED_SPIRV");
+    for (uint32_t i = 0; keep && i < n; ++i) {  // a driver that ends leaves the last ones behind
+        if constexpr (requires { p->pStages; }) g_modules.keep(p[i].pStages, p[i].stageCount, "last");
+        else g_modules.keep(&p[i].stage, 1, "last");
+    }
     VkResult all = make(d, cache, n, p, nullptr, out);
     if (all != VK_ERROR_UNKNOWN) return all;
     all = VK_SUCCESS;
@@ -481,7 +496,8 @@ VkResult make_device(VkPhysicalDevice pd, const VkDeviceCreateInfo& asked, VkDev
     load_device(*out);
     VkPhysicalDeviceProperties of{};
     vk.GetPhysicalDeviceProperties(pd, &of);
-    if (of.vendorID == spirv::kPowerVR && vk.CreateShaderModule != make_module) {
+    g_own_textures = of.vendorID == spirv::kMali;
+    if ((of.vendorID == spirv::kPowerVR || g_own_textures || getenv("POCKETNT_FAILED_SPIRV")) && vk.CreateShaderModule != make_module) {
         g_make_module = std::exchange(vk.CreateShaderModule, make_module);
         g_drop_module = std::exchange(vk.DestroyShaderModule, drop_module);
         g_make_compute = std::exchange(vk.CreateComputePipelines, make_compute);
@@ -545,7 +561,8 @@ T& said(T& r) {
     return r;
 }
 VkResult& said(VkResult& r) {
-    if (r < 0 && g_say) fprintf(stderr, "[vulkan] %s: %d\n", kNames[size_t(t_call)], int(r));
+    static std::atomic<bool> lost{false};  // a lost device is always said, once
+    if (r < 0 && (g_say || (r == VK_ERROR_DEVICE_LOST && !lost.exchange(true)))) fprintf(stderr, "[vulkan] %s: %d\n", kNames[size_t(t_call)], int(r));
     return r;
 }
 

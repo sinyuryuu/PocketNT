@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Scale: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Smooth na scaling kapag naka-zoom</string>
     <string name="display_finger_draws">Isang daliri para gumuhit at mag-drag, dalawa para mag-scroll</string>
+    <string name="display_touches">Touch screen para sa mga program: sila mismo ang tatanggap ng bawat daliri (simulan muli ang program)</string>
     <string name="display_smooth_zoom_about">Laging malinaw ang 1:1 na view. I-off ito kung gusto mo ng matatalas na pixel kahit naka-zoom in.</string>
     <string name="display_stretch">I-stretch ang larawan sa buong screen</string>
     <string name="display_stretch_about">Para sa mga larong may maliit na resolution tulad ng 640 x 480, na nag-iiwan ng itim sa mga gilid. Lalapad ang mga hugis.</string>

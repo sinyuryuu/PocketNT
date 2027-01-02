@@ -27,6 +27,7 @@ struct SavedWindow {
     HWND window;
     bool taskbar_item;
     bool gone;  // seen hidden since: a program that is busy does it later
+    ULONGLONG back;  // since when it is seen again after that
 };
 
 struct Desktop {
@@ -72,13 +73,17 @@ static constexpr wchar_t kAway[] = L"PocketNT.OtherDesktop";
 
 bool away(HWND w) { return GetPropW(w, kAway) != nullptr; }
 
-// Forgets what is closed, and what its program has shown again by itself: that is on this desktop now.
+// Forgets what is closed, and what its program has shown again by itself: that is on this desktop now. A program that hung does all at once what it was
+// asked for meanwhile, to hide its window, to show it and to hide it again: what is seen for a moment only was not shown by itself. Forgotten then, the
+// window would be hidden for good.
 static void prune_desktops() {
+    static constexpr ULONGLONG kStays = 500;
     for (Desktop &d : g_desktops)
         std::erase_if(d.hidden, [](SavedWindow &s) {
             if (!away(s.window)) return true;
-            if (!IsWindowVisible(s.window)) s.gone = true;
-            else if (s.gone) return RemovePropW(s.window, kAway), true;
+            if (!IsWindowVisible(s.window)) s.gone = true, s.back = 0;
+            else if (s.gone && !s.back) s.back = GetTickCount64();
+            else if (s.gone && GetTickCount64() - s.back >= kStays) return RemovePropW(s.window, kAway), true;
             return false;
         });
 }
@@ -110,12 +115,12 @@ static std::vector<SavedWindow> collect_current_desktop_windows() {
         auto &g = *reinterpret_cast<Gather *>(p);
         if (!IsWindowVisible(w) || is_shell_window(w)) return TRUE;
         if (std::find(g.roots->begin(), g.roots->end(), w) != g.roots->end()) {
-            g.out.push_back({w, true, false});
+            g.out.push_back({w, true, false, 0});
             return TRUE;
         }
         HWND root = GetAncestor(w, GA_ROOTOWNER);
         if (root && root != w && std::find(g.roots->begin(), g.roots->end(), root) != g.roots->end()) {
-            g.out.push_back({w, false, false});
+            g.out.push_back({w, false, false, 0});
         }
         return TRUE;
     }, reinterpret_cast<LPARAM>(&g));
@@ -262,7 +267,7 @@ void move_window_to_desktop(HWND w, int target_index) {
 void restore_all_desktops() {
     std::vector<SavedWindow> all;
     EnumWindows([](HWND w, LPARAM p) -> BOOL {
-        if (away(w)) reinterpret_cast<std::vector<SavedWindow> *>(p)->push_back({w, true, false});
+        if (away(w)) reinterpret_cast<std::vector<SavedWindow> *>(p)->push_back({w, true, false, 0});
         return TRUE;
     }, reinterpret_cast<LPARAM>(&all));
     restore_saved_list(all);

@@ -3,6 +3,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -600,6 +601,16 @@ bool AddressSpace::make_private(u64 start, u64 end) {
     return true;
 }
 
+// Whether a page of an image has been written to: then it is no page of the image's file any more. An image that is not shared
+// was written here as a whole, and there it cannot be told.
+static bool page_written(u64 page) {
+    static const int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    u64 entry;
+    if (fd < 0 || pread64(fd, &entry, sizeof entry, static_cast<off64_t>(page / kPage * sizeof entry)) != sizeof entry) return false;
+    constexpr u64 kPresent = 1ull << 63, kSwapped = 1ull << 62, kOfFile = 1ull << 61;
+    return entry & (kPresent | kSwapped) && !(entry & kOfFile);
+}
+
 NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot, bool image_cow) {
     prot = without_targets(prot);
     if (!valid_protection(prot)) return st::INVALID_PAGE_PROTECTION;
@@ -612,6 +623,9 @@ NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot, bo
     if (it->second.end <= start) return st::CONFLICTING_ADDRESSES;
     u64 ab = it->second.alloc_base;
     old_prot = it->second.prot;
+    // Windows has it as PAGE_READWRITE once it is the program's own copy. Chromium ends when what it wrote to is anything else.
+    if (!it->second.image_cow && it->second.type == MEM_IMAGE && (old_prot & 0xFF) == PAGE_WRITECOPY && page_written(start))
+        old_prot = (old_prot & ~0xFFu) | PAGE_READWRITE;
     for (auto j = it; j != regions_.end() && j->first < end; ++j) {
         if (j->second.alloc_base != ab || j->second.state != MEM_COMMIT) return st::NOT_COMMITTED;
     }
@@ -736,7 +750,9 @@ NTSTATUS AddressSpace::map_view(u64& base, u64 size, u32 type, u32 prot, int fd,
         // An x64 program has its DLLs far from what it allocates, as on Windows. x64 compilers first try addresses of 32 bits
         // relative to the code. .NET's gives that up for good when it fails once, which is to be early: that it fails first
         // in a dynamic method, late, makes .NET crash when the method is freed.
-        u64 low = ec_view() && type == MEM_IMAGE && !zero_bits ? 0x3000000000 : 0;
+        // They are below the system's DLLs: .NET's garbage collector wants 256 GB in one piece as it starts. With 39 bits that is only above these,
+        // and what Android puts at the end, at another address each time, left less than that in one of six starts when x64 DLLs were there, too.
+        u64 low = ec_view() && type == MEM_IMAGE && !zero_bits ? 0x1000000000 : 0;
         if (g_wow_up && !zero_bits) {  // as in allocate(); the DLLs of ARM64 code are above
             low = type == MEM_IMAGE ? 1ull << 32 : 1ull << 31;
             if (type != MEM_IMAGE) lim = 1ull << 32;

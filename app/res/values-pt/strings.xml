@@ -105,6 +105,7 @@
     <string name="display_scale_custom_value">Escala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Suavizar a imagem com zoom</string>
     <string name="display_finger_draws">Um dedo desenha e arrasta, dois rolam</string>
+    <string name="display_touches">Tela sensível ao toque para os programas: eles recebem cada dedo diretamente (reinicie o programa)</string>
     <string name="display_smooth_zoom_about">Em tamanho real (1:1), a imagem é sempre nítida. Desative para ver os pixels nítidos, sem suavização, mesmo com zoom.</string>
     <string name="display_stretch">Esticar a imagem na tela inteira</string>
     <string name="display_stretch_about">Para jogos em baixa resolução, como 640 x 480, que senão deixam preto nos lados. As formas ficam mais largas.</string>

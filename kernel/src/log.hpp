@@ -17,6 +17,9 @@ void log_set_prefix(const char* prefix);
 // set. Errors are always written.
 bool log_details();
 
+// Whether what happens at this address is still worth a line, or has had so many already that they would fill the log (only where it has a limit).
+bool log_again(unsigned long long where);
+
 #define PN_INFO(...) do { if (::pn::g_verbose >= 1 && ::pn::log_details()) ::pn::logf(__VA_ARGS__); } while (0)
 #define PN_TRACE(...) do { if (::pn::g_verbose >= 2) ::pn::logf(__VA_ARGS__); } while (0)
 

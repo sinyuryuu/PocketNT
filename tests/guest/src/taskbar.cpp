@@ -36,6 +36,11 @@ int main() {
     const RECT room = work(), fits = place(large);
     const int cx = GetSystemMetrics(SM_CXSCREEN), cy = GetSystemMetrics(SM_CYSCREEN);
     for (int ours_first = 0; ours_first < 2; ++ours_first) {
+        if (!ours_first) {  // some have their window much later
+            ShowWindow(ours, SW_HIDE);
+            pump(6000);
+            printf("one without a window yet: ours hidden %s\n", IsWindowVisible(ours) ? "no" : "yes");
+        }
         HWND its = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"taskbar", L"", WS_POPUP | WS_VISIBLE, 0, 0, cx, 40, 0, 0, 0, 0);
         ShowWindow(ours, SW_HIDE);
         RECT beside = {0, 40, cx, cy}, all = {0, 0, cx, cy};

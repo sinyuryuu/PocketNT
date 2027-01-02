@@ -53,7 +53,7 @@ constexpr u32 TickCountMultiplier = 0x004, InterruptTime = 0x008, SystemTime = 0
               TimeZoneBias = 0x020, TimeZoneId = 0x240, ImageNumberLow = 0x02C, ImageNumberHigh = 0x02E, NtSystemRoot = 0x030, NtBuildNumber = 0x260,
               NtProductType = 0x264, ProductTypeIsValid = 0x268, NativeProcessorArchitecture = 0x26A,
               NtMajorVersion = 0x26C, NtMinorVersion = 0x270, ProcessorFeatures = 0x274, SuiteMask = 0x2D0, SharedDataFlags = 0x2F0,
-              ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
+              MitigationPolicies = 0x2D5, ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
               Cookie = 0x330, TimeUpdateLock = 0x340, BaselineSystemTimeQpc = 0x348, BaselineInterruptTimeQpc = 0x350, QpcSystemTimeIncrement = 0x358,
               QpcInterruptTimeIncrement = 0x360, QpcSystemTimeIncrementShift = 0x368, QpcInterruptTimeIncrementShift = 0x369, UnparkedProcessorCount = 0x36A, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
               QpcBypassEnabled = 0x3C6, QpcShift = 0x3C7;
@@ -265,6 +265,9 @@ static void setup_kusd() {
     // DbgMultiSessionSku. Without it the User Manager service waits for something that never comes, and after 300 s it ends itself.
     *reinterpret_cast<u32*>(k + kusd::SharedDataFlags) = 0x100;
     *reinterpret_cast<u32*>(k + kusd::ActiveConsoleId) = 1;
+    // NXSupportPolicy 2, OptIn, as Windows has it: data execution prevention for the programs that say NX_COMPAT. With 0, AlwaysOff,
+    // a 32-bit program without NX_COMPAT made its ProcessExecuteFlags permanent as it started (tests/guest/dep).
+    k[kusd::MitigationPolicies] = 2;
     // Spin-wait backoff divides by this; Windows measures it at boot.
     *reinterpret_cast<u16*>(k + kusd::CyclesPerYield) = 10;
     *reinterpret_cast<u32*>(k + kusd::NumberOfPhysicalPages) =
@@ -760,6 +763,11 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         auto other = open_image_section(dos_to_nt(spec.image), s);
         if (other && other->img.machine == IMAGE_FILE_MACHINE_AMD64) exe = other;
         else g_ec = false;
+    }
+    // .NET code for any processor is ours, unless whoever starts it names another: start /machine amd64, or x86.
+    if (exe && exe->img.il_only && !exe->img.prefers_x86) {
+        if (spec.machine == IMAGE_FILE_MACHINE_AMD64 && x64_allowed()) g_ec = true;
+        if (spec.machine == IMAGE_FILE_MACHINE_I386 && x86_allowed()) exe->img.prefers_x86 = true;
     }
 #endif
     if (exe && x86_allowed()) g_wow = exe->img.x86();

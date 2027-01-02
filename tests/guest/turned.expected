@@ -9,8 +9,8 @@ Start between round corners on 352x871: open, 12 from the left, 12 from the righ
 a menu of the taskbar is open: 1, and after a turn: 0
 the open windows on 915x368: open, 337 from the left, 338 from the right, 157 from below
 the open windows on 412x871: open, 86 from the left, 86 from the right, 409 from below
-the hidden icons on 412x871: open, 183 from the left, 173 from the right, 12 from below
-the hidden icons on 915x368: open, 686 from the left, 173 from the right, 12 from below
+the hidden icons on 412x871: open, over the arrow: 1, 12 from below
+the hidden icons on 915x368: open, over the arrow: 1, 12 from below
 a notification on 915x368: open, 543 from the left, 12 from the right, 12 from below
 a notification on 412x871: open, 40 from the left, 12 from the right, 12 from below
 a notification with another scale on 915x346: open, 357 from the left, 18 from the right, 18 from below

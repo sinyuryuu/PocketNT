@@ -493,6 +493,9 @@ void init_device() {
         log("[gpu] unpacks%s%s%s itself", g_decode_bc ? " BC1-3" : "", g_decode_rgtc ? " BC4-5" : "", g_decode_bptc ? " BC6-7" : "");
     if (tell && g_astc_bc1) log("[gpu] has BC1 as ASTC");
     if (tell && g_no_d24) log("[gpu] depth of 24 bits is of 32");
+    // Direct3D 11.0 asks that every SNORM format be a render target with blending, and the runtime makes no device without them.
+    // Maleoon has no colour attachment for them at all (and draws wrong to them when told to): they are reported as targets anyway.
+    bool fake_snorm = false;
     for (u32 i = 1; i < 132; ++i) {
         Format x = format_of(i);
         u8 r = 0;
@@ -504,6 +507,8 @@ void init_device() {
         if (o & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) r |= Filtered;
         if (o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) r |= Target;
         if (o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT) r |= Blendable;
+        if (i == 13 || i == 31 || i == 37 || i == 51 || i == 58 || i == 63)
+            if (g_props.vendorID == 0x19E5 && !(o & VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT)) r |= Target | Blendable, fake_snorm = true;
         if (o & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) r |= Storage;
         if (d.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) r |= Depth;
         if (p.bufferFeatures & VK_FORMAT_FEATURE_VERTEX_BUFFER_BIT) r |= Vertex;
@@ -513,6 +518,7 @@ void init_device() {
         g_header->formats[i] = r;
         if (x.block > 1 && !(r & Sampled)) log("[gpu] block format %u is missing", i);
     }
+    if (tell && fake_snorm) log("[gpu] SNORM is called a target, though drawing to it is wrong");
     auto s = g_props.limits.framebufferColorSampleCounts & g_props.limits.framebufferDepthSampleCounts;
     g_header->max_samples = s & 0xE;
     g_header->level_11_1 = g_can.logicOp && g_can.fragmentStoresAndAtomics;
@@ -4284,6 +4290,7 @@ void run(const Command* c) {
         Image* im = g_images.get(k.image);
         if (!im) break;
         bool up = c->op == Op::ImageUpload;
+        holds_copy(*im);
         outside();
         if (im->format.decode) {
             if (im->format.decode == 8) transfer_padded(k, *im, up), g_dirty = true;

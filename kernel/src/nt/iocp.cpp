@@ -46,6 +46,7 @@ struct IoCompletion : Object {
     bool told = false;  // it has, and has not looked yet
     bool ports = false;    // messages of ports come here, or did
     bool looking = false;  // the thread at the door looks by itself now what came
+    bool closed = false;  // a handle to it was, and no other one has been seen since
     bool waitable() const override { return true; }
     bool signaled(Thread*) const override { return !queue.empty(); }
 };
@@ -346,7 +347,10 @@ NTSTATUS remove_packets(Call& c, IoCompletion& port, u64 out, u32 max, u32* got,
             result = st::THREAD_IS_TERMINATING;
             break;
         }
-        if (factory && factory->shutdown) {
+        // A pool's workers wait for its factory, and go on without a handle to the port: files and timers still send packets there.
+        // For the others it ends with the last handle. They look for one here, as it can be copied while it is closed.
+        if (!factory && port.closed) port.closed = !handles().holds(&port);
+        if (factory ? factory->shutdown : port.closed) {
             result = 0x80;  // STATUS_ABANDONED: the worker ends
             break;
         }
@@ -418,6 +422,13 @@ void iocp_for_ports(Object* port) { static_cast<IoCompletion*>(port)->ports = tr
 
 void iocp_forget(Object* port, u64 key) {
     std::erase_if(static_cast<IoCompletion*>(port)->queue, [&](const Packet& p) { return p.key == key && !p.tag; });
+}
+
+void iocp_closed(Object* port) {
+    auto& p = *static_cast<IoCompletion*>(port);
+    std::lock_guard lk(wait_mutex());
+    p.closed = true;
+    for (u32 n = p.waiters; n; --n) wake_port(p);  // each wakes one
 }
 
 // ---- I/O completion ports ------------------------------------------------------------------

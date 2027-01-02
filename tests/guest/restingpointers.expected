@@ -1,0 +1,150 @@
+plain, and plain 2 over it
+  it opens: plain left; plain 2 200
+  moved: plain 2 200
+  it closes: plain 200; plain 2 left
+  moved: plain 200
+plain, and other over it
+  it opens: plain left; other 200
+  moved: other 200
+  it closes: plain 200; other left
+  moved: plain 200
+plain, and pointer over it
+  it opens: plain left; pointer 200
+  moved: pointer 245/2002
+  it closes: plain 200; pointer left
+  moved: plain 200; pointer 24a/2002
+plain, and sink A over it
+  it opens: plain left; sink A 200
+  moved: sink A 245/2002
+  it closes: plain 200; sink A left
+  moved: plain 200; sink A 24a/2002
+pointer, and plain over it
+  it opens: plain 200
+  moved: plain 200; pointer 24a/2002
+  it closes: plain left; pointer 200
+  moved: pointer 245/2002
+pointer, and pointer 2 over it
+  it opens: pointer 2 200
+  moved: pointer 24a/2002; pointer 2 245/2002
+  it closes: pointer 200; pointer 2 left
+  moved: pointer 245/2002; pointer 2 24a/2002
+pointer, and sink A over it
+  it opens: sink A 200
+  moved: pointer 24a/2002; sink A 245/2002
+  it closes: pointer 200; sink A left
+  moved: pointer 245/2002; sink A 24a/2002
+sink A, and plain over it
+  it opens: plain 200
+  moved: plain 200; sink A 24a/2002
+  it closes: plain left; sink A 200
+  moved: sink A 245/2002
+sink A, and pointer over it
+  it opens: pointer 200
+  moved: pointer 245/2002; sink A 24a/2002
+  it closes: pointer left; sink A 200
+  moved: pointer 24a/2002; sink A 245/2002
+sink A, and sink B over it
+  it opens: sink B 200
+  moved: sink A 24a/2002; sink B 245/2002
+  it closes: sink A 200; sink B left
+  moved: sink A 245/2002; sink B 24a/2002
+sink A, and sink C over it
+  it opens: sink C 200
+  moved: sink A 24a/2002; sink C 245/2002
+  it closes: sink A 200; sink C left
+  moved: sink A 245/2002; sink C 24a/2002
+pointer, and pointer 2 over it after a click
+  clicked: pointer 246/2016 247/2002
+  it opens: pointer 2 200
+  moved: pointer 24a/2002; pointer 2 245/2002
+  it closes: pointer 200; pointer 2 left
+  moved: pointer 245/2002; pointer 2 24a/2002
+sink A, and sink B over it after a click
+  clicked: sink A 246/2016 247/2002
+  it opens: sink B 200
+  moved: sink A 24a/2002; sink B 245/2002
+  it closes: sink A 200; sink B left
+  moved: sink A 245/2002; sink B 24a/2002
+sink A, and sink C over it after a click
+  clicked: sink A 246/2016 247/2002
+  it opens: sink C 200
+  moved: sink A 24a/2002; sink C 245/2002
+  it closes: sink A 200; sink C left
+  moved: sink A 245/2002; sink C 24a/2002
+plain, held, and plain 2 over it
+  down: plain 201
+  it opens: plain 2 200
+  moved: plain 2 200
+  let go: plain 2 202
+  moved: plain 2 200
+pointer, held, and pointer 2 over it
+  down: pointer 246/2016
+  it opens: pointer 200
+  moved: pointer 245/2016
+  let go: pointer 247/2002
+  moved: pointer 24a/2002; pointer 2 245/2002
+pointer, held, and plain over it
+  down: pointer 246/2016
+  it opens: pointer 200
+  moved: pointer 245/2016
+  let go: pointer 247/2002
+  moved: plain 200; pointer 24a/2002
+sink A, held, and plain over it
+  down: sink A 246/2016
+  it opens: sink A 200
+  moved: sink A 245/2016
+  let go: sink A 247/2002
+  moved: plain 200; sink A 24a/2002
+sink A, held, and sink B over it
+  down: sink A 246/2016
+  it opens: sink A 200
+  moved: sink A 245/2016
+  let go: sink A 247/2002
+  moved: sink A 24a/2002; sink B 245/2002
+sink A, held, and sink C over it
+  down: sink A 246/2016
+  it opens: sink A 200
+  moved: sink A 245/2016
+  let go: sink A 247/2002
+  moved: sink A 24a/2002; sink C 245/2002
+plain, and put over plain 2
+  put there: plain left; plain 2 200
+  moved: plain 2 200
+  put back: plain 200; plain 2 left
+  put a little further: plain 200
+plain, and put over sink A
+  put there: plain left; sink A 200
+  moved: sink A 245/2002
+  put back: plain 200; sink A left
+  put a little further: plain 200
+pointer, and put over pointer 2
+  put there: pointer 2 200
+  moved: pointer 24a/2002; pointer 2 245/2002
+  put back: pointer 200; pointer 2 left
+  put a little further: pointer 200
+pointer, and put over sink A
+  put there: sink A 200
+  moved: pointer 24a/2002; sink A 245/2002
+  put back: pointer 200; sink A left
+  put a little further: pointer 200
+sink A, and put over plain
+  put there: plain 200
+  moved: plain 200; sink A 24a/2002
+  put back: plain left; sink A 200
+  put a little further: sink A 200
+sink A, and put over pointer
+  put there: pointer 200
+  moved: pointer 245/2002; sink A 24a/2002
+  put back: pointer left; sink A 200
+  put a little further: sink A 200
+sink A, and put over sink B
+  put there: sink B 200
+  moved: sink A 24a/2002; sink B 245/2002
+  put back: sink A 200; sink B left
+  put a little further: sink A 200
+sink A, and put over sink C
+  put there: sink C 200
+  moved: sink A 24a/2002; sink C 245/2002
+  put back: sink A 200; sink C left
+  put a little further: sink A 200
+[exit 0]

@@ -1,0 +1,109 @@
+a sink: 00000000
+the other window: the other window is active, the other window has the focus
+  the other window: 201
+what the sink takes: the window is active, the window has the focus
+  a hook: the window is to be active, by the mouse 0
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 1, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+the other window: the other window is active, the other window has the focus
+  the other window: WM_MOUSEACTIVATE of the other window, hit 1, message 201
+  a hook: the other window is to be active, by the mouse 1
+  the window: WM_NCACTIVATE 0
+  the window: WM_ACTIVATE 0, the other window
+  the other window: WM_NCACTIVATE 1
+  the other window: WM_ACTIVATE 2, the window
+  a hook: the other window is to have the focus
+  the other window: WM_SETFOCUS from the window
+  the other window: 201
+the window beside that: the window is active, the window has the focus
+  the window: WM_PARENTNOTIFY 201
+  its child: WM_MOUSEACTIVATE of the window, hit 1, message 201
+  the window: WM_MOUSEACTIVATE of the window, hit 1, message 201
+  a hook: the window is to be active, by the mouse 1
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 2, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+  its child: 201
+the other window: the other window is active, the other window has the focus
+  the other window: WM_MOUSEACTIVATE of the other window, hit 1, message 201
+  a hook: the other window is to be active, by the mouse 1
+  the window: WM_NCACTIVATE 0
+  the window: WM_ACTIVATE 0, the other window
+  the other window: WM_NCACTIVATE 1
+  the other window: WM_ACTIVATE 2, the window
+  a hook: the other window is to have the focus
+  the other window: WM_SETFOCUS from the window
+  the other window: 201
+the sink, the right button: the window is active, the window has the focus
+  a hook: the window is to be active, by the mouse 0
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 1, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+the other window, the right button: the other window is active, the other window has the focus
+  the other window: WM_MOUSEACTIVATE of the other window, hit 1, message 204
+  a hook: the other window is to be active, by the mouse 1
+  the window: WM_NCACTIVATE 0
+  the window: WM_ACTIVATE 0, the other window
+  the other window: WM_NCACTIVATE 1
+  the other window: WM_ACTIVATE 2, the window
+  a hook: the other window is to have the focus
+  the other window: WM_SETFOCUS from the window
+  the other window: 204
+the sink, the middle button: the window is active, the window has the focus
+  a hook: the window is to be active, by the mouse 0
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 1, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+the child has the focus: the window is active, its child has the focus
+  a hook: its child is to have the focus
+  its child: WM_SETFOCUS from the window
+the other window: the other window is active, the other window has the focus
+  the other window: WM_MOUSEACTIVATE of the other window, hit 1, message 201
+  a hook: the other window is to be active, by the mouse 1
+  the window: WM_NCACTIVATE 0
+  the window: WM_ACTIVATE 0, the other window
+  the other window: WM_NCACTIVATE 1
+  the other window: WM_ACTIVATE 2, the window
+  a hook: the other window is to have the focus
+  the other window: WM_SETFOCUS from its child
+  the other window: 201
+the sink: the window is active, the window has the focus
+  a hook: the window is to be active, by the mouse 0
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 1, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+the other window: the other window is active, the other window has the focus
+  the other window: WM_MOUSEACTIVATE of the other window, hit 1, message 201
+  a hook: the other window is to be active, by the mouse 1
+  the window: WM_NCACTIVATE 0
+  the window: WM_ACTIVATE 0, the other window
+  the other window: WM_NCACTIVATE 1
+  the other window: WM_ACTIVATE 2, the window
+  a hook: the other window is to have the focus
+  the other window: WM_SETFOCUS from the window
+  the other window: 201
+the sink of a window that does not want it: the window is active, the window has the focus
+  a hook: the window is to be active, by the mouse 0
+  the other window: WM_NCACTIVATE 0
+  the other window: WM_ACTIVATE 0, the window
+  the window: WM_NCACTIVATE 1
+  the window: WM_ACTIVATE 1, the other window
+  a hook: the window is to have the focus
+  the window: WM_SETFOCUS from the other window
+[exit 0]

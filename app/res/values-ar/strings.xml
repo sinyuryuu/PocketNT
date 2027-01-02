@@ -107,6 +107,7 @@
     <string name="display_scale_custom_value">الحجم: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">تنعيم الصورة عند التكبير</string>
     <string name="display_finger_draws">إصبع واحد يرسم ويسحب، وإصبعان للتمرير</string>
+    <string name="display_touches">شاشة لمس للبرامج: تتلقى كل إصبع بنفسها (أعد تشغيل البرنامج)</string>
     <string name="display_smooth_zoom_about">العرض بالحجم الأصلي (1:1) واضح دائماً. أوقف هذا الخيار لتبقى حواف النقاط حادة حتى عند التكبير.</string>
     <string name="display_stretch">تمديد الصورة على الشاشة كلها</string>
     <string name="display_stretch_about">للألعاب بدقة صغيرة مثل 640 x 480، التي تترك سوادا على الجانبين. تبدو الأشكال أعرض.</string>

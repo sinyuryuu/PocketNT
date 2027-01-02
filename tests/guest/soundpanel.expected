@@ -1,0 +1,20 @@
+AudioEndpointBuilder: runs
+Audiosrv: runs
+states 1000000f: 00000000, some
+states f000000f: 00000000, some
+states 10000000: 00000000, none
+states 0800000f: 80070057, none
+states 0000001f: 80070057, none
+states 00000000: 80070057, none
+speakers: 00000000
+  state: 00000000, active
+  the other: 00000000, 0
+  the same object
+microphone: 00000000
+  state: 00000000, active
+  the other: 00000000, 0
+  the same object
+playing: a device
+recording: a device
+exit code 0
+[exit 0]

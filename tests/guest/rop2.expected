@@ -1,0 +1,63 @@
+at first: 13
+R2_BLACK: line 000000, inside 000000
+R2_NOTMERGEPEN: line 004ba9, inside 004ba9
+R2_MASKNOTPEN: line 003456, inside 003456
+R2_NOTCOPYPEN: line 007fff, inside 007fff
+R2_MASKPENNOT: line ed8000, inside ed8000
+R2_NOT: line edcba9, inside edcba9
+R2_XORPEN: line edb456, inside edb456
+R2_NOTMASKPEN: line edffff, inside edffff
+R2_MASKPEN: line 120000, inside 120000
+R2_NOTXORPEN: line 124ba9, inside 124ba9
+R2_NOP: line 123456, inside 123456
+R2_MERGENOTPEN: line 127fff, inside 127fff
+R2_COPYPEN: line ff8000, inside ff8000
+R2_MERGEPENNOT: line ffcba9, inside ffcba9
+R2_MERGEPEN: line ffb456, inside ffb456
+R2_WHITE: line ffffff, inside ffffff
+thin: 24 of 24 shapes drawn, 0 pixels left after the second time
+wide: 24 of 24 shapes drawn, 0 pixels left after the second time
+dashed: 24 of 24 shapes drawn, 0 pixels left after the second time
+thin and filled: 24 of 24 shapes drawn, 0 pixels left after the second time
+wide and filled: 24 of 24 shapes drawn, 0 pixels left after the second time
+thin and hatched: 24 of 24 shapes drawn, 0 pixels left after the second time
+no pen: 12 of 12 shapes drawn, 0 pixels left after the second time
+Polyline, pen of 1: 0 pixels differ from R2_COPYPEN's
+PolylineTo, pen of 1: 0 pixels differ from R2_COPYPEN's
+PolyBezier, pen of 1: 0 pixels differ from R2_COPYPEN's
+Rectangle, pen of 1: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+Ellipse, pen of 1: over the inside goes of the outline about half; otherwise wrong: none or a few
+RoundRect, pen of 1: over the inside goes of the outline about half; otherwise wrong: none or a few
+Polygon, pen of 1: over the inside goes of the outline about half; otherwise wrong: none or a few
+lines with a pen of 1: where they cross 123456, where they join edb456
+Polyline, pen of 2: 0 pixels differ from R2_COPYPEN's
+PolylineTo, pen of 2: 0 pixels differ from R2_COPYPEN's
+PolyBezier, pen of 2: 0 pixels differ from R2_COPYPEN's
+Rectangle, pen of 2: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+Ellipse, pen of 2: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+RoundRect, pen of 2: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+Polygon, pen of 2: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+lines with a pen of 2: where they cross edb456, where they join edb456
+Polyline, pen of 5: 0 pixels differ from R2_COPYPEN's
+PolylineTo, pen of 5: 0 pixels differ from R2_COPYPEN's
+PolyBezier, pen of 5: 0 pixels differ from R2_COPYPEN's
+Rectangle, pen of 5: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+Ellipse, pen of 5: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+RoundRect, pen of 5: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+Polygon, pen of 5: over the inside goes of the outline none or a few; otherwise wrong: none or a few
+lines with a pen of 5: where they cross edb456, where they join edb456
+Ellipse: brush, then pen: about half; pen, then brush: none or a few
+RoundRect: brush, then pen: about half; pen, then brush: none or a few
+Polygon: brush, then pen: about half; pen, then brush: none or a few
+a frame without a brush: side edcba9, corner edcba9, inside 123456
+neither pen nor brush: 123456 123456
+clipped: within edcba9, outside 123456
+after RestoreDC: mode 6, 123456 edcba9
+PatBlt and FillRect have no mix mode: 0040ff ff8000
+monochrome, R2_NOT: 2048, 2024, 2048
+monochrome, R2_XORPEN in white: 2048, 2024, 2048
+monochrome, R2_XORPEN in black: 2048, 2048, 2048
+monochrome, R2_XORPEN in light grey: 2048, 2048, 2048
+monochrome, R2_NOTXORPEN in black: 2048, 2024, 2048
+modes before: 10 16
+[exit 0]
