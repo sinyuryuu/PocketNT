@@ -6,6 +6,7 @@
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "blend.hpp"
+#include "dcomp.hpp"
 #include "draw.hpp"
 #include "window.hpp"
 
@@ -50,6 +51,10 @@ void damage(const Rect& r0) {
     bool first = s.dirty.empty();
     s.dirty = unite(s.dirty, r);
     if (first) s.ev.notify_all();
+    s.changed_at[s.changed.seq % std::size(s.changed_at)] = r;
+    if (s.looked_behind) s.changed.notify_all();
+    else ++s.changed.seq;
+    windows_changed();
     ++s.changes;
     if (now_ms() < s.captured_until) s.captured.notify_all();
 }

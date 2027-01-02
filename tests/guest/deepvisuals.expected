@@ -1,0 +1,15 @@
+as it is: 60,60 to 99,99, 0080ff
+by 60: 70,60 to 89,99, 0080ff
+  and the parent back: 75,60 to 84,99, 0080ff
+nearer: 60,60 to 99,99, 0080ff
+  and the parent has depth: 60,60 to 99,99, 0080ff
+only the parent has depth: 60,60 to 99,99, 0080ff
+by 60, and the parent has depth: 70,60 to 89,99, 0080ff
+not seen from behind: by 60: 70,60 to 89,99, 0080ff
+  by 120: nothing
+  by 180: nothing
+  the parent by 180: 60,60 to 99,99, 0080ff
+  both by 180: nothing
+the parent says so: by 180: nothing
+  the parent by 180: 60,60 to 99,99, 0080ff
+[exit 0]

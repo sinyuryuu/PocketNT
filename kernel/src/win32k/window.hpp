@@ -91,6 +91,7 @@ struct Window {
     bool nc_active = false;    // the caption shows the window as active
     bool dark = false;         // the program wants a dark caption
     bool still = false;        // and no motion when it opens, closes or changes its size (DWMWA_TRANSITIONS_FORCEDISABLED)
+    bool looks_behind = false;  // DWMWA_USE_HOSTBACKDROPBRUSH: a brush in it may show what is behind it
     bool bar_own = false;      // it paints its menu bar itself, see menu_bar_by_program
     bool bar_asked = false;    // it is painting it
     bool dark_bars = false;    // scroll bars, see match_scroll_bars
@@ -238,6 +239,14 @@ void set_window_text(Window* w, const std::u16string& s);
 
 // ---- messages (message.cpp) ---------------------------------------------------------------
 
+// Where an input sink of DirectComposition is: the window that hears of its input, and from the visual that has it to the screen,
+// {a, b, p, c, d, q, x, y, r}: a point (X, Y) there is (a X + c Y + x, b X + d Y + y) / (p X + q Y + r).
+struct SinkPlace {
+    u64 hwnd = 0;
+    float to_screen[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+};
+bool input_sink_at(Window* w, i32 x, i32 y, SinkPlace& out);  // dcomp.cpp; for a window of this process
+
 struct Msg {
     u64 hwnd = 0;
     u32 message = 0;
@@ -246,6 +255,7 @@ struct Msg {
     i32 x = 0, y = 0;
     bool raw = false;  // a mouse event whose window part (hit test) is still to be asked
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)
+    SinkPlace sink = {};  // the mouse over what an input sink takes
 };
 
 struct Timer {
@@ -318,6 +328,7 @@ struct Queue {
     u64 track_hwnd = 0, hover_due = 0;
     u32 track_flags = 0, hover_time = 400;
     i32 cursor_count = 0;
+    u64 cursor = 0;  // the last one it has set
     u64 cti = 0;  // CLIENTTHREADINFO
     void notify(u32 bits);
 };
@@ -405,6 +416,8 @@ void damage(Window* w);  // the whole top-level window
 // What DirectComposition shows on top of w and the windows in it, within r of the screen; `to` has the pixel at left, top in its corner.
 void lay_over(Window* w, const Rect& r, u32* to, i32 pitch, i32 left, i32 top);
 bool window_picture(Window* w, const Rect& at, u32* to, bool whole);  // all of w within `at`, a part of the screen
+// What the screen shows at r below a window. The pixels have the screen's size, and only those at r are set.
+void compose_below(Window* w, const Rect& r, u32* pixels);
 // Where a window can draw: its rectangle or client area, less what covers it.
 std::vector<Rect> window_extent(Window* w);  // on the screen: all of it, or what its shape leaves
 bool in_window(Window* w, i32 x, i32 y);     // whether that point of the screen belongs to it, by its shape too
@@ -523,6 +536,9 @@ struct Input {
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
     u64 over = 0;        // the window the pointer was last on
+    SinkPlace sink;          // and the input sink, if there is one
+    u32 sink_flags = 0;      // POINTER_MESSAGE_FLAG_* as that last heard of them
+    bool sink_held = false;  // a button went down there, and it has the mouse until none is down
     u64 under = 0, layout = 0;  // the topmost one there, and layout_generation, when look_under_mouse last looked
     bool alt_alone = false;  // Alt went down and nothing else since
     bool win_alone = false;  // the same for the Windows key
@@ -566,6 +582,8 @@ void raw_pad_came(int i, bool there);
 void raw_gone(u32 pid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
+void leave_sink(u64 now = 0);  // the same for an input sink
+void pointer_unhandled(Window* w);  // DefWindowProc: what an input sink has heard becomes a message of the mouse
 void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
 void look_under_mouse();
 
@@ -649,6 +667,11 @@ struct Display {
     u64 scroll_by = 0;   // the same for all that scrolled or paint since the last picture: that comes then at the latest
     ShmEvent ev;
     u64 background = 0, background_size = 0;  // the desktop's own pixels
+    // For windows that show something of what is behind them, in any program: how many parts of the screen have changed by now, and
+    // the last ones, each where its number says.
+    ShmEvent changed;
+    Rect changed_at[16];
+    bool looked_behind = false;  // there is such a window, or was
     u32 views = 0;   // how many windows are in views of their own
     u64 front = 0;   // the one that has the input, 0: the desktop
     u32 keyboard_notice = 0;  // KLID to show after a keyboard shortcut, under the user lock
@@ -751,6 +774,7 @@ bool set_screen_mode(const ScreenMode* mode);  // for this process, until it end
 void mode_gone(u32 pid);
 void own_screen(i32 w, i32 h, u32 dpi = 0);  // the screen's own size is this now
 void fill_screen_metrics(u64 psi);  // sysparams.cpp
+bool transparency_effects();
 void screen_in_monitor();           // shared.cpp
 bool main_window(Window* w);        // one a taskbar would list
 u64 view_of(Window* w);             // the window whose view shows this one, 0: the desktop does

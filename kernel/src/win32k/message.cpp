@@ -19,10 +19,54 @@ namespace pn::win32k {
 // with the delivered message even if the mouse has moved since then.
 static thread_local bool pointer_enabled;
 static thread_local Msg pointer_message;
-NTSYS(NtUserGetPointerDeviceRects) {
+static thread_local u32 pointer_frame;
+static thread_local u64 pointer_counter;
+static thread_local bool pointer_promoted;  // what it went down with has become a message of the mouse: it is not the primary one until it is up
+// The hooks do not hear of these.
+static bool of_pointer(const Msg& m) { return m.message >= 0x241 && m.message <= 0x24F; }
+// Which message of a pointer that of the mouse is: it goes down with the first button and up with the last one.
+static u32 pointer_id(const Msg& m) {
+    const u32 held = m.sink.hwnd ? m.wParam & 0x73 : 0;  // MK_* of the buttons, with what this message says; others hear of the left one alone
+    switch (m.message) {
+    case 0x201: case 0x203: case 0x204: case 0x206: case 0x207: case 0x209: case 0x20B: case 0x20D: return held & (held - 1) ? 0x245 : 0x246;
+    case 0x202: case 0x205: case 0x208: case 0x20C: return held ? 0x245 : 0x247;
+    case 0x20A: return 0x24E;
+    case 0x20E: return 0x24F;
+    default: return 0x245;
+    }
+}
+static u32 pointer_flags(const Msg& m) {
+    static constexpr u32 kButtons[][2] = {{1, 0x10}, {2, 0x20}, {0x10, 0x40}, {0x20, 0x80}, {0x40, 0x100}};
+    u32 flags = (pointer_promoted ? 2 : 0x2002) | (m.sink.hwnd ? 0x400000 /*POINTER_FLAG_HASTRANSFORM*/ : 0);
+    for (auto& [key, flag] : kButtons)
+        if (m.wParam & key) flags |= flag | 4;
+    switch (pointer_id(m)) {
+    case 0x246: return flags | 0x10000;
+    case 0x247: return flags | 0x40000;
+    case 0x24E: return flags | 0x80000;
+    case 0x24F: return flags | 0x100000;
+    default: return flags | 0x20000;
+    }
+}
+static u32 pointer_change(const Msg& m) {  // POINTER_BUTTON_CHANGE_TYPE
+    switch (m.message) {
+    case 0x201: case 0x203: return 1;
+    case 0x202: return 2;
+    case 0x204: case 0x206: return 3;
+    case 0x205: return 4;
+    case 0x207: case 0x209: return 5;
+    case 0x208: return 6;
+    case 0x20B: case 0x20D: return m.wParam >> 16 == 1 ? 7 : 9;
+    case 0x20C: return m.wParam >> 16 == 1 ? 8 : 10;
+    default: return 0;
+    }
+}
+static i32 himetric_of(i32 pixels) { return pixels * 2540 / 96; }  // how large the screen is, in hundredths of a millimeter
+NTSYS(NtUserGetPointerDeviceRects) {  // (device, its rectangle in those, the one on the screen)
     auto& vm = AddressSpace::get();
     if (c.arg(0) != ~0ull || !vm.writable(c.arg(1), sizeof(Rect)) || !vm.writable(c.arg(2), sizeof(Rect))) return 0;
-    *gp<Rect>(c.arg(1)) = *gp<Rect>(c.arg(2)) = {0,0,screen_w(),screen_h()};
+    *gp<Rect>(c.arg(1)) = {0,0,himetric_of(screen_w()),himetric_of(screen_h())};
+    *gp<Rect>(c.arg(2)) = {0,0,screen_w(),screen_h()};
     return 1;
 }
 NTSYS(NtUserGetPointerInfoList) {
@@ -31,8 +75,7 @@ NTSYS(NtUserGetPointerInfoList) {
         c.arg32(4) != 96 || !vm.writable(c.arg(5), sizeof(u32)) || !vm.writable(c.arg(6), sizeof(u32))) return 0;
     // The native win32u entry takes the 96-byte layout. A differently sized
     // caller was rejected above; never infer its pointer width from the process.
-    auto& m = pointer_message;
-    bool down = m.message == 0x201 || m.message == 0x203, up = m.message == 0x202;
+    const Msg& m = pointer_message;
     struct Info {
         u32 type,id,frame,flags;
         u64 device,hwnd;
@@ -46,11 +89,32 @@ NTSYS(NtUserGetPointerInfoList) {
     *gp<u32>(c.arg(5)) = *gp<u32>(c.arg(6)) = 1;
     if (!c.arg(7)) return 1;
     if (!space || !vm.writable(c.arg(7), sizeof(Info))) return 0;
-    const bool pressed = down || (!up && (m.wParam & 1));
-    const Info sample{4,1,m.time,0x2002u | (pressed ? 0x14u : 0) | (down ? 0x10000u : up ? 0x40000u : 0x20000u),
-        ~0ull,m.hwnd,m.x,m.y,0,0,m.x,m.y,0,0,m.time,1,0,u32(m.wParam),0,down?1u:up?2u:0u,0};
+    auto himetric = [](i32 v, i32 all) { return i32(std::lround(double(v) * himetric_of(all) / all)); };
+    const i32 hx = himetric(m.x, screen_w()), hy = himetric(m.y, screen_h());
+    const Info sample{4,1,pointer_frame,pointer_flags(m),
+        ~0ull,m.hwnd,m.x,m.y,hx,hy,m.x,m.y,hx,hy,m.time,1,m.message == 0x20A || m.message == 0x20E ? u32(i32(i16(m.wParam >> 16))) : 0,
+        u32(m.wParam & 0xFFFF),pointer_counter,pointer_change(m),0};
     std::memcpy(gp<void>(c.arg(7)), &sample, sizeof(sample));
     return 1;
+}
+// NtUserGetPointerInputTransform(id, how many, 4x4 matrices out): from where an input sink is to the screen. Only its input has one.
+NTSYS(NtUserGetPointerInputTransform) {
+    if (!pointer_message.sink.hwnd || c.arg32(0) != 1 || c.arg32(1) != 1 || !AddressSpace::get().writable(c.arg(2), 64)) return set_last_error(c, 87), 0;
+    const float* m = pointer_message.sink.to_screen;
+    const float all[16] = {m[0], m[1], 0, m[2], m[3], m[4], 0, m[5], 0, 0, 1, 0, m[6], m[7], 0, m[8]};
+    std::memcpy(gp<void>(c.arg(2)), all, sizeof all);
+    return 1;
+}
+NTSYS(NtUserGetPointerType) {  // (id, POINTER_INPUT_TYPE* out)
+    if (!pointer_message.hwnd || c.arg32(0) != 1 || !AddressSpace::get().writable(c.arg(1), 4)) return set_last_error(c, 87), 0;
+    *gp<u32>(c.arg(1)) = 4;  // PT_MOUSE
+    return 1;
+}
+void pointer_unhandled(Window* w) {
+    const Msg& m = pointer_message;
+    if (m.sink.hwnd != w->hwnd) return;
+    if (pointer_id(m) == 0x246) pointer_promoted = true;
+    post_message(w, m.message, m.wParam, m.lParam);
 }
 NTSYS(NtUserEnableMouseInPointerForThread) {  // takes nothing: it is for good
     pointer_enabled = true;
@@ -874,6 +938,47 @@ void touch_does(Window* w, u64 hit, i32 x, i32 y) {
     display().ev.notify_all();
 }
 
+// What an input sink takes goes to its window, in the thread of that. No other window hears of it, nor is asked. From a press on all
+// goes there, until the last button is up.
+bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
+    Input& in = input_state();
+    const bool wheel = m.message == 0x20A || m.message == 0x20E;
+    const u32 held = m.wParam & 0x73;
+    if (in.sink_held && !held && m.message == 0x200) in.sink_held = false;  // where it was let go, nobody said
+    if (in.sink_held && window(in.sink.hwnd)) {
+        m.sink = in.sink;
+    } else if (!input_sink_at(w, m.x, m.y, m.sink) || !window(m.sink.hwnd)) {
+        if (!wheel) leave_sink();
+        return false;
+    }
+    if (!wheel && !in.sink_held) {
+        leave_sink(m.sink.hwnd);
+        if (held && m.message != 0x200) {
+            in.sink = m.sink, in.sink_held = true;
+            Window* t = w->top();
+            if (!(t->exstyle() & 0x08000000 /*WS_EX_NOACTIVATE*/) && (q.active != t->hwnd || foreground_thread() != q.tid)) activate(&c, t, true);
+        }
+    }
+    Window* to = window(m.sink.hwnd);
+    if (!to) return true;
+    Queue& o = queue_of(to->tid);
+    if (!wheel) {
+        check_leave(m.x, m.y, to);
+        if (in.sink.hwnd != to->hwnd && o.cursor) in.cursor = o.cursor;
+        in.sink = m.sink;
+        if (!held) in.sink_held = false;
+        if (m.message == 0x200) touch_does(to, 1, m.x, m.y);
+    }
+    m.raw = false;
+    m.hwnd = to->hwnd;
+    m.lParam = wheel ? u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16)
+                     : u64(u32(client_x(to, m.x)) & 0xFFFF) | (u64(u32(m.y - to->client().top) & 0xFFFF) << 16);
+    if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && o.input.back().sink.hwnd == to->hwnd) o.input.back() = m;
+    else o.input.push_back(m);
+    o.notify(m.message == 0x200 ? 0x2 : 0x4);
+    return true;
+}
+
 // The window of a mouse event, and what part of it: asks the windows (WM_NCHITTEST), has a
 // click activate the window, sets the cursor. False when the event goes nowhere.
 bool resolve_mouse(Call& c, Queue& q, Msg& m) {
@@ -881,6 +986,8 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
     if (m.still && (m.x != input_state().x || m.y != input_state().y)) return false;  // the mouse has moved since, and that was told
     Window* w = q.capture ? window(q.capture) : window_from_point(m.x, m.y);
     bool captured = q.capture && w;
+    if (captured) input_state().sink_held = false;
+    else if (Window* s = input_state().sink_held ? window(input_state().sink.hwnd) : nullptr) w = s;
     if (!w) return false;
     if (w->tid != q.tid) {
         if (Queue* o = find_queue(w->tid)) {
@@ -891,6 +998,7 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
         }
         return false;
     }
+    if (!captured && enabled(w) && give_to_sink(c, q, m, w)) return false;
     const u64 side = m.message == 0x20B || m.message == 0x20C ? m.wParam & 0xFFFF0000 : 0;  // which of the two buttons there
     bool down = m.message == 0x201 || m.message == 0x204 || m.message == 0x207 || m.message == 0x20B;
     u64 point = u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16);
@@ -993,9 +1101,9 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
 
 // The queue and hooks keep raw mouse IDs. Filter the app-facing message by
 // its delivered ID without mutating a queued event (in particular on a peek).
-static u32 delivery_id(u32 msg, bool promote) {
-    if (!promote || msg < 0x200 || msg > 0x203) return msg;
-    return msg == 0x200 ? 0x245 : msg == 0x202 ? 0x247 : 0x246;
+static u32 delivery_id(const Msg& m, bool promote) {
+    if (!promote || m.message < 0x200 || m.message > (m.sink.hwnd ? 0x20E : 0x203)) return m.message;
+    return pointer_id(m);
 }
 
 bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m, bool to_client) {
@@ -1003,7 +1111,7 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
     for (size_t i = 0; i < q.input.size();) {
         if (q.input[i].raw) {
             if (!in_range(lo, hi, 0x200, 0x20E) && !in_range(lo, hi, 0xA0, 0xAD) &&
-                !(promote && in_range(lo, hi, 0x245, 0x247))) {
+                !(promote && in_range(lo, hi, 0x245, 0x24F))) {
                 ++i;
                 continue;
             }
@@ -1017,8 +1125,20 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
             i = std::min(i, q.input.size());
             q.input.insert(q.input.begin() + static_cast<ptrdiff_t>(i), r);
         }
+        if (const Msg one = q.input[i]; (one.message == 0x20A || one.message == 0x20E) && !one.sink.hwnd && !q.capture) {  // the wheel
+            Window* w = window(one.hwnd);
+            SinkPlace at;
+            if (w && enabled(w) && (input_state().sink_held || input_sink_at(w, one.x, one.y, at))) {
+                q.input.erase(q.input.begin() + static_cast<ptrdiff_t>(i));
+                if (give_to_sink(c, q, one, w)) {
+                    i = 0;
+                    continue;
+                }
+                q.input.insert(q.input.begin() + static_cast<ptrdiff_t>(std::min(i, q.input.size())), one);
+            }
+        }
         Msg delivered = q.input[i];
-        delivered.message = delivery_id(delivered.message, promote);
+        delivered.message = delivery_id(delivered, promote);
         if (!filter_ok(delivered, hwnd, lo, hi)) {
             ++i;
             continue;
@@ -1080,11 +1200,14 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
         // Promote only on delivery to the application. Internal tracking loops
         // (move/size, caption buttons, menus) need WM_LBUTTONUP to drop capture.
         if (delivered.message != whole.message) {
+            if (remove) {
+                ++pointer_frame, pointer_counter = performance_counter();
+                if (pointer_id(pointer_message) == 0x247 || pointer_id(m) == 0x246) pointer_promoted = false;
+            }
             pointer_message = m;
-            bool down = m.message == 0x201 || m.message == 0x203;
-            unsigned flags = 0x2002 | ((m.wParam & 1) || down ? 0x14 : 0);
+            if (Input& in = input_state(); m.sink.hwnd && m.sink.hwnd == in.sink.hwnd) in.sink_flags = pointer_flags(m) & 0xFFFF;
             m.message = delivered.message;
-            m.wParam = (flags << 16) | 1;
+            m.wParam = (m.message >= 0x24E ? m.wParam >> 16 & 0xFFFF : pointer_flags(m) & 0xFFFF) << 16 | 1;
             m.lParam = (u32(m.y) << 16) | u16(m.x);
         }
         return true;
@@ -1105,7 +1228,7 @@ bool next_message(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg&
         u32 bits = ~0u;
         if (!among(0x100, 0x109)) bits &= ~1u;                         // QS_KEY
         if (!among(0x200, 0x20E) && !among(0xA0, 0xAD) &&
-            !(to_client && pointer_enabled && among(0x245, 0x247))) bits &= ~6u;  // QS_MOUSE
+            !(to_client && pointer_enabled && among(0x245, 0x24F))) bits &= ~6u;  // QS_MOUSE
         if (!among(0x113, 0x118)) bits &= ~QS_TIMER;
         if (!among(0x0F, 0x0F)) bits &= ~QS_PAINT;
         looked_at(q, bits);
@@ -1256,7 +1379,7 @@ static u64 get_message(Call& c, u64 msg, u64 hwnd, u32 lo, u32 hi) {
     PN_TRACE("    message %x (%llx, %llx) for %llx", m.message, (unsigned long long)m.wParam, (unsigned long long)m.lParam,
              (unsigned long long)m.hwnd);
     write_msg(msg, m);
-    call_hooks(c, WH_GETMESSAGE, 0, 1 /*PM_REMOVE*/, msg);  // may change it
+    if (!of_pointer(m)) call_hooks(c, WH_GETMESSAGE, 0, 1 /*PM_REMOVE*/, msg);  // may change it
     sync_cti(c, q);
     return *gp<u32>(msg + 8) == WM_QUIT ? 0 : 1;
 }
@@ -1272,7 +1395,7 @@ static u64 peek_message(Call& c, u64 msg, u64 hwnd, u32 lo, u32 hi, u32 flags) {
     PN_TRACE("    message %x (%llx, %llx) for %llx", m.message, (unsigned long long)m.wParam, (unsigned long long)m.lParam,
              (unsigned long long)m.hwnd);
     write_msg(msg, m);
-    call_hooks(c, WH_GETMESSAGE, 0, flags & 1, msg);
+    if (!of_pointer(m)) call_hooks(c, WH_GETMESSAGE, 0, flags & 1, msg);
     sync_cti(c, q);
     return 1;
 }

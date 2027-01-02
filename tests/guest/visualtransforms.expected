@@ -1,0 +1,52 @@
+plain: 0,0 to 39,39, 0080ff
+moved: 20,30 to 59,69, 0080ff
+scaled: 0,0 to 79,119, 0080ff
+turned: 80,0 to 119,39, 0080ff
+leaning: 0,0 to 78,39, 0080ff
+the other way: 0,0 to 39,59, 0080ff
+a matrix: 15,25 to 94,64, 0080ff
+two of its elements: 15,12 to 134,51, 0080ff
+an animation of one: 30,12 to 149,51, 0080ff
+a new matrix: 4,4 to 43,43, 0080ff
+moved and scaled: 40,90 to 119,199, 0080ff
+scaled and moved: 20,30 to 99,149, 0080ff
+and turned: 0,20 to 89,99, 0080ff
+a group in a group: 75,85 to 154,124, 0080ff
+one of them changes: 135,85 to 199,124, 0080ff
+with an offset: 138,85 to 199,124, 0080ff
+with an animation: 48,85 to 127,124, 0080ff
+nothing in it: 80070057
+3D: moved: 20,30 to 59,69, 0080ff
+3D: further away: 0,0 to 39,39, 0080ff
+3D: scaled around the middle: 0,0 to 59,79, 0080ff
+3D: turned around z: 0,18 to 32,70, 0080ff
+3D: around y: 10,0 to 29,39, 0080ff
+3D: around x: 0,10 to 39,29, 0080ff
+3D: around y in the distance: 7,0 to 26,39, 0080ff
+3D: around a slanted axis: 74,0 to 101,35, 0080ff
+3D: from behind: 0,0 to 39,39, 0080ff
+3D: around nothing: nothing
+3D: near, with depth: 0,0 to 79,79, 0080ff
+3D: turned, with depth: 0,0 to 16,39, 0080ff
+3D: and through the eye: 0,0 to 199,199, 0080ff
+3D: there and back: 0,0 to 39,39, 0080ff
+3D: with one of 2D: 10,12 to 89,91, 0080ff
+3D: and half transparent: 20,30 to 59,69, 80c0ff
+scaled, with an offset: 10,0 to 89,79, 0080ff
+an effect and a transform: 20,10 to 99,89, 0080ff
+an effect and a clip: 0,0 to 29,19, 0080ff
+out of the clip: nothing
+the child of a turned one turns back: 0,0 to 9,39, 0080ff
+the parent has the depth: 0,0 to 39,39, 0080ff
+the parent is scaled: 20,20 to 99,99, 0080ff
+a clip without a left and a top side: 0-39 0-39 0-39
+a round corner: 8-39 5-39 4-39 3-39 2-39 1-39 1-39 1-39 0-39 0-39 0-39
+two: 8-24 5-29 4-32 3-34 2-35 1-37 1-38 1-38 0-39 0-39 0-39
+one with one radius: 0-39 0-39 0-39 0-39 0-39 0-39 0-39 0-39 0-39 0-39 0-39 0-39
+four: 0-39 0-39 0-39 0-39 0-39 0-38 0-38 1-38 1-38 2-37 3-36 5-35
+scaled: 16-48 12-54 11-58 9-62 8-64 6-66 5-68 5-70 4-72 3-73 3-74 2-75 1-76 1-77 1-77 1-78 0-78 0-78 0-79 0-79 0-79 0-79
+turned: - - - - - - - - - - 12-16 9-18 8-20 6-21 5-22 4-23 3-24 2-25 1-26 0-27 0-28 0-29 0-29 0-30 0-31 0-32 0-32 0-33 0-33 0-34 0-34 0-35 0-35 0-35 0-36 0-36 0-36 0-36 0-36 0-35 0-35 0-34 0-33 0-32 0-31 0-30 0-29 0-28 0-27 1-26
+a turned rectangle: 40-40 39-42 39-43 38-45 37-47 37-49 36-50 36-52 35-54 35-55 34-56 33-55 33-55 32-54 32-54 31-53 30-53 30-52 32-51 34-51 36-50 37-50 39-49 41-49 42-48 44-47 46-47 - - -
+of the parent: 8-24 5-29 4-32 3-34 2-34 1-34 1-34 1-34 0-34 0-34 0-34
+of both: 11-24 7-29 6-32 4-34 3-34 1-34 1-34 1-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34 0-34
+[exit 0]

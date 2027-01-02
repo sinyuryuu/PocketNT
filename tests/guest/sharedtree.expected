@@ -1,0 +1,33 @@
+the window alone: WWWW
+a shared visual: 00000000, a shared surface: c000000d
+the place: 00000000, with content: c0000001, the target: 00000000
+before the other channel commits: what the place has itself: WWWW
+after that: WRRW
+its root moves by 30: WWRW
+the place moves to the corner: WRWW
+a child for the place: c000000d
+it has one, from 60 on: WRWW
+a second place: c0000022, a second target: c0000022
+the handle is closed, and the root at 0: RRWW
+no root: what the place has itself: WWWW
+the root again: RRWW
+no target: RRWW
+no place: WWWW
+another one: RRWW
+no root and no target, at once: WWWW
+a target again: 00000000
+with a root: RRWW
+one dropped, and a target again before a commit: 00000000, after it: 00000000
+with a root: RRWW
+the same for the place: c0000022, 00000000
+with it: RRWW
+the place is half there: rrWW
+whole, from 20 to 60 of it: WRWW
+the window has no root: WWWW
+it has one again: WRWW
+all released: 00000000, once more: 00000000
+that is: WRWW
+and after the window's channel commits: WRWW
+destroyed: 00000000 00000000
+no channels: WRWW
+[exit 0]

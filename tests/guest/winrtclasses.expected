@@ -1,0 +1,8 @@
+Pnt.Both: 20 bytes, pntown.dll, model 0; 00000000 from pntown.dll
+Pnt.Multi: 20 bytes, pntown.dll, model 2; 00000000 from pntown.dll
+Pnt.Single: 20 bytes, pntown.dll, model 1; 8000001d from nobody
+pnt.BOTH: 20 bytes, pntown.dll, model 0; 00000000 from pntown.dll
+Pnt.Beside: 20 bytes, pntbeside.dll, model 0; 00000000 from pntbeside.dll
+Pnt.Gone: 20 bytes, pntgone.dll, model 0; 8007007e from nobody
+Pnt.Nobody: error 14007; 80040154 from nobody
+[exit 0]

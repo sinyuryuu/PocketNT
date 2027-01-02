@@ -1,0 +1,26 @@
+a sink: 00000000
+a sink: 00000000
+one that is none: c0000008, 1 done
+an event: c0000024, 1 done
+a surface: c0000024, 1 done
+no handle: 00000000, 1 done
+for a visual that is not there: c0000022, 1 done
+for a surface: c000000d, 1 done
+a sink: 00000000, 1 done
+  once more: 00000000, 1 done
+  for another visual: c0000001, 1 done
+  in another channel: c0000001, 1 done
+  a wrong one in its place: c0000024, 1 done
+  for another visual: c0000001, 1 done
+  another one in its place: 00000000, 1 done
+  for another visual: 00000000, 1 done
+  taken away: 00000000, 1 done
+  for another visual: 00000000, 1 done
+the visual is dropped: 00000000, 1 done
+  for another visual: 00000000, 1 done
+the visual is dropped, and is still a child: 00000000, 1 done
+  for another visual: c0000001, 1 done
+a commit: 00000000, 1 done
+  for another visual: c0000001, 1 done
+its window is gone: 00000000, 1 done
+[exit 0]

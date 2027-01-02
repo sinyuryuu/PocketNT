@@ -937,14 +937,16 @@ void update_motion(Rect& dirty) {
     dirty = intersect(dirty, screen);
 }
 
-void compose(const Rect& dirty) {
+// With a window: what is below it, as it is when nothing moves.
+void compose(const Rect& dirty, Window* below = nullptr) {
     Rects left{dirty};
     struct Later { Window* w; Rects r; Rect frame; Picture* image = nullptr; };
     std::vector<Later> later;
+    const bool motion = moving && !g_to.view && !below;
     // Departing windows may already be gone or at the bottom of the Z order.
     // Insert their last image just above their former neighbour.
     auto departing = [&](u64 below) {
-        if (g_to.view || !moving) return;
+        if (!motion) return;
         for (auto& [id, p] : pictures) {
             if (p.kind != Motion::Close && p.kind != Motion::Minimize) continue;
             if (p.below == below || (!below && !window(p.below)))
@@ -952,10 +954,10 @@ void compose(const Rect& dirty) {
         }
     };
     if (ready()) {
-        for (Window* w = desktop()->first_child(); w && !left.empty(); w = w->next()) {
+        for (Window* w = below ? below->next() : desktop()->first_child(); w && !left.empty(); w = w->next()) {
             departing(w->hwnd);
             if (!w->visible() || !w->surf || w->destroying || view_of(w) != g_to.view) continue;
-            if (!g_to.view && moving) {
+            if (motion) {
                 auto it = pictures.find(w->hwnd);
                 if (it != pictures.end() && it->second.kind != Motion::Still) {
                     auto& p = it->second;
@@ -995,7 +997,7 @@ void compose(const Rect& dirty) {
         }
     }
     departing(0);
-    const u32* bg = g_to.view ? nullptr : reinterpret_cast<const u32*>(display().background);
+    const u32* bg = g_to.view && !below ? nullptr : reinterpret_cast<const u32*>(display().background);
     for (const Rect& r : left)
         for (i32 y = r.top; y < r.bottom; ++y) {
             u32* to = frame_pixels() + size_t(y) * g_to.w;
@@ -1021,7 +1023,7 @@ void compose(const Rect& dirty) {
             if (!visuals_alone(later[i].w)) blend_window(later[i].w, r);
             if (later[i].w->overlays) lay_over(later[i].w, r);
         }
-    if (ready()) draw_caret(frame_pixels(), g_to.w, g_to.h, dirty);
+    if (ready() && !below) draw_caret(frame_pixels(), g_to.w, g_to.h, dirty);
 }
 
 void write_bmp(const std::string& path) {
@@ -2115,6 +2117,11 @@ void accept_all(int listener) {
 }
 
 }  // namespace
+
+void compose_below(Window* w, const Rect& r, u32* pixels) {
+    g_to = {pixels, screen_w(), screen_h(), view_of(w)};
+    compose(intersect(r, {0, 0, g_to.w, g_to.h}), w);
+}
 
 // POCKETNT_SHARED: a folder whose files the computer around this Linux has in its memory as well (macos/).
 int frame_memory() {

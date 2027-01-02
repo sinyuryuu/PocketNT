@@ -1,0 +1,28 @@
+0 drawn: composition 0, Direct3D 0
+1 drawn: composition 0, Direct3D 0
+3 drawn: composition 0, Direct3D 0
+a new channel: 0, 00000000, 0:
+only marked: 0, 00000000, 0:
+deleted: 1, 00000000, 1: 12345678
+and told once: 0, 00000000, 0:
+without a mark: 0, 00000000, 0:
+told until it is fetched: 1, 00000000, 1: 22
+a visual shows it: 0, 00000000, 0:
+no more: 1, 00000000, 1: 33
+with its visual: 1, 00000000, 2: 24 34
+given up by the mark: 1, 00000000, 1: 35
+its number too: 0, 00000000, 0:
+a visual shows it: 0, 00000000, 0:
+the visual is deleted: 1, 00000000, 1: 36
+ten: 1, 00000000, 8: 19 14 1f 16 17 18 15 1a
+one more: 1, 00000000, 1: 1b
+the rest: 1, 00000000, 1: 1c
+nothing: 1, 00000000, 0:
+a window shows them: 0, 00000000, 0:
+no more: 1, 00000000, 2: 27 37
+the commit: 1, 00000000, 0:
+a window shows it: 0, 00000000, 0:
+its target is deleted: 1, 00000000, 1: 28
+the commit: 1, 00000000, 0:
+room for 0: c000000d, for 9: c000000d
+[exit 0]
