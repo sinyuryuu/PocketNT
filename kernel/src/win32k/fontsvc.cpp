@@ -345,25 +345,15 @@ NTSYS(NtGdiGetOutlineTextMetricsInternalW) {
 }
 
 // A glyph's contours as programs get them: for each a TTPOLYGONHEADER {bytes, 24, start}, then TTPOLYCURVEs {type, points, point...}:
-// lines (1), and the font's quadratic splines (2) or Bezier curves (3). Coordinates are 16.16, with y up, through the MAT2 at `mat`.
-static std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier) {
+// lines (1), and the font's quadratic splines (2) or Bezier curves (3). Coordinates are 16.16, with y up.
+static std::string native_outline(const Contours& contours, bool bezier) {
     using P = FontFile::Point;
-    std::vector<std::vector<P>> contours;
-    const bool linked = f.is_linked(id);
-    const LinkedGlyph other = linked ? linked_glyph(id) : LinkedGlyph{f.file.get(), id};
-    const FontFile& file = *other.file;
-    const float scale = linked ? static_cast<float>(f.em) / file.units_per_em : f.scale, slant = f.italic && !file.italic ? kFontSlant : 0;
-    file.outline(other.glyph, contours);
-    float m[4] = {1, 0, 0, 1};
-    if (mat)
-        for (u32 i = 0; i < 4; ++i) m[i] = static_cast<float>(*gp<i32>(mat + 4 * i)) / 65536;
     std::string out;
     auto put16 = [&](u32 v) { out.append(reinterpret_cast<const char*>(&v), 2); };
     auto put32 = [&](u32 v) { out.append(reinterpret_cast<const char*>(&v), 4); };
     auto put = [&](const P& p) {
-        const float x = (p.x + p.y * slant) * scale, y = p.y * scale;
-        put32(static_cast<u32>(std::lround((x * m[0] + y * m[2]) * 65536)));
-        put32(static_cast<u32>(std::lround((x * m[1] + y * m[3]) * 65536)));
+        put32(static_cast<u32>(std::lround(p.x * 65536)));
+        put32(static_cast<u32>(std::lround(p.y * 65536)));
     };
     auto middle = [](const P& a, const P& b) { return P{(a.x + b.x) / 2, (a.y + b.y) / 2, true}; };
     for (auto& ct : contours) {
@@ -385,10 +375,11 @@ static std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier)
             size_t e = i;
             if (way[i].on) {
                 while (e < way.size() && way[e].on) ++e;
-                if (e == way.size() && e - i == 1 && way[i].x == at.x && way[i].y == at.y) break;  // it is there already
+                const size_t to = e == way.size() ? e - 1 : e;  // a line back to the start is not told of
+                if (to == i) break;
                 put16(1);
-                put16(static_cast<u32>(e - i));
-                for (size_t k = i; k < e; ++k) put(way[k]);
+                put16(static_cast<u32>(to - i));
+                for (size_t k = i; k < to; ++k) put(way[k]);
             } else {
                 while (!way[e].on) ++e;  // the last one is
                 ++e;
@@ -421,48 +412,68 @@ static std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier)
 // NtGdiGetGlyphOutline(hdc, char, format, GLYPHMETRICS*, size, buffer, MAT2*, ignoreRotation)
 NTSYS(NtGdiGetGlyphOutline) {
     auto d = dc_get(c.arg(0));
-    if (!d) return 0xFFFFFFFF;
+    if (!d || !c.arg(6)) return 0xFFFFFFFF;
     float kx, ky;
     world_scale(*d, kx, ky);
     auto f = dc_font(*d, ky);  // in the device's units
     if (!f) return 0xFFFFFFFF;
     u32 ch = c.arg32(1), fmt = c.arg32(2);
     const u16 glyph = fmt & 0x80 ? static_cast<u16>(ch) : f->glyph_id(ch);
-    const Glyph& g = f->glyph_by_id(glyph);
     fmt &= 0x7F;
-    u32 w = static_cast<u32>(std::max(1, g.width)), h = static_cast<u32>(std::max(1, g.height));
+    const i32 fine = fmt == 4 ? 2 : fmt == 5 ? 4 : fmt == 6 ? 8 : 1;  // GGO_GRAY2_BITMAP, 4, 8: so many samples each way in a pixel
+    if (fmt > 3 && fine == 1) {
+        PN_INFO("[win32k] glyph outline format %u is not implemented", fmt);
+        return 0xFFFFFFFF;
+    }
+    // Text that is turned is turned here, too; then it goes through the MAT2.
+    float turn[4] = {1, 0, 0, 1}, mat[4], m[4];
+    const bool turned = text_turn(*d, turn);
+    for (u32 i = 0; i < 4; ++i) mat[i] = static_cast<float>(*gp<i32>(c.arg(6) + 4 * i)) / 65536;
+    for (u32 i = 0; i < 4; i += 2) {
+        const float x = i ? -turn[2] : turn[0], y = i ? turn[3] : -turn[1];  // y is up here
+        m[i] = x * mat[0] + y * mat[2];
+        m[i + 1] = x * mat[1] + y * mat[3];
+    }
+    // A font without bold letters gets a pixel more along the line, however large it is: its contours do, but in gray the picture.
+    const float line = std::hypot(m[0], m[1]), bold = f->bold_synth && line > 0 ? 1 / line : 0;
+    const Contours contours = f->outline(glyph, m, f->bold_synth && fine == 1);
+    const u32 size = c.arg(5) ? c.arg32(4) : 0;
+    const bool bitmap = fmt == 1 || fine > 1;
+    const Glyph g = outline_picture(contours, fine, fine > 1 ? static_cast<i32>(std::lround(bold * m[0])) : 0, fine > 1 ? static_cast<i32>(std::lround(bold * m[1])) : 0, bitmap && size);
+    const u32 w = static_cast<u32>(std::max(1, g.width)), h = static_cast<u32>(std::max(1, g.height));
+    const u32 stride = fmt == 1 ? (w + 31) / 32 * 4 : (w + 3) & ~3u;
+    const std::string data = bitmap || !fmt || !g.width ? "" : native_outline(contours, fmt == 3);  // GGO_NATIVE, GGO_BEZIER
+    const u32 bytes = !fmt ? (16 + (w + 7) / 8 * h + 3) & ~3u : !g.width ? 0 : bitmap ? stride * h : static_cast<u32>(data.size());
+    // Where it fails the GLYPHMETRICS stay as they are; there is no picture of nothing.
+    if (fmt && size && (size < bytes || (bitmap && g.alpha.empty()))) return 0xFFFFFFFF;
     if (u64 gm = c.arg(3)) {
+        float x, y = 0;
+        if (!turned && !mat[1] && !mat[2] && mat[0] == mat[3] && mat[0] > 0) {  // only another size
+            x = static_cast<float>(f->advance_for(glyph, static_cast<i32>(std::lround(f->em * mat[0]))) + f->bold_synth);
+        } else {
+            const auto [file, own] = f->glyph_source(glyph);
+            const float along = static_cast<float>(file->advance_units(own)) * f->em / file->units_per_em;
+            x = (along + bold) * m[0], y = (along + bold) * m[1];
+        }
         *gp<u32>(gm) = w;
         *gp<u32>(gm + 4) = h;
         *gp<i32>(gm + 8) = g.left;
         *gp<i32>(gm + 0xC) = g.top;
-        *gp<u16>(gm + 0x10) = static_cast<u16>(g.advance);
-        *gp<u16>(gm + 0x12) = 0;
+        *gp<i16>(gm + 0x10) = static_cast<i16>(std::lround(x));
+        *gp<i16>(gm + 0x12) = static_cast<i16>(-std::lround(y));
     }
-    if (fmt == 0) return 1;  // GGO_METRICS
-    if (fmt == 2 || fmt == 3) {  // GGO_NATIVE, GGO_BEZIER
-        const std::string data = native_outline(*f, glyph, c.arg(6), fmt == 3);
-        if (!c.arg(5) || !c.arg32(4)) return data.size();
-        if (c.arg32(4) < data.size()) return 0xFFFFFFFF;
-        std::memcpy(gp<void>(c.arg(5)), data.data(), data.size());
-        return data.size();
+    if (!fmt || !size) return bytes;
+    if (!bitmap) {
+        std::memcpy(gp<void>(c.arg(5)), data.data(), bytes);
+        return bytes;
     }
-    u32 levels = fmt == 4 ? 4 : fmt == 5 ? 16 : fmt == 6 ? 64 : 0;
-    if (fmt != 1 && !levels) {
-        PN_INFO("[win32k] glyph outline format %u is not implemented", fmt);
-        return 0xFFFFFFFF;
-    }
-    if (g.alpha.empty()) return 0;
-    u32 stride = fmt == 1 ? (w + 31) / 32 * 4 : (w + 3) & ~3u, bytes = stride * h;
-    if (!c.arg(5) || !c.arg32(4)) return bytes;
-    if (c.arg32(4) < bytes) return 0xFFFFFFFF;
     u8* out = gp<u8>(c.arg(5));
     std::memset(out, 0, bytes);
     for (u32 y = 0; y < h; ++y)
         for (u32 x = 0; x < w; ++x) {
-            u32 a = g.alpha[size_t(y) * w + x];
-            if (levels) out[y * stride + x] = static_cast<u8>((a * levels + 127) / 255);
-            else if (a >= 128) out[y * stride + x / 8] |= static_cast<u8>(0x80 >> (x & 7));
+            const u8 a = g.alpha[size_t(y) * w + x];
+            if (fmt != 1) out[y * stride + x] = a;
+            else if (a) out[y * stride + x / 8] |= static_cast<u8>(0x80 >> (x & 7));
         }
     return bytes;
 }

@@ -281,6 +281,7 @@ if command -v zig >/dev/null; then
     guest labels -ladvapi32
     guest fontcode -luser32 -lgdi32
     guest slantedletters -luser32 -lgdi32
+    guest glyphoutline -luser32 -lgdi32
     guest firsthand
     guest fontremoval -luser32 -lgdi32
     guest disk

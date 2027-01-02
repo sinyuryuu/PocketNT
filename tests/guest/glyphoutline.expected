@@ -1,0 +1,1006 @@
+plain: PocketNT Outline
+  box, as it is
+   metrics: 5 x 14 at 3 14, on 10 0; bitmap (56)
+   gray2: 6 x 14 at 2 14, on 10 0 (112); gray4 (112); gray8 (112)
+   native: 5 x 14 at 3 14, on 10 0 (44); bezier (44)
+   bitmap
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+    #####
+   gray2
+      1  2  2  2  2  2
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+      2  4  4  4  4  4
+   gray4
+      4  8  8  8  8  6
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+      8 16 16 16 16 12
+   gray8
+     15 40 40 40 40 30
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+     24 64 64 64 64 48
+   native
+    from 2.59375 0, line 2.59 13.59 7.80 13.59 7.80 0.00
+   bezier
+    from 2.59375 0, line 2.59 13.59 7.80 13.59 7.80 0.00
+  box, half
+   metrics: 3 x 7 at 1 7, on 5 0; bitmap (28); gray2 (28); gray4 (28); gray8 (28); native (44); bezier (44)
+  box, wide
+   metrics: 11 x 14 at 5 14, on 21 0; bitmap (56); gray2 (168); gray4 (168); gray8 (168); native (44); bezier (44)
+  box, turned
+   metrics: 14 x 5 at -14 8, on 0 -10; bitmap (20)
+   gray2: 14 x 6 at -14 8, on 0 -10 (96); gray4 (96); gray8 (96)
+   native: 14 x 5 at -14 8, on 0 -10 (44); bezier (44)
+  box, slanted
+   metrics: 8 x 14 at 3 14, on 10 0; bitmap (56)
+   gray2: 9 x 14 at 2 14, on 10 0 (168)
+   gray4: 10 x 14 at 2 14, on 10 0 (168); gray8 (168)
+   native: 8 x 14 at 3 14, on 10 0 (44); bezier (44)
+  below, as it is
+   metrics: 13 x 8 at -1 4, on 12 0; bitmap (32)
+   gray2: 14 x 9 at -2 5, on 12 0 (144); gray4 (144); gray8 (144)
+   native: 13 x 8 at -1 4, on 12 0 (44); bezier (44)
+   bitmap
+    #############
+    #############
+    #############
+    #############
+    #############
+    #############
+    #############
+    #############
+   gray2
+      1  2  2  2  2  2  2  2  2  2  2  2  2  1
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  4  4  2
+      1  2  2  2  2  2  2  2  2  2  2  2  2  1
+   gray4
+      4  8  8  8  8  8  8  8  8  8  8  8  8  4
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      8 16 16 16 16 16 16 16 16 16 16 16 16  8
+      4  8  8  8  8  8  8  8  8  8  8  8  8  4
+   gray8
+      9 24 24 24 24 24 24 24 24 24 24 24 24 15
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     24 64 64 64 64 64 64 64 64 64 64 64 64 40
+     15 40 40 40 40 40 40 40 40 40 40 40 40 25
+   native
+    from -1.40625 -3.59375, line -1.41 4.41 11.59 4.41 11.59 -3.59
+   bezier
+    from -1.40625 -3.59375, line -1.41 4.41 11.59 4.41 11.59 -3.59
+  round, as it is
+   metrics: 12 x 14 at 1 14, on 14 0; bitmap (56)
+   gray2: 12 x 15 at 1 14, on 14 0 (180)
+   gray4: 14 x 15 at 0 14, on 14 0 (240); gray8 (240)
+   native: 12 x 14 at 1 14, on 14 0 (96); bezier (128)
+   bitmap
+    ...######...
+    ..########..
+    .##########.
+    ############
+    ############
+    ############
+    ############
+    ############
+    ############
+    ############
+    ############
+    .##########.
+    .##########.
+    ..########..
+   gray2
+      0  0  1  2  4  4  4  4  2  1  0  0
+      0  1  4  4  4  4  4  4  4  4  1  0
+      1  4  4  4  4  4  4  4  4  4  4  1
+      2  4  4  4  4  4  4  4  4  4  4  2
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      3  4  4  4  4  4  4  4  4  4  4  3
+      1  4  4  4  4  4  4  4  4  4  4  1
+      0  3  4  4  4  4  4  4  4  4  3  0
+      0  0  2  4  4  4  4  4  4  2  0  0
+      0  0  0  0  1  2  2  1  0  0  0  0
+   gray4
+      0  0  0  2 10 14 16 16 14 10  2  0  0  0
+      0  0  6 16 16 16 16 16 16 16 16  6  0  0
+      0  2 16 16 16 16 16 16 16 16 16 16  2  0
+      0 10 16 16 16 16 16 16 16 16 16 16 10  0
+      0 15 16 16 16 16 16 16 16 16 16 16 15  0
+      1 16 16 16 16 16 16 16 16 16 16 16 16  1
+      4 16 16 16 16 16 16 16 16 16 16 16 16  4
+      4 16 16 16 16 16 16 16 16 16 16 16 16  4
+      3 16 16 16 16 16 16 16 16 16 16 16 16  3
+      0 16 16 16 16 16 16 16 16 16 16 16 16  0
+      0 13 16 16 16 16 16 16 16 16 16 16 13  0
+      0  6 16 16 16 16 16 16 16 16 16 16  6  0
+      0  0 12 16 16 16 16 16 16 16 16 12  0  0
+      0  0  1  9 16 16 16 16 16 16  9  1  0  0
+      0  0  0  0  1  4  7  7  4  1  0  0  0  0
+   gray8
+      0  0  0 11 40 56 64 64 56 40 11  0  0  0
+      0  0 21 63 64 64 64 64 64 64 63 21  0  0
+      0 11 63 64 64 64 64 64 64 64 64 63 11  0
+      0 40 64 64 64 64 64 64 64 64 64 64 40  0
+      0 60 64 64 64 64 64 64 64 64 64 64 60  0
+      6 64 64 64 64 64 64 64 64 64 64 64 64  6
+     12 64 64 64 64 64 64 64 64 64 64 64 64 12
+     15 64 64 64 64 64 64 64 64 64 64 64 64 15
+      8 64 64 64 64 64 64 64 64 64 64 64 64  8
+      2 63 64 64 64 64 64 64 64 64 64 64 63  2
+      0 49 64 64 64 64 64 64 64 64 64 64 49  0
+      0 24 64 64 64 64 64 64 64 64 64 64 24  0
+      0  0 47 64 64 64 64 64 64 64 64 47  0  0
+      0  0  2 35 62 64 64 64 64 62 35  2  0  0
+      0  0  0  0  3 19 24 24 19  3  0  0  0  0
+   native
+    from 7 -0.40625, spline 0.80 -0.41 0.80 6.80, spline 0.80 14.00 7.00 14.00, spline 13.20 14.00 13.20 6.80, spline 13.20 -0.41 7.00 -0.41
+   bezier
+    from 7 -0.40625, curve 2.86 -0.41 0.80 1.99 0.80 6.80, curve 0.80 11.60 2.86 14.00 7.00 14.00, curve 11.14 14.00 13.20 11.60 13.20 6.80, curve 13.20 1.99 11.14 -0.41 7.00 -0.41
+  round, half
+   metrics: 7 x 7 at 0 7, on 7 0; bitmap (28); gray2 (56)
+   gray4: 7 x 8 at 0 7, on 7 0 (64); gray8 (64)
+   native: 7 x 7 at 0 7, on 7 0 (96); bezier (128)
+  round, wide
+   metrics: 24 x 14 at 2 14, on 28 0; bitmap (56)
+   gray2: 26 x 15 at 1 14, on 28 0 (420); gray4 (420); gray8 (420)
+   native: 24 x 14 at 2 14, on 28 0 (96); bezier (128)
+  round, turned
+   metrics: 14 x 12 at -14 13, on 0 -14; bitmap (48)
+   gray2: 15 x 12 at -14 13, on 0 -14 (192)
+   gray4: 15 x 14 at -14 14, on 0 -14 (224); gray8 (224)
+   native: 14 x 12 at -14 13, on 0 -14 (96); bezier (128)
+  round, slanted
+   metrics: 16 x 14 at 1 14, on 14 0; bitmap (56)
+   gray2: 17 x 15 at 0 14, on 14 0 (300); gray4 (300); gray8 (300)
+   native: 16 x 14 at 1 14, on 14 0 (96); bezier (128)
+  no point on, as it is
+   metrics: 12 x 12 at 1 12, on 14 0; bitmap (48); gray2 (144)
+   gray4: 13 x 12 at 0 12, on 14 0 (192); gray8 (192)
+   native: 12 x 12 at 1 12, on 14 0 (60); bezier (116)
+   bitmap
+    ...######...
+    .#########..
+    .##########.
+    ###########.
+    ############
+    ############
+    ############
+    ############
+    ###########.
+    .##########.
+    .#########..
+    ...######...
+   gray2
+      0  0  1  3  4  4  4  4  2  1  0  0
+      0  3  4  4  4  4  4  4  4  4  1  0
+      2  4  4  4  4  4  4  4  4  4  4  0
+      4  4  4  4  4  4  4  4  4  4  4  2
+      4  4  4  4  4  4  4  4  4  4  4  2
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  2
+      4  4  4  4  4  4  4  4  4  4  4  2
+      2  4  4  4  4  4  4  4  4  4  4  0
+      0  3  4  4  4  4  4  4  4  4  1  0
+      0  0  1  3  4  4  4  4  2  1  0  0
+   gray4
+      0  0  0  6 11 15 16 16 14 10  2  0  0
+      0  0 10 16 16 16 16 16 16 16 15  6  0
+      0  8 16 16 16 16 16 16 16 16 16 15  1
+      0 14 16 16 16 16 16 16 16 16 16 16  7
+      1 16 16 16 16 16 16 16 16 16 16 16 11
+      4 16 16 16 16 16 16 16 16 16 16 16 12
+      4 16 16 16 16 16 16 16 16 16 16 16 12
+      1 16 16 16 16 16 16 16 16 16 16 16 11
+      0 14 16 16 16 16 16 16 16 16 16 16  7
+      0  8 16 16 16 16 16 16 16 16 16 15  1
+      0  0 10 16 16 16 16 16 16 16 15  6  0
+      0  0  0  6 11 15 16 16 14 10  2  0  0
+   gray8
+      0  0  0 22 46 59 64 64 54 38  9  0  0
+      0  1 43 64 64 64 64 64 64 64 62 20  0
+      0 27 64 64 64 64 64 64 64 64 64 60  6
+      0 55 64 64 64 64 64 64 64 64 64 64 29
+      6 64 64 64 64 64 64 64 64 64 64 64 44
+     13 64 64 64 64 64 64 64 64 64 64 64 48
+     13 64 64 64 64 64 64 64 64 64 64 64 48
+      6 64 64 64 64 64 64 64 64 64 64 64 44
+      0 55 64 64 64 64 64 64 64 64 64 64 29
+      0 27 64 64 64 64 64 64 64 64 64 60  6
+      0  1 43 64 64 64 64 64 64 64 62 20  0
+      0  0  0 22 46 59 64 64 54 38  9  0  0
+   native
+    from 6.79688 0, spline 0.80 0.00 0.80 12.00 12.80 12.00 12.80 0.00 6.80 0.00
+   bezier
+    from 6.79688 0, curve 2.80 0.00 0.80 2.00 0.80 6.00 0.80 10.00 2.80 12.00 6.80 12.00 10.80 12.00 12.80 10.00 12.80 6.00 12.80 2.00 10.80 0.00 6.80 0.00
+  start twice, as it is
+   metrics: 8 x 8 at 2 10, on 12 0; bitmap (32); gray2 (64); gray4 (64); gray8 (64); native (52); bezier (52)
+   bitmap
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+    ########
+   gray2
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4
+   gray4
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+     16 16 16 16 16 16 16 16
+   gray8
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+     64 64 64 64 64 64 64 64
+   native
+    from 2 2, line 2.00 10.00 10.00 10.00 10.00 2.00 2.00 2.00
+   bezier
+    from 2 2, line 2.00 10.00 10.00 10.00 10.00 2.00 2.00 2.00
+  hole, as it is
+   metrics: 14 x 14 at 1 14, on 16 0; bitmap (56); gray2 (224); gray4 (224); gray8 (224); native (88); bezier (88)
+   bitmap
+    ##############
+    ##############
+    ##############
+    ###........###
+    ###........###
+    ###........###
+    ###........###
+    ###........###
+    ###........###
+    ###........###
+    ###........###
+    ##############
+    ##############
+    ##############
+   gray2
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  0  0  0  0  0  0  0  0  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+      4  4  4  4  4  4  4  4  4  4  4  4  4  4
+   gray4
+     12 16 16 16 16 16 16 16 16 16 16 16 16 12
+     12 16 16 16 16 16 16 16 16 16 16 16 16 12
+     12 16 16 12 12 12 12 12 12 12 12 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16  0  0  0  0  0  0  0  0 16 16 12
+     12 16 16 12 12 12 12 12 12 12 12 16 16 12
+     12 16 16 16 16 16 16 16 16 16 16 16 16 12
+     12 16 16 16 16 16 16 16 16 16 16 16 16 12
+   gray8
+     48 64 64 64 64 64 64 64 64 64 64 64 64 48
+     48 64 64 64 64 64 64 64 64 64 64 64 64 48
+     48 64 64 48 48 48 48 48 48 48 48 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64  0  0  0  0  0  0  0  0 64 64 48
+     48 64 64 48 48 48 48 48 48 48 48 64 64 48
+     48 64 64 64 64 64 64 64 64 64 64 64 64 48
+     48 64 64 64 64 64 64 64 64 64 64 64 64 48
+   native
+    from 1.20312 0, line 1.20 14.00 14.80 14.00 14.80 0.00
+    from 4 2.79688, line 12.00 2.80 12.00 11.20 4.00 11.20
+   bezier
+    from 1.20312 0, line 1.20 14.00 14.80 14.00 14.80 0.00
+    from 4 2.79688, line 12.00 2.80 12.00 11.20 4.00 11.20
+  thin, as it is
+   metrics: 1 x 14 at 2 14, on 6 0; bitmap (56); gray2 (56); gray4 (56); gray8 (56); native (44); bezier (44)
+   bitmap
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+    #
+   gray2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+      2
+   gray4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+      4
+   gray8
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+     16
+   native
+    from 2.21875 0, line 2.22 14.00 2.52 14.00 2.52 0.00
+   bezier
+    from 2.21875 0, line 2.22 14.00 2.52 14.00 2.52 0.00
+  flat, as it is
+   metrics: 12 x 1 at 1 7, on 14 0; bitmap (4); gray2 (12); gray4 (12); gray8 (12); native (44); bezier (44)
+   bitmap
+    ############
+   gray2
+      2  2  2  2  2  2  2  2  2  2  2  2
+   gray4
+      4  4  4  4  4  4  4  4  4  4  4  4
+   gray8
+     16 16 16 16 16 16 16 16 16 16 16 16
+   native
+    from 1 6.21875, line 1.00 6.52 13.00 6.52 13.00 6.22
+   bezier
+    from 1 6.21875, line 1.00 6.52 13.00 6.52 13.00 6.22
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 6 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, half
+   metrics: 1 x 1 at 0 0, on 3 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, wide
+   metrics: 1 x 1 at 0 0, on 12 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, turned
+   metrics: 1 x 1 at 0 0, on 0 -6; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, slanted
+   metrics: 1 x 1 at 0 0, on 6 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+with room for 0, 10 and 10000 bytes
+  box, metrics: 32 32 32
+  box, bitmap: 56 -1 and no metrics 56
+  box, gray2: 112 -1 and no metrics 112
+  box, gray4: 112 -1 and no metrics 112
+  box, gray8: 112 -1 and no metrics 112
+  box, native: 44 -1 and no metrics 44
+  box, bezier: 44 -1 and no metrics 44
+  nothing, metrics: 20 20 20
+  nothing, bitmap: 0 -1 and no metrics -1 and no metrics
+  nothing, gray2: 0 -1 and no metrics -1 and no metrics
+  nothing, gray4: 0 -1 and no metrics -1 and no metrics
+  nothing, gray8: 0 -1 and no metrics -1 and no metrics
+  nothing, native: 0 0 0
+  nothing, bezier: 0 0 0
+  no matrix: -1
+large: PocketNT Outline
+  box, as it is
+   metrics: 14 x 34 at 6 34, on 26 0; bitmap (136); gray2 (544); gray4 (544); gray8 (544); native (44); bezier (44)
+  below, as it is
+   metrics: 33 x 20 at -4 11, on 31 0; bitmap (160); gray2 (720); gray4 (720); gray8 (720); native (44); bezier (44)
+  round, as it is
+   metrics: 31 x 36 at 2 35, on 36 0; bitmap (144); gray2 (1152); gray4 (1152); gray8 (1152); native (96); bezier (128)
+  no point on, as it is
+   metrics: 30 x 30 at 2 30, on 35 0; bitmap (120); gray2 (960); gray4 (960); gray8 (960); native (60); bezier (116)
+  start twice, as it is
+   metrics: 20 x 20 at 5 25, on 30 0; bitmap (80); gray2 (400); gray4 (400); gray8 (400); native (52); bezier (52)
+  hole, as it is
+   metrics: 34 x 35 at 3 35, on 40 0; bitmap (280); gray2 (1260); gray4 (1260); gray8 (1260); native (88); bezier (88)
+  thin, as it is
+   metrics: 1 x 35 at 6 35, on 15 0; bitmap (140)
+   gray2: 2 x 35 at 5 35, on 15 0 (140); gray4 (140); gray8 (140)
+   native: 1 x 35 at 6 35, on 15 0 (44); bezier (44)
+  flat, as it is
+   metrics: 31 x 1 at 2 17, on 36 0; bitmap (4)
+   gray2: 31 x 2 at 2 17, on 36 0 (64); gray4 (64); gray8 (64)
+   native: 31 x 1 at 2 17, on 36 0 (44); bezier (44)
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 16 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+slanted: PocketNT Outline
+  box, as it is
+   metrics: 9 x 14 at 3 14, on 10 0; bitmap (56)
+   gray2: 11 x 14 at 2 14, on 10 0 (168); gray4 (168); gray8 (168)
+   native: 9 x 14 at 3 14, on 10 0 (44); bezier (44)
+   bitmap
+    ....#####
+    ....#####
+    ....#####
+    ...#####.
+    ...#####.
+    ..######.
+    ..#####..
+    ..#####..
+    .######..
+    .#####...
+    .#####...
+    ######...
+    #####....
+    #####....
+   gray2
+      0  0  0  0  0  2  2  2  2  2  1
+      0  0  0  0  0  4  4  4  4  4  0
+      0  0  0  0  2  4  4  4  4  3  0
+      0  0  0  0  3  4  4  4  4  2  0
+      0  0  0  1  4  4  4  4  4  0  0
+      0  0  0  2  4  4  4  4  3  0  0
+      0  0  0  4  4  4  4  4  2  0  0
+      0  0  1  4  4  4  4  4  0  0  0
+      0  0  2  4  4  4  4  3  0  0  0
+      0  0  4  4  4  4  4  1  0  0  0
+      0  1  4  4  4  4  4  0  0  0  0
+      0  2  4  4  4  4  2  0  0  0  0
+      0  4  4  4  4  4  1  0  0  0  0
+      1  4  4  4  4  4  0  0  0  0  0
+   gray4
+      0  0  0  0  0  7  8  8  8  8  3
+      0  0  0  0  2 16 16 16 16 16  1
+      0  0  0  0  7 16 16 16 16 11  0
+      0  0  0  0 14 16 16 16 16  6  0
+      0  0  0  3 16 16 16 16 16  1  0
+      0  0  0  9 16 16 16 16 11  0  0
+      0  0  0 14 16 16 16 16  6  0  0
+      0  0  3 16 16 16 16 16  1  0  0
+      0  0  9 16 16 16 16 11  0  0  0
+      0  0 14 16 16 16 16  5  0  0  0
+      0  3 16 16 16 16 15  0  0  0  0
+      0  9 16 16 16 16 10  0  0  0  0
+      0 14 16 16 16 16  5  0  0  0  0
+      4 16 16 16 16 15  0  0  0  0  0
+   gray8
+      0  0  0  0  0 35 40 40 40 40 13
+      0  0  0  0  9 64 64 64 64 63  5
+      0  0  0  0 31 64 64 64 64 46  0
+      0  0  0  0 54 64 64 64 64 23  0
+      0  0  0 12 64 64 64 64 62  3  0
+      0  0  0 33 64 64 64 64 44  0  0
+      0  0  0 55 64 64 64 64 23  0  0
+      0  0 12 64 64 64 64 62  3  0  0
+      0  0 33 64 64 64 64 43  0  0  0
+      0  0 56 64 64 64 64 20  0  0  0
+      0 15 64 64 64 64 61  2  0  0  0
+      0 36 64 64 64 64 41  0  0  0  0
+      0 57 64 64 64 64 20  0  0  0  0
+     15 64 64 64 64 61  2  0  0  0  0
+   native
+    from 2.59375 0, line 7.22 13.59 12.42 13.59 7.80 0.00
+   bezier
+    from 2.59375 0, line 7.22 13.59 12.42 13.59 7.80 0.00
+  box, half
+   metrics: 5 x 7 at 1 7, on 5 0; bitmap (28); gray2 (56)
+   gray4: 6 x 7 at 1 7, on 5 0 (56); gray8 (56)
+   native: 5 x 7 at 1 7, on 5 0 (44); bezier (44)
+  box, wide
+   metrics: 20 x 14 at 5 14, on 21 0; bitmap (56); gray2 (280); gray4 (280); gray8 (280); native (44); bezier (44)
+  box, turned
+   metrics: 14 x 9 at -14 12, on 0 -10; bitmap (36)
+   gray2: 14 x 11 at -14 13, on 0 -10 (176); gray4 (176); gray8 (176)
+   native: 14 x 9 at -14 12, on 0 -10 (44); bezier (44)
+  box, slanted
+   metrics: 13 x 14 at 3 14, on 10 0; bitmap (56)
+   gray2: 14 x 14 at 2 14, on 10 0 (224); gray4 (224); gray8 (224)
+   native: 13 x 14 at 3 14, on 10 0 (44); bezier (44)
+  below, as it is
+   metrics: 16 x 8 at -3 4, on 12 0; bitmap (32)
+   gray2: 16 x 9 at -3 5, on 12 0 (144); gray4 (144)
+   gray8: 17 x 9 at -3 5, on 12 0 (180)
+   native: 16 x 8 at -3 4, on 12 0 (44); bezier (44)
+  round, as it is
+   metrics: 17 x 14 at 1 14, on 14 0; bitmap (56)
+   gray2: 18 x 15 at 0 14, on 14 0 (300); gray4 (300); gray8 (300)
+   native: 17 x 14 at 1 14, on 14 0 (96); bezier (128)
+  round, half
+   metrics: 9 x 7 at 0 7, on 7 0; bitmap (28); gray2 (84)
+   gray4: 9 x 8 at 0 7, on 7 0 (96); gray8 (96)
+   native: 9 x 7 at 0 7, on 7 0 (96); bezier (128)
+  round, wide
+   metrics: 35 x 14 at 1 14, on 28 0; bitmap (112)
+   gray2: 35 x 15 at 1 14, on 28 0 (540); gray4 (540); gray8 (540)
+   native: 35 x 14 at 1 14, on 28 0 (96); bezier (128)
+  round, turned
+   metrics: 14 x 17 at -14 18, on 0 -14; bitmap (68)
+   gray2: 15 x 18 at -14 18, on 0 -14 (288); gray4 (288); gray8 (288)
+   native: 14 x 17 at -14 18, on 0 -14 (96); bezier (128)
+  round, slanted
+   metrics: 20 x 14 at 1 14, on 14 0; bitmap (56)
+   gray2: 22 x 15 at 0 14, on 14 0 (360); gray4 (360); gray8 (360)
+   native: 20 x 14 at 1 14, on 14 0 (96); bezier (128)
+  no point on, as it is
+   metrics: 16 x 12 at 1 12, on 14 0; bitmap (48); gray2 (192)
+   gray4: 17 x 12 at 0 12, on 14 0 (240); gray8 (240)
+   native: 16 x 12 at 1 12, on 14 0 (60); bezier (116)
+  start twice, as it is
+   metrics: 10 x 8 at 3 10, on 12 0; bitmap (32)
+   gray2: 12 x 8 at 2 10, on 12 0 (96); gray4 (96); gray8 (96)
+   native: 10 x 8 at 3 10, on 12 0 (52); bezier (52)
+  hole, as it is
+   metrics: 19 x 14 at 1 14, on 16 0; bitmap (56); gray2 (280); gray4 (280); gray8 (280); native (88); bezier (88)
+  thin, as it is
+   metrics: 5 x 14 at 2 14, on 6 0; bitmap (56)
+   gray2: 6 x 14 at 2 14, on 6 0 (112); gray4 (112); gray8 (112)
+   native: 5 x 14 at 2 14, on 6 0 (44); bezier (44)
+  flat, as it is
+   metrics: 12 x 1 at 3 7, on 14 0; bitmap (4); gray2 (12)
+   gray4: 13 x 1 at 3 7, on 14 0 (16); gray8 (16)
+   native: 12 x 1 at 3 7, on 14 0 (44); bezier (44)
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 6 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, half
+   metrics: 1 x 1 at 0 0, on 3 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, wide
+   metrics: 1 x 1 at 0 0, on 12 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, turned
+   metrics: 1 x 1 at 0 0, on 0 -6; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, slanted
+   metrics: 1 x 1 at 0 0, on 6 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+bold: PocketNT Outline
+  box, as it is
+   metrics: 6 x 14 at 3 14, on 11 0; bitmap (56)
+   gray2: 7 x 14 at 2 14, on 11 0 (112); gray4 (112); gray8 (112)
+   native: 6 x 14 at 3 14, on 11 0 (44); bezier (44)
+   bitmap
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+    ######
+   gray2
+      1  3  4  4  4  4  2
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+      2  4  4  4  4  4  4
+   gray4
+      4 12 16 16 16 14  6
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+      8 16 16 16 16 16 12
+   gray8
+     15 55 64 64 64 64 30
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+     24 64 64 64 64 64 48
+   native
+    from 2.59375 0, line 2.59 13.59 8.80 13.59 8.80 0.00
+   bezier
+    from 2.59375 0, line 2.59 13.59 8.80 13.59 8.80 0.00
+  box, half
+   metrics: 4 x 7 at 1 7, on 6 0; bitmap (28); gray2 (28); gray4 (28); gray8 (28); native (44); bezier (44)
+  box, wide
+   metrics: 12 x 14 at 5 14, on 22 0; bitmap (56); gray2 (168); gray4 (168); gray8 (168); native (44); bezier (44)
+  box, turned
+   metrics: 14 x 6 at -14 9, on 0 -11; bitmap (24)
+   gray2: 14 x 7 at -14 9, on 0 -11 (112); gray4 (112); gray8 (112)
+   native: 14 x 6 at -14 9, on 0 -11 (44); bezier (44)
+  box, slanted
+   metrics: 9 x 14 at 3 14, on 11 0; bitmap (56)
+   gray2: 10 x 14 at 2 14, on 11 0 (168)
+   gray4: 11 x 14 at 2 14, on 11 0 (168); gray8 (168)
+   native: 9 x 14 at 3 14, on 11 0 (44); bezier (44)
+  below, as it is
+   metrics: 14 x 8 at -1 4, on 13 0; bitmap (32)
+   gray2: 15 x 9 at -2 5, on 13 0 (144); gray4 (144); gray8 (144)
+   native: 14 x 8 at -1 4, on 13 0 (44); bezier (44)
+  round, as it is
+   metrics: 13 x 14 at 1 14, on 15 0; bitmap (56)
+   gray2: 13 x 15 at 1 14, on 15 0 (240)
+   gray4: 15 x 15 at 0 14, on 15 0 (240); gray8 (240)
+   native: 13 x 14 at 1 14, on 15 0 (96); bezier (128)
+  round, half
+   metrics: 8 x 7 at 0 7, on 8 0; bitmap (28); gray2 (56)
+   gray4: 8 x 8 at 0 7, on 8 0 (64); gray8 (64)
+   native: 8 x 7 at 0 7, on 8 0 (96); bezier (128)
+  round, wide
+   metrics: 25 x 14 at 2 14, on 29 0; bitmap (56)
+   gray2: 27 x 15 at 1 14, on 29 0 (420); gray4 (420); gray8 (420)
+   native: 25 x 14 at 2 14, on 29 0 (96); bezier (128)
+  round, turned
+   metrics: 14 x 13 at -14 14, on 0 -15; bitmap (52)
+   gray2: 15 x 13 at -14 14, on 0 -15 (208)
+   gray4: 15 x 15 at -14 15, on 0 -15 (240); gray8 (240)
+   native: 14 x 13 at -14 14, on 0 -15 (96); bezier (128)
+  round, slanted
+   metrics: 17 x 14 at 1 14, on 15 0; bitmap (56)
+   gray2: 18 x 15 at 0 14, on 15 0 (300); gray4 (300); gray8 (300)
+   native: 17 x 14 at 1 14, on 15 0 (96); bezier (128)
+  no point on, as it is
+   metrics: 13 x 12 at 1 12, on 15 0; bitmap (48); gray2 (192)
+   gray4: 14 x 12 at 0 12, on 15 0 (192); gray8 (192)
+   native: 13 x 12 at 1 12, on 15 0 (60); bezier (116)
+  start twice, as it is
+   metrics: 9 x 8 at 2 10, on 13 0; bitmap (32); gray2 (96); gray4 (96); gray8 (96); native (52); bezier (52)
+  hole, as it is
+   metrics: 15 x 14 at 1 14, on 17 0; bitmap (56); gray2 (224); gray4 (224); gray8 (224); native (88); bezier (88)
+  thin, as it is
+   metrics: 2 x 14 at 2 14, on 7 0; bitmap (56); gray2 (56); gray4 (56); gray8 (56); native (44); bezier (44)
+   bitmap
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+    ##
+   gray2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+      2  2
+   gray4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+      4  4
+   gray8
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+     16 16
+   native
+    from 2.21875 0, line 2.22 14.00 3.52 14.00 3.52 0.00
+   bezier
+    from 2.21875 0, line 2.22 14.00 3.52 14.00 3.52 0.00
+  flat, as it is
+   metrics: 13 x 1 at 1 7, on 15 0; bitmap (4); gray2 (16); gray4 (16); gray8 (16); native (44); bezier (44)
+   bitmap
+    #############
+   gray2
+      2  4  4  4  4  4  4  4  4  4  4  4  2
+   gray4
+      4  8  8  8  8  8  8  8  8  8  8  8  4
+   gray8
+     16 32 32 32 32 32 32 32 32 32 32 32 16
+   native
+    from 1 6.21875, line 1.00 6.52 14.00 6.52 14.00 6.22
+   bezier
+    from 1 6.21875, line 1.00 6.52 14.00 6.52 14.00 6.22
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 7 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, half
+   metrics: 1 x 1 at 0 0, on 4 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, wide
+   metrics: 1 x 1 at 0 0, on 13 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, turned
+   metrics: 1 x 1 at 0 0, on 0 -7; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, slanted
+   metrics: 1 x 1 at 0 0, on 7 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+turned: PocketNT Outline
+  box, as it is
+   metrics: 14 x 5 at -14 8, on 0 -10; bitmap (20)
+   gray2: 14 x 6 at -14 8, on 0 -10 (96); gray4 (96); gray8 (96)
+   native: 14 x 5 at -14 8, on 0 -10 (44); bezier (44)
+  box, half
+   metrics: 7 x 3 at -7 4, on 0 -5; bitmap (12); gray2 (24); gray4 (24); gray8 (24); native (44); bezier (44)
+  box, wide
+   metrics: 27 x 5 at -27 8, on 0 -10; bitmap (20)
+   gray2: 27 x 6 at -27 8, on 0 -10 (168)
+   gray4: 28 x 6 at -28 8, on 0 -10 (168); gray8 (168)
+   native: 27 x 5 at -27 8, on 0 -10 (44); bezier (44)
+  box, turned
+   metrics: 5 x 14 at -8 0, on -10 0; bitmap (56)
+   gray2: 6 x 14 at -8 0, on -10 0 (112); gray4 (112); gray8 (112)
+   native: 5 x 14 at -8 0, on -10 0 (44); bezier (44)
+  box, slanted
+   metrics: 15 x 5 at -13 8, on 3 -10; bitmap (20)
+   gray2: 15 x 6 at -13 8, on 3 -10 (96); gray4 (96); gray8 (96)
+   native: 15 x 5 at -13 8, on 3 -10 (44); bezier (44)
+  below, as it is
+   metrics: 8 x 13 at -4 12, on 0 -12; bitmap (52)
+   gray2: 9 x 14 at -5 12, on 0 -12 (168); gray4 (168); gray8 (168)
+   native: 8 x 13 at -4 12, on 0 -12 (44); bezier (44)
+  round, as it is
+   metrics: 14 x 12 at -14 13, on 0 -14; bitmap (48)
+   gray2: 15 x 12 at -14 13, on 0 -14 (192)
+   gray4: 15 x 14 at -14 14, on 0 -14 (224); gray8 (224)
+   native: 14 x 12 at -14 13, on 0 -14 (96); bezier (128)
+  round, half
+   metrics: 7 x 7 at -7 7, on 0 -7; bitmap (28); gray2 (56)
+   gray4: 8 x 7 at -7 7, on 0 -7 (56); gray8 (56)
+   native: 7 x 7 at -7 7, on 0 -7 (96); bezier (128)
+  round, wide
+   metrics: 29 x 12 at -28 13, on 0 -14; bitmap (48); gray2 (384)
+   gray4: 29 x 14 at -28 14, on 0 -14 (448); gray8 (448)
+   native: 29 x 12 at -28 13, on 0 -14 (96); bezier (128)
+  round, turned
+   metrics: 12 x 14 at -13 0, on -14 0; bitmap (56)
+   gray2: 12 x 15 at -13 1, on -14 0 (180)
+   gray4: 14 x 15 at -14 1, on -14 0 (240); gray8 (240)
+   native: 12 x 14 at -13 0, on -14 0 (96); bezier (128)
+  round, slanted
+   metrics: 18 x 12 at -14 13, on 4 -14; bitmap (48); gray2 (240)
+   gray4: 18 x 14 at -14 14, on 4 -14 (280); gray8 (280)
+   native: 18 x 12 at -14 13, on 4 -14 (96); bezier (128)
+  no point on, as it is
+   metrics: 12 x 12 at -12 13, on 0 -14; bitmap (48); gray2 (144)
+   gray4: 12 x 13 at -12 13, on 0 -14 (156); gray8 (156)
+   native: 12 x 12 at -12 13, on 0 -14 (60); bezier (116)
+  start twice, as it is
+   metrics: 8 x 8 at -10 10, on 0 -12; bitmap (32); gray2 (64); gray4 (64); gray8 (64); native (52); bezier (52)
+  hole, as it is
+   metrics: 14 x 14 at -14 15, on 0 -16; bitmap (56); gray2 (224); gray4 (224); gray8 (224); native (88); bezier (88)
+  thin, as it is
+   metrics: 14 x 1 at -14 3, on 0 -6; bitmap (4); gray2 (16); gray4 (16); gray8 (16); native (44); bezier (44)
+  flat, as it is
+   metrics: 1 x 12 at -7 13, on 0 -14; bitmap (48); gray2 (48); gray4 (48); gray8 (48); native (44); bezier (44)
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 0 -6; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, half
+   metrics: 1 x 1 at 0 0, on 0 -3; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, wide
+   metrics: 1 x 1 at 0 0, on 0 -6; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, turned
+   metrics: 1 x 1 at 0 0, on -6 0; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, slanted
+   metrics: 1 x 1 at 0 0, on 2 -6; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+askew: PocketNT Outline
+  box, as it is
+   metrics: 12 x 15 at -5 16, on 9 -5; bitmap (60); gray2 (180); gray4 (180); gray8 (180); native (44); bezier (44)
+  box, half
+   metrics: 5 x 7 at -2 8, on 5 -3; bitmap (28)
+   gray2: 7 x 8 at -3 8, on 5 -3 (64); gray4 (64); gray8 (64)
+   native: 5 x 7 at -2 8, on 5 -3 (44); bezier (44)
+  box, wide
+   metrics: 23 x 15 at -9 16, on 18 -5; bitmap (60); gray2 (360); gray4 (360)
+   gray8: 24 x 15 at -10 16, on 18 -5 (360)
+   native: 23 x 15 at -9 16, on 18 -5 (44); bezier (44)
+  box, turned
+   metrics: 15 x 12 at -16 7, on -5 -9; bitmap (48); gray2 (192); gray4 (192); gray8 (192); native (44); bezier (44)
+  box, slanted
+   metrics: 9 x 15 at -1 16, on 10 -5; bitmap (60)
+   gray2: 10 x 15 at -2 16, on 10 -5 (180); gray4 (180); gray8 (180)
+   native: 9 x 15 at -1 16, on 10 -5 (44); bezier (44)
+  below, as it is
+   metrics: 15 x 14 at -3 10, on 11 -6; bitmap (56)
+   gray2: 16 x 14 at -4 10, on 11 -6 (224); gray4 (224); gray8 (224)
+   native: 15 x 14 at -3 10, on 11 -6 (44); bezier (44)
+  round, as it is
+   metrics: 18 x 19 at -6 19, on 12 -7; bitmap (76)
+   gray2: 19 x 19 at -7 19, on 12 -7 (380); gray4 (380); gray8 (380)
+   native: 18 x 19 at -6 19, on 12 -7 (96); bezier (128)
+  round, half
+   metrics: 9 x 9 at -3 9, on 6 -4; bitmap (36)
+   gray2: 9 x 10 at -3 10, on 6 -4 (120)
+   gray4: 10 x 10 at -4 10, on 6 -4 (120); gray8 (120)
+   native: 9 x 9 at -3 9, on 6 -4 (96); bezier (128)
+  round, wide
+   metrics: 36 x 19 at -13 19, on 25 -7; bitmap (152)
+   gray2: 37 x 19 at -13 19, on 25 -7 (760); gray4 (760); gray8 (760)
+   native: 36 x 19 at -13 19, on 25 -7 (96); bezier (128)
+  round, turned
+   metrics: 19 x 18 at -19 12, on -7 -12; bitmap (72)
+   gray2: 19 x 19 at -19 12, on -7 -12 (380); gray4 (380); gray8 (380)
+   native: 19 x 18 at -19 12, on -7 -12 (96); bezier (128)
+  round, slanted
+   metrics: 16 x 19 at -3 19, on 14 -7; bitmap (76); gray2 (304)
+   gray4: 18 x 19 at -4 19, on 14 -7 (380); gray8 (380)
+   native: 16 x 19 at -3 19, on 14 -7 (96); bezier (128)
+  no point on, as it is
+   metrics: 16 x 17 at -5 17, on 12 -7; bitmap (68)
+   gray2: 17 x 17 at -6 17, on 12 -7 (340); gray4 (340)
+   gray8: 18 x 17 at -6 17, on 12 -7 (340)
+   native: 16 x 17 at -5 17, on 12 -7 (60); bezier (116)
+  start twice, as it is
+   metrics: 11 x 11 at -3 14, on 10 -6; bitmap (44)
+   gray2: 12 x 12 at -4 14, on 10 -6 (144); gray4 (144); gray8 (144)
+   native: 11 x 11 at -3 14, on 10 -6 (52); bezier (52)
+  hole, as it is
+   metrics: 19 x 19 at -6 20, on 14 -8; bitmap (76)
+   gray2: 19 x 20 at -6 20, on 14 -8 (400); gray4 (400); gray8 (400)
+   native: 19 x 19 at -6 20, on 14 -8 (88); bezier (88)
+  thin, as it is
+   metrics: 7 x 12 at -5 13, on 5 -3; bitmap (48)
+   gray2: 7 x 13 at -5 14, on 5 -3 (104)
+   gray4: 8 x 13 at -5 14, on 5 -3 (104)
+   gray8: 9 x 13 at -6 14, on 5 -3 (156)
+   native: 7 x 12 at -5 13, on 5 -3 (44); bezier (44)
+  flat, as it is
+   metrics: 10 x 6 at -2 12, on 12 -7; bitmap (24)
+   gray2: 11 x 6 at -3 12, on 12 -7 (72)
+   gray4: 12 x 7 at -3 13, on 12 -7 (84)
+   gray8: 12 x 8 at -3 13, on 12 -7 (96)
+   native: 10 x 6 at -2 12, on 12 -7 (44); bezier (44)
+  nothing, as it is
+   metrics: 1 x 1 at 0 0, on 5 -3; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, half
+   metrics: 1 x 1 at 0 0, on 3 -2; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, wide
+   metrics: 1 x 1 at 0 0, on 11 -3; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, turned
+   metrics: 1 x 1 at 0 0, on -3 -5; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+  nothing, slanted
+   metrics: 1 x 1 at 0 0, on 6 -3; bitmap (0); gray2 (0); gray4 (0); gray8 (0); native (0); bezier (0)
+exit code 0
+[exit 0]
