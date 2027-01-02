@@ -1270,7 +1270,7 @@ struct Submission {
     std::vector<Place> read_at;
     std::vector<u64> read_size;
     std::vector<Depths> depths;
-    u64 held = 0;  // bytes of staging and of dropped images that wait for this one
+    u64 held = 0;  // bytes of staging, of dropped images and of what the driver took for copies (holds_copy) that wait for this one
     u32 serial = 0;
 };
 std::mutex g_mu;
@@ -1363,6 +1363,7 @@ void let_go(Submission* s) {
     release_staging(s->staging);
     for (auto& t : s->trash) t();
     s->trash.clear();
+    if (s->held) vkResetCommandPool(g_dev, s->pool, 0);
     g_held -= s->held;
     s->held = 0;
 }
@@ -1382,12 +1383,16 @@ Buffer* use_buffer(u32 id, bool written = false) {
 }
 
 void start_submission() {
+    std::vector<Submission*> idle;
     Submission* s = nullptr;
     {
         std::unique_lock lk(g_mu);
         g_cv.wait(lk, [] { return !g_idle.empty() || g_running.size() < 6; });
+        for (Submission* i : g_idle) idle.push_back(i);
         if (!g_idle.empty()) s = g_idle.back(), g_idle.pop_back();
     }
+    for (Submission* i : idle)
+        if (i->held) let_go(i);  // with little to do it is always the same one that is used again
     if (!s) {
         s = new Submission;
         VkCommandPoolCreateInfo pi{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -3560,6 +3565,15 @@ void hold_less() {
     done();
 }
 
+// Adreno's drivers copy between an image that may have views of other formats and one that may not, and between the latter and a buffer,
+// by way of a picture of their own, as large as the image however small the part is. It stays until the command buffer is reset: with
+// 40 updates of a screen in each submission that was 400 MB, six times over. Here those without are the pairs of create_image.
+void holds_copy(const Image& im) {
+    if (!im.other) return;
+    if (g_now->held > 32u << 20) flush(g_flushed);  // no waiting: start_submission lets no more than six be on their way
+    hold(im.memory.size);
+}
+
 // ---- transfers ----
 
 VkBufferImageCopy region(const TransferCmd& c, const Image& im) {
@@ -4226,6 +4240,7 @@ void run(const Command* c) {
         Image* im = g_images.get(k.image);
         if (!im) break;
         bool up = c->op == Op::ImageUpload;
+        holds_copy(*im);
         outside();
         if (im->format.decode) {
             if (im->format.decode == 8) transfer_padded(k, *im, up), g_dirty = true;
@@ -4286,6 +4301,9 @@ void run(const Command* c) {
         auto& k = as<CopyImageCmd>(c);
         Image *to = g_images.get(k.to), *from = g_images.get(k.from);
         if (!to || !from) break;
+        // A blit needs no picture of the driver's (holds_copy), and is faster. Between two of this format it changes no bit.
+        const bool kinds = !to->other != !from->other, blit = kinds && to->vk() == VK_FORMAT_B8G8R8A8_UNORM && from->vk() == to->vk() && to->is.samples <= 1 && from->is.samples <= 1;
+        if (kinds && !blit) holds_copy(to->other ? *to : *from);
         outside();
         if (to->format.astc || from->format.astc) {
             copy_astc(k, *to, *from);
@@ -4299,7 +4317,13 @@ void run(const Command* c) {
             transition_batch(tr, 2);
         }
         VkImageCopy r{{from->aspects(), k.from_mip, k.from_layer, 1}, {int(k.fx), int(k.fy), int(k.fz)}, {to->aspects(), k.to_mip, k.to_layer, 1}, {int(k.x), int(k.y), int(k.z)}, {k.w, k.h, k.d}};
-        vkCmdCopyImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &r);
+        if (blit) {
+            auto end = [&](const VkOffset3D& o) { return VkOffset3D{o.x + int(k.w), o.y + int(k.h), o.z + int(k.d)}; };
+            const VkImageBlit b{r.srcSubresource, {r.srcOffset, end(r.srcOffset)}, r.dstSubresource, {r.dstOffset, end(r.dstOffset)}};
+            vkCmdBlitImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &b, VK_FILTER_NEAREST);
+        } else {
+            vkCmdCopyImage(g_cmd, from->image, from->layout, to->image, to->layout, 1, &r);
+        }
         g_dirty = true;
         break;
     }
