@@ -245,6 +245,7 @@ if command -v zig >/dev/null; then
     guest timer
     guest times
     guest display -ldxgi -luser32
+    guest ansiclip -luser32 -lgdi32
     guest modes -lddraw -ld3d9 -ld3d11 -ldxgi -luser32 -lgdi32
     guest oldscreen tests/guest/src/oldscreen9.cpp -lddraw -ld3d9 -luser32 -lgdi32
     guest surfaces -lddraw -luser32 -lgdi32

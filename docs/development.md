@@ -254,6 +254,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `textures` | Textures that two devices of a program share: with handles, numbers, keyed mutexes and fences, with WARP and with the GPU |
 | `rows` | Textures that the processor maps: rows at multiples of 64 bytes, and every byte in its place |
 | `video` | A Direct3D device for video, and what 11.1 added: part of a view cleared, constants from an offset |
+| `ansiclip` | The UI font for ANSI captions and complete characters in a short text buffer; exercise double-byte boundaries on Chinese, Japanese or Korean Windows |
 | `textscale` | Text under a world transform that enlarges, as Qt draws it |
 | `fontsizes` | Which size a font gets for a height, its metrics, and its widths, with and without the font's own tables for them (VDMX, hdmx) |
 | `owners` | Whose the folders of Windows are, and what users may do there |

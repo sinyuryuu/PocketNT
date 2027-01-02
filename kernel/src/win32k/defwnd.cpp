@@ -563,6 +563,14 @@ struct MessageText {
         if (to_ansi) {
             std::string s = cp_from_utf16(g_config.acp, std::u16string(gp<char16_t>(buf.p), std::min(r, room)));
             r = std::min<u64>(s.size(), fit);
+            if (r < s.size()) {  // Never return half a multibyte character.
+                const auto* bytes = reinterpret_cast<const unsigned char*>(s.data());
+                for (r = 0; r < fit;) {
+                    const size_t n = cp_char_len(g_config.acp, bytes + r, s.size() - r);
+                    if (n > fit - r) break;
+                    r += n;
+                }
+            }
             std::memcpy(gp<void>(out), s.data(), r);
             if (zero) gp<char>(out)[r] = 0;
         } else {

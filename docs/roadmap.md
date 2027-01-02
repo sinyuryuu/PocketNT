@@ -408,6 +408,12 @@ Found while 0.6.5 was made:
 - The first encrypted connection fails in about one of five cases when it is made within the first seconds of Windows: the service that keeps keys (KeyIso) has not started yet.
   Programs that start with Windows may say that they are offline. On Windows the one who asks waits for the service.
 
+- Screen readers say "unknown" for the taskbar's Start button and clock: its parts have no names that programs can ask for ([#1370](https://github.com/everettjf/PocketNT/issues/1370)). NVDA's settings do
+  not close when *start after I sign in* is checked ([#1244](https://github.com/everettjf/PocketNT/issues/1244)).
+- A Huawei phone gives a session no first thread ([#1461](https://github.com/everettjf/PocketNT/issues/1461)); the log of 0.6.5 says why.
+- MetaTrader 4's candles miss their left and right borders ([#1457](https://github.com/everettjf/PocketNT/issues/1457)).
+- Printing: the spooler ends as it cannot open `SwDevice`, and the files of *Microsoft Print to PDF* are not there ([#969](https://github.com/everettjf/PocketNT/issues/969)).
+
 Pull requests that came too late for 0.6.5, to be merged early in this version: a mapped file is not cut ([#1454](https://github.com/everettjf/PocketNT/pull/1454)), the pointer on an external display
 without drawing the desktop again ([#1317](https://github.com/everettjf/PocketNT/pull/1317)), and, as an experiment, OpenGL 3.3 in place of Vulkan ([#1438](https://github.com/everettjf/PocketNT/pull/1438)).
 
@@ -420,6 +426,8 @@ without drawing the desktop again ([#1317](https://github.com/everettjf/PocketNT
 - **Fewer pauses while playing**: shaders and pipelines made on several threads ([#1067](https://github.com/everettjf/PocketNT/issues/1067)), and kept between runs.
 - **For players**: a counter of frames ([#738](https://github.com/everettjf/PocketNT/issues/738)), and Task Manager in front of a game in full screen ([#964](https://github.com/everettjf/PocketNT/issues/964)).
 - **Games that stay white or have no window**: Need for Speed Most Wanted ([#1407](https://github.com/everettjf/PocketNT/issues/1407)), Plants vs. Zombies ([#1409](https://github.com/everettjf/PocketNT/issues/1409)), RailWorks ([#808](https://github.com/everettjf/PocketNT/issues/808)), and Scrap Mechanic, which gets no graphics device ([#1398](https://github.com/everettjf/PocketNT/issues/1398)). The log is to say what Direct3D refused.
+- **Games that end**: Universe Sandbox in our own Vulkan driver, `pntvk.dll` ([#1285](https://github.com/everettjf/PocketNT/issues/1285)), and Age of Empires, always at the same place ([#1122](https://github.com/everettjf/PocketNT/issues/1122)).
+  Card-en-Ciel, whose demo is free, takes memory until Android ends it ([#1105](https://github.com/everettjf/PocketNT/issues/1105)). Stranded Deep has no water and no shadows ([#1092](https://github.com/everettjf/PocketNT/issues/1092)).
 - **Slow Direct3D 9** on Mali ([#1274](https://github.com/everettjf/PocketNT/issues/1274)), and games that became slower with 0.6.2 ([#1353](https://github.com/everettjf/PocketNT/issues/1353)).
 - **From Steam**: Resident Evil 4 ([#1393](https://github.com/everettjf/PocketNT/issues/1393)) and GTA V's components ([#1401](https://github.com/everettjf/PocketNT/issues/1401)).
 - GPUs that end or stand still: Mali-G610 and G68 ([#404](https://github.com/everettjf/PocketNT/issues/404)), Adreno ([#966](https://github.com/everettjf/PocketNT/issues/966), [#405](https://github.com/everettjf/PocketNT/issues/405), [#1188](https://github.com/everettjf/PocketNT/issues/1188)). There is no such phone here, so this needs those who have one.
