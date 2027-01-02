@@ -454,6 +454,8 @@ kernel does their work (`kernel/src/oldcpu.hpp`). It uses several hundred MB for
 `X64=1 ./scripts/test_device.sh` builds the programs of the tests for x64, so that all they check is also checked through Windows'
 translator. What they print is the same.
 
+`./scripts/test_ends.sh` ends one process of a session from outside, as Android does without memory: nothing of the session may be left.
+
 ```bash
 ./scripts/check_images.py
 ```

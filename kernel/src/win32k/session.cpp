@@ -376,6 +376,7 @@ u64 now_ms() {
 // Splits off the first program. This process only waits, so that it ends with the session: a program
 // may end before others that it had started for it, and whoever started us takes our end for theirs.
 static void launch(pid_t host, int liveness_write) {
+    zygote_watch(false);
     pid_t me = getpid(), program = fork();
     if (program < 0) fatal("fork: %s", strerror(errno));
     if (program == 0) {

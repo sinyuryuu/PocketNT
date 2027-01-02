@@ -1736,11 +1736,11 @@ bool show_direct(std::vector<std::shared_ptr<Client>>& all, u32& last) {
             say(numbers('x', {how == 2}));
             if (path) write_bmp(path);
             ke::kill_all();
-            _exit(0);
+            session_ended();
         }
         if (g_told_to_end) {  // from outside: at once, with all programs
             ke::kill_all();
-            _exit(0);
+            session_ended();
         }
         u64 t = now_ms();
         if (path && unwritten && t - written >= 200) {
@@ -2238,6 +2238,7 @@ void host_main(int liveness, int liveness_write, int w, int h, const std::string
     signal(SIGINT, SIG_IGN);
     trap_report_init();
     g_w = w;
+    zygote_watch(true);
     g_h = h;
     g_args = kernel_args;
     g_frame = static_cast<u8*>(mmap(nullptr, kFrameSize, PROT_READ | PROT_WRITE, MAP_SHARED, kFrameFd, 0));
@@ -2302,7 +2303,7 @@ void host_main(int liveness, int liveness_write, int w, int h, const std::string
                 if (w->visible() && std::find(left.begin(), left.end(), w->pid) != left.end()) until = now_ms() + 10000;
         }
         ke::kill_all();  // the services
-        _exit(0);
+        session_ended();
     }).detach();
     compose_loop(true);
 }

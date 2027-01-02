@@ -76,6 +76,10 @@ bool decode_spec(const std::string& data, BootSpec& s);
 // Starts the zygote, which starts the session's processes: once, by the one that makes the session, before the
 // seccomp filter and before any thread.
 void zygote_start();
+// The host watches the zygote, and the zygote the host: if one of them is ended from outside, the whole session ends. No other process may have
+// this end of it. And the host's own end, when the session is over.
+void zygote_watch(bool host);
+[[noreturn]] void session_ended();
 // kernel_args are the options every child kernel gets (root, log, verbosity...).
 void spawn_init(const std::vector<std::string>& kernel_args);
 

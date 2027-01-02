@@ -5,6 +5,7 @@
 #endif
 #include "media_path.hpp"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -356,8 +357,31 @@ struct Request {
     int32_t sid = 0;  // the session (of the host) the one who asks is in
 };
 
+// Ends everything that has this session's memory. In Windows nothing goes on without the processes that the system is made of, either.
+void end_session() {
+    struct stat own;
+    if (fstat(win32k::kSessionFd, &own) != 0) return;
+    for (bool found = true; found;) {
+        found = false;
+        DIR* all = opendir("/proc");
+        if (!all) return;
+        while (dirent* e = readdir(all)) {
+            const pid_t pid = atoi(e->d_name);
+            char at[48];
+            snprintf(at, sizeof at, "/proc/%d/fd/%d", pid, win32k::kSessionFd);
+            struct stat its;
+            if (pid > 0 && pid != getpid() && stat(at, &its) == 0 && its.st_dev == own.st_dev && its.st_ino == own.st_ino) found |= kill(pid, SIGKILL) == 0;
+        }
+        closedir(all);
+        usleep(10000);
+    }
+}
+
+// The zygote and the host each have one end: when one of them is ended from outside, as Android does without memory, the other one hears it.
+int g_host_end = -1;
+
 // One for the whole session: phones let an app have few processes. It ends when nobody is left who could ask.
-[[noreturn]] void zygote_main(int sock) {
+[[noreturn]] void zygote_main(int sock, int host) {
     const int32_t sid = getsid(0);
     prctl(PR_SET_NAME, "zygote");
     for (int sig : {SIGINT, SIGQUIT, SIGHUP, SIGTSTP}) signal(sig, SIG_IGN);  // for the Windows processes
@@ -365,6 +389,12 @@ struct Request {
     for (;;) {
         std::string buf(64 << 10, '\0');
         std::vector<int> fds;
+        pollfd what[2] = {{sock, POLLIN, 0}, {host, POLLIN, 0}};
+        if (poll(what, 2, -1) < 0) continue;
+        if (char said; what[1].revents) {  // it says so when the session has ended by itself
+            if (recv(host, &said, 1, 0) != 1) end_session();
+            _exit(0);
+        }
         ssize_t n = recv_fds(sock, buf.data(), buf.size(), fds);
         if (n <= 0) _exit(0);
         Request r;
@@ -436,24 +466,44 @@ static void find_self() {
 
 void zygote_start() {
     find_self();
-    int sv[2];
+    int sv[2], host[2];
     if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, sv) != 0) return;
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, host) != 0) return;
     int size = 256 << 10;
     setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &size, sizeof size);
     pid_t pid = fork();
     if (pid == 0) {
         // The request socket; and what the session's processes share, but for what tells that one is alive.
+        int mine = fcntl(host[1], F_DUPFD, 300);
         dup2(sv[1], 3);
+        dup2(mine, 4);
+        fcntl(4, F_SETFD, FD_CLOEXEC);
         ::close(win32k::kLivenessFd);
-        close_from(4, win32k::kSessionFd, win32k::kSessionFdEnd);
+        close_from(5, win32k::kSessionFd, win32k::kSessionFdEnd);
         int null = ::open("/dev/null", O_RDWR | O_CLOEXEC);  // the terminal, or a pipe, may end before the session does
         for (int k = 0; k < 3; ++k) dup2(null, k);
         ::close(null);
-        zygote_main(3);
+        zygote_main(3, 4);
     }
     ::close(sv[1]);
     if (pid > 0) dup2(sv[0], win32k::kZygoteFd);
     ::close(sv[0]);
+    ::close(host[1]);
+    g_host_end = host[0];
+}
+
+[[noreturn]] void session_ended() {
+    send(g_host_end, "", 1, MSG_NOSIGNAL);
+    _exit(0);
+}
+
+void zygote_watch(bool host) {
+    if (host && g_host_end >= 0)
+        std::thread([] {
+            for (pollfd p{g_host_end, 0, 0}; poll(&p, 1, -1) < 0;) {}
+            end_session(), _exit(1);
+        }).detach();
+    else if (g_host_end >= 0) ::close(g_host_end);
 }
 
 void spawn_init(const std::vector<std::string>& kernel_args) {
