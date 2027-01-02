@@ -8,7 +8,7 @@
 // looked up among the services again. A service that is disabled is not on it: who asks then hears at once that nobody has the
 // interface, and does not wait for a minute.
 //
-// Only the services that fix_service (registry.cpp) leaves their triggers start this way, and what installers add.
+// Only the triggers that fix_triggers (registry.cpp) leaves to the services of Windows count, and what installers add.
 #include "triggers.hpp"
 
 #include <cstring>
@@ -43,18 +43,11 @@ bool disabled(RegNode& service) { return number(service, u"Start") == 4; }
 // Calls f(interface) for all that this service starts for.
 template <class F>
 void each_interface(RegNode& service, F f) {
-    constexpr u32 kEndpoint = 6, kStart = 1, kText = 2;  // SERVICE_TRIGGER_...
-    Guid interface;
-    parse_guid("{" + narrow(kInterface) + "}", interface);
     RegNode* triggers = reg_child(service, u"TriggerInfo");
     if (!triggers) return;
     reg_load(*triggers);
-    for (auto& t : reg_kids(*triggers)) {
-        const RegValue *kind = reg_value(*t, u"Guid"), *data = reg_value(*t, u"Data0");
-        if (number(*t, u"Type") != kEndpoint || number(*t, u"Action") != kStart || number(*t, u"DataType0") != kText) continue;
-        if (!kind || kind->data.size() != sizeof interface || std::memcmp(kind->data.data(), interface.data(), sizeof interface) || !data) continue;
-        f(until_zero(data->data.data(), data->data.size()));
-    }
+    for (auto& t : reg_kids(*triggers))
+        if (const std::u16string interface = interface_of_trigger(*t); !interface.empty()) f(interface);
 }
 
 // Calls f(service, interface) for all services that start this way.
@@ -83,6 +76,16 @@ void list(const std::u16string& interface, bool wanted) {
 }
 
 }  // namespace
+
+std::u16string interface_of_trigger(RegNode& trigger) {
+    constexpr u32 kEndpoint = 6, kStart = 1, kText = 2;  // SERVICE_TRIGGER_...
+    Guid interface;
+    parse_guid("{" + narrow(kInterface) + "}", interface);
+    const RegValue *kind = reg_value(trigger, u"Guid"), *data = reg_value(trigger, u"Data0");
+    if (number(trigger, u"Type") != kEndpoint || number(trigger, u"Action") != kStart || number(trigger, u"DataType0") != kText) return {};
+    if (!kind || kind->data.size() != sizeof interface || std::memcmp(kind->data.data(), interface.data(), sizeof interface) || !data) return {};
+    return until_zero(data->data.data(), data->data.size());
+}
 
 bool provider_of_triggers(u64 registration) {
     if (std::memcmp(gp<u8>(registration), kProvider.data(), sizeof kProvider)) return false;

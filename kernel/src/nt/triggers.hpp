@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+
 #include "../nt.hpp"
 
 namespace pn {
@@ -12,5 +14,8 @@ void trigger_services(u64 fields, u32 size);
 bool missing_trigger(const std::u16string& path);
 // A service has a new value of this name: it may be disabled now, or no longer.
 void service_set(struct RegNode& service, const std::u16string& name);
+
+// What a trigger in the registry is for, if it starts its service when somebody looks for an interface. Otherwise empty.
+std::u16string interface_of_trigger(struct RegNode& trigger);
 
 }  // namespace pn

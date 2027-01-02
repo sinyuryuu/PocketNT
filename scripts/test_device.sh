@@ -225,6 +225,7 @@ if command -v zig >/dev/null; then
     guest profile -luserenv -ladvapi32
     guest answers -lws2_32 -luser32 -lgdi32 -lpdh -lntdll
     guest servicedeps -ladvapi32 -lntdll
+    guest askedservices -lrpcrt4
     guest servicelife -ladvapi32 -municode
     guest serviceclamp -ladvapi32
     guest serviceorder -ladvapi32 -municode

@@ -1,6 +1,7 @@
 #include <unordered_set>
 #include "nt/devices.hpp"
 #include "nt/nsi.hpp"
+#include "nt/triggers.hpp"
 #include "fs.hpp"
 #include "registry.hpp"
 
@@ -1079,6 +1080,35 @@ static void set_dword(RegNode& n, const char16_t* name, u32 value) {
     n.values.push_back({name, reg::REG_DWORD, std::vector<u8>(p, p + 4)});
 }
 
+// Services that start on Windows when somebody looks for their interface, and have it here within half a second then. The others that have
+// such a trigger stay without: they end at once here, need what is not there, or run without the interface. Who looks for one of those
+// hears at once that nobody has it, as before. With the trigger it would wait for minutes.
+static bool has_what_is_asked_for(const std::u16string& service, const std::u16string& interface) {
+    static const std::unordered_set<std::u16string> all = {
+        u"APPINFO", u"APPXSVC", u"APXSVC", u"BTHSERV", u"CAMSVC", u"CLIPSVC", u"DCSVC", u"DEVICEINSTALL", u"DISPLAYENHANCEMENTSERVICE",
+        u"DMWAPPUSHSERVICE", u"DSSVC", u"EFS", u"FRAMESERVER", u"FRAMESERVERMONITOR", u"GPSVC", u"ICSSVC", u"KEYISO", u"LICENSEMANAGER",
+        u"NATURALAUTHENTICATION", u"NGCCTNRSVC", u"NGCSVC", u"SCARDSVR", u"SCHEDULE", u"SENSORSERVICE", u"SHAREDACCESS", u"SMSROUTER",
+        u"SPPSVC", u"STORSVC", u"SYSTEMEVENTSBROKER", u"TIMEBROKERSVC", u"USERMANAGER", u"WBIOSRVC", u"WFDSCONMGRSVC", u"XBLGAMESAVE"};
+    return all.count(service) && upcase(interface) != u"F5663D1C-7CD6-4109-9D01-2C187B75C38F"  // one of two of StorSvc
+           && interface.find(u':') == std::u16string::npos;                                     // for one object of it: nobody has asked yet
+}
+
+// Without its triggers a service no longer starts because of a device, a network, a policy... Those for who looks for an interface stay
+// (nt/triggers.cpp).
+static void fix_triggers(RegNode& n) {
+    const size_t at = find_kid(n, u"TriggerInfo");
+    if (at >= n.kids.size() || !same_name(kid_name(n, n.kids[at]), u"TriggerInfo")) return;
+    const auto triggers = reg_kid(n, at);
+    reg_load(*triggers);
+    for (size_t i = triggers->kids.size(); i--;) {
+        const auto t = reg_kid(*triggers, i);
+        reg_load(*t);
+        const std::u16string interface = interface_of_trigger(*t);
+        if (interface.empty() || !has_what_is_asked_for(upcase(n.name), interface)) erase_kid(*triggers, i);
+    }
+    if (triggers->kids.empty()) erase_kid(n, at);
+}
+
 // What the user chose: POCKETNT_SERVICES=NAME=start,NAME=start... with 2 at the start, 3 when a program wants it, 4 never.
 static const std::unordered_map<std::u16string, u32>& chosen_services() {
     static const auto& all = *[] {
@@ -1245,9 +1275,7 @@ static void fix_service(RegNode& n) {
         auto* p = reinterpret_cast<const u8*>(more.data());
         v.data.insert(v.data.begin(), p, p + more.size() * 2);
     }
-    // Without its triggers a service no longer starts because of a device, a network, a policy... Those of the one that
-    // adds packages of drivers stay: it ends when it had nothing to do for some minutes, and starts again by them (nt/triggers.cpp).
-    if (upcase(n.name) != u"DEVICEINSTALL") erase_kids_named(n, u"TRIGGERINFO");
+    fix_triggers(n);
     // Windows' firewall runs from the start there. Here it starts when a program wants it, and the first that did was told that nobody
     // has its interface: the service runs a moment before it has one.
     if (upcase(n.name) == u"MPSSVC") start_for_interface(n, u"2fb92682-6599-42dc-ae13-bd2ca89bd11c");
