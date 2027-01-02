@@ -68,7 +68,7 @@ downloaded it, on another Mac: macOS refuses it there.
 | `--keep-image` | keeps the downloaded file |
 | `--disk FILE` | puts Windows somewhere else; `pocketnt --disk FILE` or the variable `POCKETNT_DISK` says so later |
 
-`windows.img` says that it has 256 GB, but takes only what is in it, about 6 GB at first. To remove everything, run `./pocketnt --stop`, and delete the app and the folder in `Application Support`.
+`windows.img` says that it has 256 GB, but takes only what is in it, about 6 GB at first. What you delete in Windows, the Mac gets back at once. To remove everything, run `./pocketnt --stop`, and delete the app and the folder in `Application Support`.
 
 ### Run
 

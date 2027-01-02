@@ -211,6 +211,19 @@ full=$(size); wait $! || true; sleep 8; after=$(size)
 
 fi
 if [ "$1" = machine ]; then
+# The Mac gets the room of a file back that is deleted in Windows: at once, or after the next start if the machine ends right then.
+room() { echo $(($(stat -f %b "$POCKETNT_DISK") / 2048)); }
+head -c 300000000 /dev/urandom >"$work/big"
+for how in "" ", turned off at once"; do
+    "$pnt" cmd.exe /c "copy $(win "$work")\\big C:\\big >nul"
+    "$pnt" --stop; full=$(room)
+    "$pnt" cmd.exe /c 'del C:\big'
+    [ -z "$how" ] || { "$pnt" --stop; "$pnt" cmd.exe /c exit; }
+    for _ in $(seq 1 100); do after=$(room); [ "$after" -ge $((full - 200)) ] || break; sleep 0.1; done
+    [ "$after" -lt $((full - 200)) ] && say 0 "room comes back$how: $full MB, then $after" || say 1 "room comes back$how" "$full MB, then $after"
+done
+rm "$work/big"
+
 # The machine ends: when told, by itself, and when it is killed.
 folder=$(folder_of "$POCKETNT_DISK")
 "$pnt" cmd.exe /c exit
