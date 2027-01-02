@@ -16,7 +16,27 @@
 
 static bool g_test;
 
-static NSString* leaf(NSString* path) { return [path componentsSeparatedByString:@"\\"].lastObject; }
+// A name of the Mac as Windows has it, and back: what no name there can have is the character 0xF000 above it, and letters are one with
+// their marks (shown_name in kernel/src/fs.cpp).
+static NSString* renamed(NSString* name, bool to_windows) {
+    if (to_windows) name = name.precomposedStringWithCanonicalMapping;
+    NSMutableString* s = [name mutableCopy];
+    for (NSUInteger i = 0; i < s.length; i++) {
+        const unichar is = [s characterAtIndex:i], c = to_windows ? is : is - 0xF000;
+        const bool last = i + 1 == s.length;
+        if ((c && c < 32) || (c < 128 && c && strchr("\"*:<>?\\|", c)) || (last && (c == ' ' || c == '.')))
+            [s replaceCharactersInRange:NSMakeRange(i, 1) withString:[NSString stringWithFormat:@"%C", (unichar)(to_windows ? is + 0xF000 : c)]];
+    }
+    return [s isEqual:@"."] || [s isEqual:@".."] ? name : s;  // no way out of the folder
+}
+// The name of a file of Windows, for the Mac
+static NSString* leaf(NSString* path) { return renamed([path componentsSeparatedByString:@"\\"].lastObject, false); }
+// What Windows calls a file of the Mac
+static NSString* on_z(NSString* path) {
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    for (NSString* n in [path componentsSeparatedByString:@"/"]) [names addObject:renamed(n, true)];
+    return [@"Z:" stringByAppendingString:[names componentsJoinedByString:@"\\"]];
+}
 static NSString* temporary(NSString* name) { return [NSTemporaryDirectory() stringByAppendingPathComponent:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:name]]; }
 
 // Files of Windows, copied to a folder of their own there: the first is in FOLDER/0, the next in FOLDER/1. Takes its time.
@@ -25,7 +45,7 @@ static int fetch(Session* session, NSArray<NSString*>* paths, NSString** folder)
     NSString* to = [temporary(@".copied") stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
     char real[PATH_MAX];
     int error = [m createDirectoryAtPath:to withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:nil] && realpath(to.fileSystemRepresentation, real) ? 0 : EIO;
-    if (!error) error = [session copy:paths to:[@"Z:" stringByAppendingString:[@(real) stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]];
+    if (!error) error = [session copy:paths to:on_z(@(real))];
     if (error) [m removeItemAtPath:to error:nil];
     else *folder = to;
     return error;
@@ -260,12 +280,13 @@ static void failed(const char* text) {
     else [_later addObject:program];
 }
 
-// What Windows calls a file of the Mac
-static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[path stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]; }
 // The folders that both have (macos/host/machine.c)
 static bool shared(NSString* path) { return [path hasPrefix:@"/Users/"] || [path hasPrefix:@"/Volumes/"] || [path hasPrefix:@"/private/"]; }
 static NSString* on_mac(NSString* path) {  // nil for what only Windows has
-    NSString* p = [path hasPrefix:@"Z:\\"] ? [[path substringFromIndex:2] stringByReplacingOccurrencesOfString:@"\\" withString:@"/"] : nil;
+    if (![path hasPrefix:@"Z:\\"]) return nil;
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    for (NSString* n in [[path substringFromIndex:2] componentsSeparatedByString:@"\\"]) [names addObject:renamed(n, false)];
+    NSString* p = [names componentsJoinedByString:@"/"];
     return shared(p) ? p : nil;
 }
 
