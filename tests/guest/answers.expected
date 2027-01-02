@@ -52,6 +52,6 @@ renamed: 1, runs it 0, what has its name now c0000001; this process: c0000001
 ended: c0000001
     ImagePath    REG_EXPAND_SZ    %SystemRoot%\System32\svchost.exe -k LocalService -p
     SvcHostSplitThresholdInKB    REG_DWORD    0x4000000
-The Background Tasks Infrastructure Service service was started successfully.
+        STATE              : 4  RUNNING 
     Microsoft.Office.Identity.TestGate.DisableBrokerForOneAuth    REG_SZ    true
 [exit 0]
