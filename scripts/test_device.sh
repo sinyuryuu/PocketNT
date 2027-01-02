@@ -112,6 +112,7 @@ if command -v zig >/dev/null; then
     guest captured -luser32
     guest resting -luser32
     guest hover -luser32
+    guest settings -luser32 -ladvapi32
     guest setcursor -luser32
     guest captionbuttons -luser32
     guest framepointers -luser32

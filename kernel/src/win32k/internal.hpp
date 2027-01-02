@@ -204,6 +204,7 @@ enum Callback : u32 {
 };
 
 // System metrics and colours (sysparams.cpp).
+u32 mouse_hover_time();
 i32 sys_metric(int index);
 i32 sys_metric(int index, u32 dpi);
 u32 sys_color(int index);  // COLORREF

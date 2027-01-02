@@ -1,0 +1,55 @@
+beep: 1, 4 bytes, as the registry says
+border: 1, 4 bytes, 1
+keyboard speed: 1, 4 bytes, as the registry says
+keyboard delay: 1, 4 bytes, as the registry says
+icon titles wrap: 1, 4 bytes, as the registry says
+fast task switch: 1, 4 bytes, 1
+windows are dragged whole: 1, 4 bytes, as the registry says
+show sounds: 1, 4 bytes, as the registry says
+keyboard instead of mouse: 1, 4 bytes, as the registry says
+screen reader: 1, 4 bytes, as the registry says
+font smoothing: 1, 4 bytes, as the registry says
+mouse trails: 1, 4 bytes, as the registry says
+snap to the default button: 1, 4 bytes, as the registry says
+hover width: 1, 4 bytes, as the registry says
+hover height: 1, 4 bytes, as the registry says
+hover time: 1, 4 bytes, as the registry says
+wheel lines: 1, 4 bytes, as the registry says
+wheel characters: 1, 4 bytes, as the registry says
+menu delay: 1, 4 bytes, as the registry says
+input method window: 1, 4 bytes, 1
+mouse speed: 1, 4 bytes, as the registry says
+screen saver running: 1, 4 bytes, 0
+windows are arranged: 1, 4 bytes, as the registry says
+dragged from maximized: 1, 4 bytes, as the registry says
+snap sizing: 1, 4 bytes, as the registry says
+dock moving: 1, 4 bytes, as the registry says
+flash count: 1, 4 bytes, as the registry says
+caret width: 1, 4 bytes, as the registry says
+click lock time: 1, 4 bytes, as the registry says
+font smoothing type: 1, 4 bytes, as the registry says
+focus border width: 1, 4 bytes, as the registry says
+focus border height: 1, 4 bytes, as the registry says
+font smoothing orientation: 1, 4 bytes, as the registry says
+message duration: 1, 4 bytes, as the registry says
+wheel routing: 1, 4 bytes, as the registry says
+caret timeout: 1, 4 bytes, as the registry says
+minimized metrics: 1, all written; 0 1 1 1
+filter keys: 1, all written; 0 1 0 0
+toggle keys: 1, all written; 0 1 0 0
+mouse keys: 1, all written; 0 1 0 0
+sticky keys: 1, all written; 0 1 0 0
+access timeout: 1, all written; 0 1 0 0
+sound sentry: 1, all written; 0 1 0 0
+animation: 1, all written; 0 0 0 0
+audio description: 1, all written; 0 1 0 0
+touch prediction: 1, all written; 1 0 0 0
+mouse: 1, 6 10 1
+menu: 1, 1
+grid: 0, error 1439
+windows extension: 0, error 87
+serial keys: 0, error 87
+no such setting: 0, an error 1
+hovers after the time that is set: 1
+done
+[exit 0]
