@@ -112,6 +112,7 @@ if command -v zig >/dev/null; then
     guest pictures -luser32 -lgdi32
     guest onebit -luser32 -lgdi32 -lmsimg32
     guest copyformats -luser32 -lgdi32 -lole32
+    guest copylate -luser32 -lgdi32
     guest renderlate -luser32
     guest pressed -luser32
     guest dragged -luser32
@@ -334,7 +335,6 @@ if command -v zig >/dev/null; then
     guest glyphsides -luser32 -lgdi32
     guest slantedletters -luser32 -lgdi32
     guest glyphoutline -luser32 -lgdi32
-    guest glyphsides -luser32 -lgdi32
     guest firsthand
     guest fontremoval -luser32 -lgdi32
     guest disk
