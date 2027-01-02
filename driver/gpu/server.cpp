@@ -3846,6 +3846,41 @@ void drop_image(const std::shared_ptr<Image>& im) {
     });
 }
 
+// For copies between memory and the pairs of create_image: an image of our own that may have views of other formats. The driver makes
+// the picture it needs for that (holds_copy) anew each time, while the command is recorded: 2 to 8 ms of the processor for one of 1280
+// by 720, and up to 11 for one of 1920 by 1080, twice for every frame that DirectComposition shows. A blit between the two needs none.
+std::shared_ptr<Image> g_between;
+Image* between(const Image& im, u32 w, u32 h) {
+    if (!im.other || im.is.samples > 1 || !w || !h) return nullptr;
+    if (!g_between || g_between->is.width < w || g_between->is.height < h) {
+        ImageCmd r = im.is;
+        if (g_between) w = std::max(w, g_between->is.width), h = std::max(h, g_between->is.height), drop_image(g_between);
+        r.id = 0, r.format = 87 /* B8G8R8A8_UNORM */, r.width = w, r.height = h, r.mips = r.layers = r.samples = 1, r.misc = 0;
+        r.bind = 8;  // nobody draws on it, so it is no pair
+        create_image(r);
+        g_between = g_images[0];
+        g_images[0] = nullptr;
+        transition(*g_between, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);  // after the clear, and before what comes now
+    }
+    return g_between.get();
+}
+// The part of a pair that `r` names, to the corner of g_between or from there. Both are of the same format then, and no bit changes.
+void blit_between(Image& im, const VkBufferImageCopy& r, bool up) {
+    Image& b = *g_between;
+    transition(im, up ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+    transition(b, up ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    const VkImage its = im.vk() == VK_FORMAT_B8G8R8A8_UNORM ? im.image : im.other;
+    const VkImageSubresourceLayers one{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    const VkOffset3D o = r.imageOffset, size{int(r.imageExtent.width), int(r.imageExtent.height), 1}, end{o.x + size.x, o.y + size.y, 1};
+    VkImageBlit q{r.imageSubresource, {o, end}, one, {{}, size}};
+    if (up) q = {one, {{}, size}, r.imageSubresource, {o, end}};
+    vkCmdBlitImage(g_cmd, up ? b.image : its, up ? b.layout : im.layout, up ? its : b.image, up ? im.layout : b.layout, 1, &q, VK_FILTER_NEAREST);
+}
+VkBufferImageCopy in_corner(VkBufferImageCopy r) {
+    r.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, r.imageOffset = {};
+    return r;
+}
+
 static std::shared_ptr<Image> g_resolve_image;
 
 static Image* resolve_target(const Image& im) {
@@ -4007,8 +4042,15 @@ void present(const PresentCmd& c) {
     u64 bytes = u64(c.pitch) * c.height;
     track(c.to, u64(c.pitch) * (c.height - 1) + u64(c.width) * im->format.bytes, true);
     sync_range(c.to, bytes, true);
+    const bool again = msaa && !src_im->track_layout;
+    if (Image* b = between(*src_im, c.width, c.height)) {
+        blit_between(*src_im, r, false);
+        transition(*b, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        r = in_corner(r);
+        src_im = b;
+    }
     vkCmdCopyImageToBuffer(g_cmd, src_im->image, src_im->layout, g_arenas[c.to.arena].buffer, 1, &r);
-    if (msaa && !src_im->track_layout) barrier();  // ensure copy completes before the next present reuses g_resolve_image
+    if (again) barrier();  // ensure copy completes before the next present reuses g_resolve_image
     g_dirty = true;
     g_now->read_at.push_back(c.to);
     g_now->read_size.push_back(bytes);
@@ -4242,7 +4284,6 @@ void run(const Command* c) {
         Image* im = g_images.get(k.image);
         if (!im) break;
         bool up = c->op == Op::ImageUpload;
-        holds_copy(*im);
         outside();
         if (im->format.decode) {
             if (im->format.decode == 8) transfer_padded(k, *im, up), g_dirty = true;
@@ -4271,10 +4312,17 @@ void run(const Command* c) {
             if (up) convert(d, true);
             g_now->depths.push_back(d);
         }
-        if (up) {
+        Image* way = between(*im, k.w, k.h);
+        if (way) rs[0] = in_corner(r);
+        if (up && way) {
+            transition(*way, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+            vkCmdCopyBufferToImage(g_cmd, b, way->image, way->layout, n, rs);
+            blit_between(*im, r, true);
+        } else if (up) {
             transition(*im, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
             vkCmdCopyBufferToImage(g_cmd, b, im->image, im->layout, n, rs);
         } else {
+            if (way) blit_between(*im, r, false), im = way;
             transition(*im, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
             vkCmdCopyImageToBuffer(g_cmd, im->image, im->layout, b, n, rs);
             g_now->read_at.push_back(k.at);
