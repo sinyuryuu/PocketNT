@@ -1179,6 +1179,24 @@ static u32 clamped_service_start(const RegNode& n, u32 value) {
     return value;
 }
 
+// Has the service start when somebody looks for this interface, and who looks wait until it is there (nt/triggers.cpp).
+static void start_for_interface(RegNode& n, std::u16string_view interface) {
+    auto triggers = make_node(u"TriggerInfo", false), t = make_node(u"0", false);
+    set_dword(*t, u"Type", 6);       // SERVICE_TRIGGER_TYPE_NETWORK_ENDPOINT
+    set_dword(*t, u"Action", 1);     // SERVICE_TRIGGER_ACTION_SERVICE_START
+    set_dword(*t, u"DataType0", 2);  // SERVICE_TRIGGER_DATA_TYPE_STRING
+    Guid kind;
+    parse_guid("{bc90d167-9470-4139-a9ba-be0bbbf5b74d}", kind);  // RPC_INTERFACE_EVENT_GUID
+    auto* g = reinterpret_cast<const u8*>(kind.data());
+    t->values.push_back({u"Guid", reg::REG_BINARY, std::vector<u8>(g, g + sizeof kind)});
+    auto* p = reinterpret_cast<const u8*>(interface.data());
+    std::vector<u8> text(p, p + interface.size() * 2);
+    text.resize(text.size() + 2);
+    t->values.push_back({u"Data0", reg::REG_BINARY, std::move(text)});
+    insert_kid(*triggers, std::move(t));
+    insert_kid(n, std::move(triggers));
+}
+
 static void fix_service(RegNode& n) {
     if (auto to = regrouped().find(upcase(n.name)); to != regrouped().end())
         for (auto& v : n.values) {
@@ -1230,6 +1248,9 @@ static void fix_service(RegNode& n) {
     // Without its triggers a service no longer starts because of a device, a network, a policy... Those of the one that
     // adds packages of drivers stay: it ends when it had nothing to do for some minutes, and starts again by them (nt/triggers.cpp).
     if (upcase(n.name) != u"DEVICEINSTALL") erase_kids_named(n, u"TRIGGERINFO");
+    // Windows' firewall runs from the start there. Here it starts when a program wants it, and the first that did was told that nobody
+    // has its interface: the service runs a moment before it has one.
+    if (upcase(n.name) == u"MPSSVC") start_for_interface(n, u"2fb92682-6599-42dc-ae13-bd2ca89bd11c");
     u32 value;
     std::memcpy(&value, start->data.data(), 4);
     value = clamped_service_start(n, value);

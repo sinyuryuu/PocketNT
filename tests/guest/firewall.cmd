@@ -1,6 +1,5 @@
 @echo off
-rem Windows' firewall service runs, and setups can add their rules. And BITS, which asks it before it loads anything.
-netsh advfirewall firewall delete rule name=pnt-test >nul
+rem Windows' firewall service runs, and setups can add their rules, also the first that asks for it since the start. And BITS, which asks it before it loads anything.
 netsh advfirewall firewall add rule name=pnt-test dir=in action=allow protocol=TCP localport=5555
 sc query mpssvc | findstr STATE
 netsh advfirewall firewall show rule name=pnt-test | findstr "Name Protocol LocalPort Action"
