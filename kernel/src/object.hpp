@@ -88,6 +88,7 @@ bool take_signaled(const std::vector<std::shared_ptr<Object>>& objects, bool all
 void wake_waiters();          // everyone: when it is not known whom a change is for
 void enlist_waiters(Object& o);  // it has become a cell while threads wait for it. ke::Guard held, too.
 void wake_shared();           // who waits for something that other processes change too
+void wake_for_ports();        // who waits for a port: the same after a message, which is nothing to anybody else
 void wake_object(Object& o);  // who waits for this object, the longest first
 void wake_port(Object& port); // one thread that takes packets there, and who waits for the port itself
 void wake_alerted(Thread& t);
@@ -96,7 +97,7 @@ void wake_thread(Thread& t);  // an APC or an alert came for it: whatever it wai
 std::condition_variable& wait_cv();
 // The thread that watches timers, wait packets and worker factories.
 std::condition_variable& async_cv();
-bool async_shared();  // whether a wait packet waits for an object of other processes as well (nt/iocp.cpp)
+bool async_shared(bool ports = false);  // whether a wait packet waits for an object of other processes as well, or for a port (nt/iocp.cpp)
 // For waits on objects and on something else at once: while one exists, every change of a
 // signal state also bumps the counter and wakes the futex on it.
 void signal_changed(Object& o);  // the same, for other processes as well if they have the object

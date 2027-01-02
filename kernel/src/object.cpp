@@ -137,6 +137,17 @@ void wake_waiters() {
     ke::mail_self();
 }
 
+void wake_for_ports() {
+    auto for_port = [](auto* objects) {
+        return objects && std::any_of(objects->begin(), objects->end(), [](auto& x) { return x->type == ObjType::Port; });
+    };
+    for (Waiter* w = g_waiters; w; w = w->next)
+        if (!w->woken && for_port(w->objects)) wake(*w);
+    for (ObjectWakeup* w : g_wakeups)
+        if (for_port(w->objects)) bump_one(*w);
+    if (async_shared(true)) async_cv().notify_all();
+}
+
 void wake_shared() {
     for (Waiter* w = g_waiters; w; w = w->next) {
         if (w->woken || (!w->objects && (w->port || w->alert))) continue;  // packets and alerts come from here

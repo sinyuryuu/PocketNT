@@ -174,6 +174,8 @@ std::vector<std::shared_ptr<Object>> local_ports();
 void release(Cell* c);
 // After a change of state: wakes the other processes that hold the cell. Guard held.
 void changed(Cell* c);
+// The same after a message of a port: only who waits for a port has to look.
+void arrived(Cell* c);
 // Gives what is signaled to who waits for it, the longest first, in whatever process. Guard held, and changed() comes next: that
 // wakes them.
 void hand_over(Cell* c);
@@ -182,7 +184,7 @@ void enlist(Wait*& w, const std::vector<std::shared_ptr<Object>>& objects, bool 
 bool ended(const Wait* w);  // whether it has got what it waited for. Guard held.
 // It ends, or is given up. True if it has got what it waited for. Takes the lock.
 bool leave(Wait*& w, NTSTATUS& result);
-void wake_holders(Slots slots);
+void wake_holders(Slots slots, bool for_ports = false);
 // Waits for messages of ports. Who sends one wakes the reader in the other process itself: no thread
 // there has to pass it on. Look for the message after mail_seen() and before wait_mail().
 void mail(Cell* c);  // to all that hold the port. Guard held.

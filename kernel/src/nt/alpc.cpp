@@ -206,7 +206,7 @@ void destroy(AlpcMessage* m) {
 
 void wake(Port* p) {
     if (!p || !p->cell) return;
-    ke::changed(p->cell);
+    ke::arrived(p->cell);
     ke::mail(p->cell);
 }
 // The same when only a thread that waits for this very answer can care.
@@ -446,7 +446,7 @@ std::shared_ptr<PortObject> port_of(u64 h, NTSTATUS& s) { return ref_as<PortObje
 // After a change under the lock: this process's own threads.
 void wake_self() {
     alpc_announce();
-    wake_shared();
+    wake_for_ports();
 }
 
 std::shared_ptr<Object> make_port(Port* p) {

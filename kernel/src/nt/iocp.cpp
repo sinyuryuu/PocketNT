@@ -379,9 +379,9 @@ void post(IoCompletion& port, const Packet& p) {  // wait_mutex() held
 
 }  // namespace
 
-bool async_shared() {
+bool async_shared(bool ports) {
     for (auto& wait : async().packets)
-        if (wait->target[0]->shared()) return true;
+        if (ports ? wait->target[0]->type == ObjType::Port : wait->target[0]->shared()) return true;
     return false;
 }
 
