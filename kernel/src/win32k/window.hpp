@@ -91,6 +91,7 @@ struct Window {
     bool nc_active = false;    // the caption shows the window as active
     bool dark = false;         // the program wants a dark caption
     bool still = false;        // and no motion when it opens, closes or changes its size (DWMWA_TRANSITIONS_FORCEDISABLED)
+    bool looks_behind = false;  // DWMWA_USE_HOSTBACKDROPBRUSH: a brush in it may show what is behind it
     bool bar_own = false;      // it paints its menu bar itself, see menu_bar_by_program
     bool bar_asked = false;    // it is painting it
     bool dark_bars = false;    // scroll bars, see match_scroll_bars
@@ -402,6 +403,8 @@ void damage(Window* w);  // the whole top-level window
 // What DirectComposition shows on top of w and the windows in it, within r of the screen; `to` has the pixel at left, top in its corner.
 void lay_over(Window* w, const Rect& r, u32* to, i32 pitch, i32 left, i32 top);
 bool window_picture(Window* w, const Rect& at, u32* to, bool whole);  // all of w within `at`, a part of the screen
+// What the screen shows at r below a window. The pixels have the screen's size, and only those at r are set.
+void compose_below(Window* w, const Rect& r, u32* pixels);
 // Where a window can draw: its rectangle or client area, less what covers it.
 std::vector<Rect> window_extent(Window* w);  // on the screen: all of it, or what its shape leaves
 bool in_window(Window* w, i32 x, i32 y);     // whether that point of the screen belongs to it, by its shape too
@@ -634,6 +637,11 @@ struct Display {
     u64 scroll_by = 0;   // the same for all that scrolled or paint since the last picture: that comes then at the latest
     ShmEvent ev;
     u64 background = 0, background_size = 0;  // the desktop's own pixels
+    // For windows that show something of what is behind them, in any program: how many parts of the screen have changed by now, and
+    // the last ones, each where its number says.
+    ShmEvent changed;
+    Rect changed_at[16];
+    bool looked_behind = false;  // there is such a window, or was
     u32 views = 0;   // how many windows are in views of their own
     u64 front = 0;   // the one that has the input, 0: the desktop
     u32 keyboard_notice = 0;  // KLID to show after a keyboard shortcut, under the user lock
@@ -733,6 +741,7 @@ bool set_screen_mode(const ScreenMode* mode);  // for this process, until it end
 void mode_gone(u32 pid);
 void own_screen(i32 w, i32 h, u32 dpi = 0);  // the screen's own size is this now
 void fill_screen_metrics(u64 psi);  // sysparams.cpp
+bool transparency_effects();
 void screen_in_monitor();           // shared.cpp
 bool main_window(Window* w);        // one a taskbar would list
 u64 view_of(Window* w);             // the window whose view shows this one, 0: the desktop does

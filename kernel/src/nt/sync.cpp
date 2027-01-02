@@ -453,6 +453,9 @@ bool resolve_wait_objects(const u64* hs, u32 n, std::vector<std::shared_ptr<Obje
 NTSTATUS poll_objects(Call& c, const std::vector<std::shared_ptr<Object>>& objs, bool all, bool alertable) {
     return wait_objects(c, objs, all, alertable, 0, true);
 }
+NTSTATUS wait_any(Call& c, const std::vector<std::shared_ptr<Object>>& objs, i64 timeout) {
+    return wait_objects(c, objs, false, true, reinterpret_cast<u64>(&timeout));
+}
 
 NTSYS(NtWaitForSingleObject) {
     NTSTATUS s;

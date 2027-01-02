@@ -1,0 +1,14 @@
+one for others: 00000000
+one that is not: 00000000
+its handle: 00000000, a handle is there
+  a handle: 00000000, access 3
+once more, with other numbers: 00000000, a handle is there
+  a handle: 00000000, access 3
+of the one that is not for others: c00000bb, nothing is there
+of a visual: c00000bb, nothing is there
+of none: c0000022, nothing is there
+both are the same object: 00000000
+deleted: 00000000
+  a handle: 00000000, access 3
+a copy: 1
+[exit 0]

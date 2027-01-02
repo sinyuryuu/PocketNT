@@ -1,0 +1,82 @@
+to open what is shared
+no handle: c0000008, 1 done
+  and no root for it: c0000022, 1 done
+no handle: c0000008, 1 done
+  and no root for it: c0000022, 1 done
+none: c0000008, 1 done
+  and no root for it: c0000022, 1 done
+none: c0000008, 1 done
+  and no root for it: c0000022, 1 done
+an event: c0000024, 1 done
+  and no root for it: c0000022, 1 done
+an event: c0000024, 1 done
+  and no root for it: c0000022, 1 done
+a surface: c0000024, 1 done
+  and no root for it: c0000022, 1 done
+a surface: c0000024, 1 done
+  and no root for it: c0000022, 1 done
+a visual: 00000000, 1 done
+  and no root for it: 00000000, 1 done
+the visual once more: c0000022, 1 done
+  and no root for it: c0000022, 1 done
+what a surface is for
+no handle: 00000000, 1 done
+none: c0000008, 1 done
+an event: c0000024, 1 done
+a visual: c0000024, 1 done
+a surface: 00000000, 1 done
+a resource that is not there
+a whole number: c0000022, 1 done
+a number: c0000022, 1 done
+a handle: c0000022, 1 done
+some bytes: c0000022, 1 done
+a reference: c0000022, 1 done
+a list: c0000022, 1 done
+a movement: c000000d, 1 done
+a child: c0000022, 1 done
+no children: c0000022, 1 done
+to drop it: c0000022, 1 done
+  twice: c0000022, 1 done
+another one that is not there
+a reference to it: c000000d, 1 done
+a movement by it: c000000d, 1 done
+a child: c000000d, 1 done
+a child, in front of it: c000000d, 1 done
+to take a child away: c000000d, 1 done
+  one that is not a child: c000000d, 1 done
+itself as a child: 00000000, 1 done
+numbers that are taken
+the same once more: c0000022, 1 done
+nothing: c000000d, 1 done
+dropped and made in one batch: 00000000, 2 done
+the first again: 00000000, 1 done
+a commit: 00000000, 1 done
+one parent for each
+a child: 00000000, 1 done
+  once more: c000000d, 1 done
+  for another: c000000d, 1 done
+  taken from the other: c000000d, 1 done
+  taken away: 00000000, 1 done
+  twice: c000000d, 1 done
+  for another now: 00000000, 1 done
+behind one that is no child: c000000d, 1 done
+itself: 00000000, 1 done
+  taken away: 00000000, 1 done
+the parent is dropped: 00000000, 1 done
+  for another: 00000000, 1 done
+all are taken away: 00000000, 1 done
+  for another: 00000000, 1 done
+the child is dropped: 00000000, 1 done
+  taken away: c000000d, 1 done
+a commit: 00000000, 1 done
+a list, of a group of transforms
+of two: 00000000, 1 done
+of none: 00000000, 1 done
+one is not there: c000000d, 1 done
+one is nothing: c000000d, 1 done
+three commands, of which the second one fails
+together: c0000022, 2 done
+the first has been done: 00000000, 1 done
+the third has not: c0000022, 1 done
+a commit: 00000000, 1 done
+[exit 0]

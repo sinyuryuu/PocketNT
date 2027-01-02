@@ -647,7 +647,7 @@ NTSYS(NtUserCreateWindowEx) {
         exstyle |= 0x400000 /*WS_EX_LAYOUTRTL*/;
     }
     w->has_sysmenu = style & WS_SYSMENU;
-    w->exstyle() = exstyle;
+    w->exstyle() = exstyle | (owner ? owner->exstyle() & WS_EX_TOPMOST : 0);
     w->f<u64>(wnd::hModule) = hinst;
     set_link(w, wnd::spwndOwner, owner);
     if (parent == desktop()) w->program = sstr(process().image_path);
@@ -1125,8 +1125,8 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
         Window* p = w->parent();
         i32 special = static_cast<i32>(hafter);
         if (top && special >= -2 && special <= 0) {
-            if (special == -1) w->exstyle() |= WS_EX_TOPMOST;
-            if (special == -2) w->exstyle() &= ~WS_EX_TOPMOST;
+            for (Window* k = special ? p->first_child() : nullptr; k; k = k->next())  // what belongs to it goes along
+                if (owned_by(k, w)) k->exstyle() = special == -1 ? k->exstyle() | WS_EX_TOPMOST : k->exstyle() & ~WS_EX_TOPMOST;
             raise_window(w);
         } else {
             Window* after = special == 1 ? kBottom : special <= 0 ? nullptr : window(hafter);

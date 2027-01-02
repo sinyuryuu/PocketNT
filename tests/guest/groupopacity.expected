@@ -1,0 +1,21 @@
+as they are: 32,0,0 0,0,32 0,0,32
+half: 32,16,16 16,16,32 16,16,32
+a quarter: 32,24,24 24,24,32 24,24,32
+nothing: 32,32,32 32,32,32 32,32,32
+and one in it half by itself: 32,16,16 24,16,24 24,24,32
+a content that is half transparent: 32,16,16 24,24,16 24,32,24
+without the group: 32,0,0 16,16,0 16,32,16
+a group in a group: 32,24,24 24,24,32 24,24,32
+with a content of its own: 32,16,16 16,16,32 16,16,32
+clipped: 32,16,16 16,16,32 32,32,32
+apart: 32,16,16 32,16,16 32,32,32 16,16,32
+and back: 32,16,16 16,16,32 16,16,32
+one in front: 32,16,16 16,24,8 8,24,16 8,24,16 16,16,32
+one behind: 32,16,16 24,16,8 8,16,24 8,16,24 16,16,32
+multiplied: 32,16,16 16,8,24 16,16,32
+a layer: 32,16,16 16,16,32 16,16,32
+multiplied, by the parent: 32,16,16 16,8,24 16,16,32
+a layer in a half one that multiplies: 32,24,24 24,24,32 24,24,32
+and it is whole itself: 32,16,16 16,16,32 16,16,32
+one of them is a layer: 32,16,16 16,8,24 16,16,32
+[exit 0]
