@@ -17,6 +17,20 @@ inline u8 div255_round(u32 v) {
     return static_cast<u8>((v + (v >> 8)) >> 8);
 }
 
+inline bool same_row(const u32* a, const u32* b, i32 n) {
+    i32 x = 0;
+#if defined(__ARM_NEON)
+    for (; x + 16 <= n; x += 16) {
+        const uint32x4_t p = veorq_u32(vld1q_u32(a + x), vld1q_u32(b + x)), q = veorq_u32(vld1q_u32(a + x + 4), vld1q_u32(b + x + 4)),
+                         r = veorq_u32(vld1q_u32(a + x + 8), vld1q_u32(b + x + 8)), s = veorq_u32(vld1q_u32(a + x + 12), vld1q_u32(b + x + 12));
+        if (vmaxvq_u32(vorrq_u32(vorrq_u32(p, q), vorrq_u32(r, s)))) return false;
+    }
+#endif
+    for (; x < n; ++x)
+        if (a[x] != b[x]) return false;
+    return true;
+}
+
 inline u32 over_one(u32 s, u32 d) {
     u32 k = 256 - (s >> 24) - (s >> 31);
     return s + (((d & 0xFF00FF) * k >> 8 & 0xFF00FF) | ((d >> 8 & 0xFF00FF) * k & 0xFF00FF00));

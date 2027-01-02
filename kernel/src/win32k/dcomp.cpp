@@ -1188,6 +1188,13 @@ void picture(Canvas& cv, Picture p) {
     if (p.beyond) all = {all.l - .5f, all.t - .5f, all.r + .5f, all.b + .5f};
     p.at = pixels(cv, within(all, p.clip));
     if (p.at.empty()) return;
+    // One pixel of a frame, stretched, is a colour. A browser has one behind what it shows, and draws it again with each frame: what is
+    // the same colour is not different then, and not all of the window is to be drawn.
+    if (const i32 x = i32(std::floor(p.from.l + 1e-3f)), y = i32(std::floor(p.from.t + 1e-3f));
+        p.frame && x >= 0 && y >= 0 && x < p.frame->width && y < p.frame->height && p.from.r <= float(x + 1) + 1e-3f && p.from.b <= float(y + 1) + 1e-3f) {
+        p.colour = *cv.read(*p.frame, y, x, 1) | (p.frame->opaque ? 0xFF000000 : 0);
+        p.frame = nullptr, p.from = {0, 0, 1, 1};
+    }
     p.cut = cv.cut, p.smooth = cv.smooth && (p.frame || p.brushed);
     if (p.beyond) {
         const auto& [l, t, r, b] = p.to;
@@ -1330,6 +1337,16 @@ void put(Canvas& cv, const Picture& p) {
             if (k == 256) over_row(d, s, x1 - x0, solid);
             else
                 for (i32 x = 0; x < x1 - x0; ++x) d[x] = over_one(scaled(s[x] | solid, k), d[x]);
+        }
+        return;
+    }
+    if (!p.frame && m.flat() && m.b == 0 && m.c == 0 && !p.beyond) {
+        const u32 s = scaled(p.colour, k);
+        if (s >> 24 != 255) std::fill(cv.line.begin() + x0, cv.line.begin() + x1, s);
+        for (i32 y = y0; y < y1; ++y) {
+            u32* const d = cv.px + size_t(y) * cv.w + x0;
+            if (s >> 24 == 255) std::fill_n(d, x1 - x0, s);
+            else over_row(d, cv.line.data() + x0, x1 - x0);
         }
         return;
     }
@@ -2481,7 +2498,7 @@ bool Channel::draw() {
             u32* was = w->over + size_t(y) * cx;
             i32 a = cv.part.left, b = cv.part.right;
             if (!all) {
-                if (std::memcmp(now + a, was + a, size_t(b - a) * 4) == 0) continue;
+                if (same_row(now + a, was + a, b - a)) continue;
                 while (now[a] == was[a]) ++a;
                 while (now[b - 1] == was[b - 1]) --b;
             }

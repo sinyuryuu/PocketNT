@@ -349,6 +349,7 @@ if command -v zig >/dev/null; then
     guest owners -ladvapi32
     guest useracl -ladvapi32
     guest surfacecolours -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
+    guest stretchedpixel -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest family -luser32
     guest todesktop -luser32
     guest reframe -luser32 -lgdi32
