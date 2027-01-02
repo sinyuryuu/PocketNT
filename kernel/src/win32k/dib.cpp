@@ -740,6 +740,7 @@ NTSYS(NtGdiExtCreatePen) {
     p->style = c.arg32(2) == 1 ? 5 : c.arg32(0) & 0xF;
     p->width = std::max(i32(c.arg32(1)), 1);
     p->color = c.arg32(3) & 0xFFFFFF;
+    p->ends = c.arg32(0) & 0xFF00;
     return gdi_insert(p);
 }
 

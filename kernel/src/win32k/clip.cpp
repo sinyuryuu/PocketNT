@@ -240,6 +240,8 @@ NTSYS(NtGdiGetRegionData) {
 // ---- a DC's clip region -------------------------------------------------------------------
 
 // NtGdiExtSelectClipRgn(hdc, hrgn, mode): device coordinates, which gdi32 has turned already for a layout from the right
+void select_clip(Dc& d, const Rects& r, u32 mode) { set_clip(d, mode == 5 /*RGN_COPY*/ ? r : combine(current_clip(d), r, mode)); }
+
 NTSYS(NtGdiExtSelectClipRgn) {
     auto d = dc_get(c.arg(0));
     if (!d) return 0;

@@ -213,6 +213,7 @@ if command -v zig >/dev/null; then
     [ -z "${X86:-}" ] || guest imagecow
     guest dibs -luser32 -lgdi32 -lcomctl32
     guest shapes -lgdi32
+    guest paths -lgdi32
     guest gpu -ld3d11 -ld3dcompiler_47 -ldxguid
     guest profile -luserenv -ladvapi32
     guest answers -lws2_32 -luser32 -lgdi32 -lpdh -lntdll

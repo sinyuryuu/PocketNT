@@ -346,7 +346,7 @@ NTSYS(NtGdiGetOutlineTextMetricsInternalW) {
 
 // A glyph's contours as programs get them: for each a TTPOLYGONHEADER {bytes, 24, start}, then TTPOLYCURVEs {type, points, point...}:
 // lines (1), and the font's quadratic splines (2) or Bezier curves (3). Coordinates are 16.16, with y up, through the MAT2 at `mat`.
-static std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier) {
+std::string native_outline(FontInstance& f, u16 id, u64 mat, bool bezier) {
     using P = FontFile::Point;
     std::vector<std::vector<P>> contours;
     const bool linked = f.is_linked(id);
