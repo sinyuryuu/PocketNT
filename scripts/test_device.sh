@@ -124,6 +124,7 @@ if command -v zig >/dev/null; then
     guest shownframes -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest messages -luser32
     guest otherchars -luser32
+    guest broadcast -luser32
     guest messagepos -luser32
     guest doublebyte -luser32
     guest automation -lole32 -loleaut32 -luser32
@@ -188,6 +189,7 @@ if command -v zig >/dev/null; then
     guest dpiagain tests/guest/src/dpiagain.rc
     guest live_dpi -lgdi32 -luser32
     guest winhooks -luser32
+    guest across -luser32
     guest carried -luser32
     guest focus -luser32
     guest cameback -luser32
