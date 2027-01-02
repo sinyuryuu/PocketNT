@@ -1,6 +1,7 @@
 // Window events: SetWinEventHook, and telling the hooks. Hooks are called on the thread that
 // set them, when it looks for messages, as WINEVENT_OUTOFCONTEXT ones are; those that ask to
 // run in the event's own process are treated the same.
+#include "../boot.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "window.hpp"
@@ -36,7 +37,7 @@ void window_event(u32 event, u64 hwnd, i32 object, i32 child) {
         if ((h.flags & 2 /*SKIPOWNPROCESS*/) && h.pid == pid) continue;
         Queue* q = find_queue(h.tid);
         if (!q || q->events.size() > 1000) continue;
-        Msg m{hwnd, event, u64(u32(object)) | u64(u32(child)) << 32, u64(h.id) | u64(tid) << 32, static_cast<u32>(now_ms())};
+        Msg m{hwnd, event, u64(u32(object)) | u64(u32(child)) << 32, u64(h.id) | u64(tid) << 32, tick_count()};
         q->events.push_back(m);
         q->notify(0x8);
     }

@@ -2,6 +2,7 @@
 //
 // There is one mouse and one keyboard, and as many game controllers as the phone has (nt/pad.cpp). WM_INPUT carries an HRAWINPUT, which programs only hand back to GetRawInputData: here it
 // is the event itself, in 31 bits, for the lParam of a 32-bit program has no more than 32.
+#include "../boot.hpp"
 #include "../log.hpp"
 #include "../nt/pad.hpp"
 #include "../syscall.hpp"
@@ -47,7 +48,7 @@ bool give(u16 usage, u32 event) {
             }
         }
         if (q.input.size() >= kMost) continue;
-        q.input.push_back(Msg{w->hwnd, WM_INPUT, here ? 0u : 1u, event, static_cast<u32>(now_ms()), in.x, in.y, false});
+        q.input.push_back(Msg{w->hwnd, WM_INPUT, here ? 0u : 1u, event, tick_count(), in.x, in.y, false});
         q.notify(QS_RAWINPUT);
     }
     return quiet;

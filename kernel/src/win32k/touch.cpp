@@ -90,7 +90,7 @@ struct Told {
 
 void fingers_came(const Told* told, u32 n) {
     Touches& t = touches();
-    const u32 now = static_cast<u32>(now_ms());
+    const u32 now = tick_count();
     struct Now { Finger* f; u32 flags; bool changed; } all[kMost];
     u32 count = 0;
     u32 down = 0;

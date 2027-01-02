@@ -1,0 +1,12 @@
+event: GetTickCount's
+posted: GetTickCount's
+GetMessageTime: GetTickCount's
+WM_TIMER: GetTickCount's
+timer's procedure: GetTickCount's
+WM_PAINT: GetTickCount's
+keyboard hook: GetTickCount's
+WM_KEYDOWN: GetTickCount's
+mouse hook: GetTickCount's
+WM_MOUSEMOVE: GetTickCount's
+GetLastInputInfo: GetTickCount's
+[exit 0]

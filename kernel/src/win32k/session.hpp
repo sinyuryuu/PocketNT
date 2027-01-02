@@ -149,7 +149,7 @@ T& shared_state(Slot i) {
 
 bool session_has(Slot i);  // whether the slot's state exists yet
 bool process_alive(u32 pid);  // a Windows process id of the session
-u64 now_ms();
+u64 now_ms();  // for what we wait for ourselves: it stands while the phone sleeps. Programs are told tick_count()
 u64 session_id();   // random, the same in all its processes
 
 // Programs share the session's host and Windows' own services (lsass, services.exe and what that

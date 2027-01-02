@@ -923,7 +923,7 @@ void send_callback(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u64 callback, u6
 }
 
 Msg message_now(u64 hwnd, u32 msg, u64 wp, u64 lp) {
-    Msg m{hwnd, msg, wp, lp, static_cast<u32>(now_ms())};
+    Msg m{hwnd, msg, wp, lp, tick_count()};
     cursor_pos(m.x, m.y);
     return m;
 }

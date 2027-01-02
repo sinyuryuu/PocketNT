@@ -185,6 +185,7 @@ if command -v zig >/dev/null; then
     guest winrtclasses
     guest hotkeys -luser32
     guest idle -luser32
+    guest messagetimes -luser32
     guest clip -luser32
     guest icons -luser32 -lgdi32
     guest turnedicons -luser32 -lgdi32

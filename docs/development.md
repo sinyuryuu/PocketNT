@@ -356,6 +356,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `gcroom` | An x64 program with DLLs of its own can reserve 256 GB in one piece, in every one of 40 starts, as .NET does |
 | `tray` | An icon and a message in the notification area, what the taskbar tells of its place, and the icons behind the arrow |
 | `idle` | How long the user has been away: every kind of input counts |
+| `messagetimes` | The times of messages, hooks and events are those of `GetTickCount`, on a phone that has slept as well |
 | `clip` | A program keeps the mouse in a part of the screen, until it lets go or another one comes to the front |
 | `guards` | Several threads come to one guard page at once: one gets the exception, the others go on |
 | `pieces` | Memory that is committed, written to and given back in many small pieces, as browsers do it, never runs out |
