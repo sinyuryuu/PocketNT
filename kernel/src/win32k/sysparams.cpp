@@ -188,6 +188,18 @@ bool transparency_effects() {
 // How long the mouse rests on a window before that is told, for a program that does not say how long.
 u32 mouse_hover_time() { return person_number(u"Mouse", u"MouseHoverTime", 400); }
 
+// The switches of the user interface from SPI_GETACTIVEWINDOWTRACKING (0x1000) on are the bits of one value in the registry. Without it they are as
+// Windows has them for a new person (DefaultValue below HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\VisualEffects): menus, lists,
+// tooltips and what is in windows move and fade, and shadows are drawn, but not the one of the mouse pointer.
+static bool preference(u32 bit) {
+    u8 mask[8] = {0x9e, 0x1e, 0x07, 0x80, 0x12};
+    std::shared_ptr<RegNode> key;
+    RegistryLock lock;
+    const RegValue* v = nt_success(reg_open(kDesktopKey, false, key)) && key ? reg_value(*key, u"UserPreferencesMask") : nullptr;
+    if (v) std::memcpy(mask, v->data.data(), std::min(v->data.size(), sizeof mask));
+    return bit / 8 < sizeof mask && mask[bit / 8] >> (bit % 8) & 1;
+}
+
 // The settings that are one number: where the person's registry has it, if it does, and what it is without that. The last ones (from
 // SPI_GETMOUSEDOCKTHRESHOLD on, without a name) are what Windows 11 says at 96 DPI.
 struct Setting {
@@ -444,10 +456,8 @@ static u64 parameters(Call& c, u32 dpi) {
         set_last_error(c, 87);
         return 0;
     }
-    // Other getters, which are BOOL, say FALSE.
-    if (pv && action >= 0x1000 && action < 0x2000 && !(action & 1)) {
-        *gp<u32>(pv) = 0;
-        PN_TRACE("[win32k] SystemParametersInfo(0x%x, %u) defaulted", action, ui);
+    if (action >= 0x1000 && action < 0x2000 && !(action & 1)) {
+        if (pv) *gp<u32>(pv) = preference((action - 0x1000) / 2);
         return 1;
     }
     // Setters are accepted and not kept.

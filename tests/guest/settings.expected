@@ -34,6 +34,30 @@ font smoothing orientation: 1, 4 bytes, as the registry says
 message duration: 1, 4 bytes, as the registry says
 wheel routing: 1, 4 bytes, as the registry says
 caret timeout: 1, 4 bytes, as the registry says
+active window tracking: 1, 4 bytes, as the registry says
+menu animation: 1, 4 bytes, as the registry says
+combo box animation: 1, 4 bytes, as the registry says
+smooth scrolling of lists: 1, 4 bytes, as the registry says
+gradient captions: 1, 4 bytes, as the registry says
+keyboard cues: 1, 4 bytes, as the registry says
+tracking to the top: 1, 4 bytes, as the registry says
+hot tracking: 1, 4 bytes, as the registry says
+menus fade: 1, 4 bytes, as the registry says
+selections fade: 1, 4 bytes, as the registry says
+tooltip animation: 1, 4 bytes, as the registry says
+tooltips fade: 1, 4 bytes, as the registry says
+pointer shadow: 1, 4 bytes, as the registry says
+sonar: 1, 4 bytes, as the registry says
+click lock: 1, 4 bytes, as the registry says
+pointer vanishes: 1, 4 bytes, as the registry says
+flat menus: 1, 4 bytes, as the registry says
+drop shadows: 1, 4 bytes, as the registry says
+effects: 1, 4 bytes, as the registry says
+no overlapped content: 1, 4 bytes, as the registry says
+animation in windows: 1, 4 bytes, as the registry says
+ClearType: 1, 4 bytes, as the registry says
+speech recognition: 1, 4 bytes, as the registry says
+caret browsing: 1, 4 bytes, as the registry says
 minimized metrics: 1, all written; 0 1 1 1
 filter keys: 1, all written; 0 1 0 0
 toggle keys: 1, all written; 0 1 0 0
