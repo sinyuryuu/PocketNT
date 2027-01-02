@@ -412,6 +412,10 @@ Found while 0.6.5 was made:
   not close when *start after I sign in* is checked ([#1244](https://github.com/everettjf/PocketNT/issues/1244)).
 - A Huawei phone gives a session no first thread ([#1461](https://github.com/everettjf/PocketNT/issues/1461)); the log of 0.6.5 says why.
 - MetaTrader 4's candles miss their left and right borders ([#1457](https://github.com/everettjf/PocketNT/issues/1457)).
+- KuGou Music 20 starts all its processes and then does not answer ([#1465](https://github.com/everettjf/PocketNT/issues/1465)); Huorong's store and Winhance stay white ([#1301](https://github.com/everettjf/PocketNT/issues/1301)).
+- Horizon Chase Turbo (x86, Unity with Mono) ends by illegal instructions in the code that Mono makes ([#1466](https://github.com/everettjf/PocketNT/issues/1466)).
+- An x64 .NET program loaded into pcsx2 ends with a `MarshalDirectiveException` ([#1046](https://github.com/everettjf/PocketNT/issues/1046)).
+- WPS, Feishu and Doubao at the same time: whether the larger table of 0.6.5 was enough ([#1464](https://github.com/everettjf/PocketNT/issues/1464)).
 - Printing: the spooler ends as it cannot open `SwDevice`, and the files of *Microsoft Print to PDF* are not there ([#969](https://github.com/everettjf/PocketNT/issues/969)).
 
 Pull requests that came too late for 0.6.5, to be merged early in this version: a mapped file is not cut ([#1454](https://github.com/everettjf/PocketNT/pull/1454)), the pointer on an external display
