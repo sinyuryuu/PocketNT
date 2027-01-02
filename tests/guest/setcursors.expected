@@ -1,0 +1,11 @@
+SetSystemCursor: 1
+the arrow is the same cursor, with the picture of the cross; the one given is gone
+a number that is none: 0; one of those for scrolling: 0
+SPI_SETCURSORS: 1, and the arrow is as before
+"C:\Windows\Cursors\larrow.cur": its picture, the same cursor: 1
+"%SystemRoot%\cursors\aero_busy.ani": its picture, the same cursor: 1
+"%SystemRoot%\cursors\arrow_r.cur": its picture, the same cursor: 1
+"C:\Windows\Cursors\none.cur": its picture, the same cursor: 1
+"": its picture, the same cursor: 1 (no change)
+put back: as before
+[exit 0]

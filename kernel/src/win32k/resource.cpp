@@ -90,6 +90,17 @@ std::u16string user32_string(u32 id) {
     return s;
 }
 
+std::vector<u8> user32_data(u32 type, u32 id) {
+    Resources r;
+    if (!r.load(u"C:\\Windows\\System32\\user32.dll")) return {};
+    u32 at = r.entry(r.root, type);
+    if (at) at = r.entry(at, id);
+    if (at) at = r.entry(at, 0);
+    const u32 from = at ? r.offset(r.rd<u32>(at)) : 0, size = at ? r.rd<u32>(at + 4) : 0;
+    if (!from || from > r.b.size() || size > r.b.size() - from) return {};
+    return std::vector<u8>(r.b.begin() + from, r.b.begin() + from + size);
+}
+
 std::vector<u32> user32_icon(u32 id, i32& size) {
     Resources r;
     if (!r.load(u"C:\\Windows\\System32\\user32.dll")) return {};
