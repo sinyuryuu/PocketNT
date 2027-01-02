@@ -1,0 +1,98 @@
+a sink: 00000000
+a sink: 00000000
+on its visual: 00000000
+on its visual: 00000000
+beside them
+  the window: 200, 0
+over A
+  A: 245, 20020001 at 40,40: type 4, flags 422002, change 0, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+left down
+  A: 246, 20160001 at 40,40: type 4, flags 412016, change 1, keys 1, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+right down, too
+  A: 245, 20360001 at 40,40: type 4, flags 422036, change 3, keys 3, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+left up
+  A: 245, 20260001 at 40,40: type 4, flags 422026, change 2, keys 2, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+right up
+  A: 247, 20020001 at 40,40: type 4, flags 442002, change 4, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+middle down
+  A: 246, 20460001 at 40,40: type 4, flags 412046, change 5, keys 10, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+middle up
+  A: 247, 20020001 at 40,40: type 4, flags 442002, change 6, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+side button down
+  A: 246, 21060001 at 40,40: type 4, flags 412106, change 9, keys 40, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+side button up
+  A: 247, 20020001 at 40,40: type 4, flags 442002, change 10, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+wheel
+  A: 24e, ff880001 at 40,40: type 4, flags 482002, change 0, keys 0, data -120, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+wheel to the side
+  A: 24f, 780001 at 40,40: type 4, flags 502002, change 0, keys 0, data 120, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+held
+  A: 246, 20160001 at 40,40: type 4, flags 412016, change 1, keys 1, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+and taken over B
+  A: 245, 20160001 at 190,60: type 4, flags 422016, change 0, keys 1, data 0, at 190,60, for A
+    transform 1 0, 0 1, to 20,20
+and beside them
+  A: 245, 20160001 at 22,202: type 4, flags 422016, change 0, keys 1, data 0, at 22,202, for A
+    transform 1 0, 0 1, to 20,20
+let go there
+  A: 247, 20020001 at 22,202: type 4, flags 442002, change 2, keys 0, data 0, at 22,202, for A
+    transform 1 0, 0 1, to 20,20
+moved on
+  the window: 200, 0
+  A: 24a, 20020001, 0
+over B, which leaves them to DefWindowProc
+  B: 245, 20020001 at 190,60: type 4, flags 422002, change 0, keys 0, data 0, at 190,60, for B
+    transform 2 0, 0 2, to 150,20
+  a hook: 200 for B
+  B: 200, 0
+left down
+  B: 246, 20160001 at 190,60: type 4, flags 412016, change 1, keys 1, data 0, at 190,60, for B
+    transform 2 0, 0 2, to 150,20
+  a hook: 201 for B
+  B: 201, 1
+left up
+  B: 247, 20001 at 190,60: type 4, flags 440002, change 2, keys 0, data 0, at 190,60, for B
+    transform 2 0, 0 2, to 150,20
+  a hook: 202 for B
+  B: 202, 0
+wheel
+  B: 24e, 780001 at 190,60: type 4, flags 482002, change 0, keys 0, data 120, at 190,60, for B
+    transform 2 0, 0 2, to 150,20
+  a hook: 20a for B
+  B: 20a, 780000
+from B to A
+  B is called with 24a, 20020001, 0
+  A: 245, 20020001 at 40,40: type 4, flags 422002, change 0, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+and to B again
+  A is called with 24a, 20020001, 0
+  B: 245, 20020001 at 190,60: type 4, flags 422002, change 0, keys 0, data 0, at 190,60, for B
+    transform 2 0, 0 2, to 150,20
+  a hook: 200 for B
+  B: 200, 0
+and to A
+  B is called with 24a, 20020001, 0
+  A: 245, 20020001 at 40,40: type 4, flags 422002, change 0, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+A's picture is not to be hit
+  the window: 200, 0
+  A: 24a, 20020001, 0
+it is again
+  A: 245, 20020001 at 40,40: type 4, flags 422002, change 0, keys 0, data 0, at 40,40, for A
+    transform 1 0, 0 1, to 20,20
+A has no sink any more
+  the window: 200, 0
+  A: 24a, 20020001, 0
+[exit 0]
