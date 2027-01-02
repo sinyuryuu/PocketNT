@@ -189,6 +189,7 @@ if command -v zig >/dev/null; then
     guest menuids -luser32
     guest minimized -luser32 -municode
     guest windowstates -luser32
+    guest windowstyles -luser32
     guest classmodule -luser32
     guest unmoved -luser32
     guest menubox -luser32 -lgdi32
