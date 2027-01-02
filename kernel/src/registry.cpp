@@ -1108,6 +1108,7 @@ static const std::map<std::u16string, std::u16string>& regrouped() {
         {u"SSDPSRV", u"LocalService"}, {u"NETPROFM", u"LocalService"}, {u"WINHTTPAUTOPROXYSVC", u"LocalService"},
         {u"CRYPTSVC", u"LocalService"}, {u"ZTHELPER", u"LocalService"}, {u"TIMEBROKERSVC", u"LocalService"},
         {u"PROFSVC", u"netsvcs"}, {u"CAMSVC", u"netsvcs"},
+        {u"AUDIOSRV", u"LocalService"}, {u"AUDIOENDPOINTBUILDER", u"LocalService"},  // ours, which only say that they run (fix_audio_service)
         {u"STATEREPOSITORY", u"netsvcs"}, {u"APPXSVC", u"netsvcs"}, {u"CLIPSVC", u"netsvcs"}};
     return groups;
 }
@@ -1152,7 +1153,7 @@ static void strip_builtin_dependencies(std::vector<u8>& data) {
 
 static const std::unordered_set<std::u16string>& automatic_services() {
     static const std::unordered_set<std::u16string> automatic = {u"RPCSS", u"RPCEPTMAPPER", u"DCOMLAUNCH", u"POWER",
-                                                                 u"DNSCACHE", u"NSI", u"LSM"};
+                                                                 u"DNSCACHE", u"NSI", u"LSM", u"AUDIOSRV", u"AUDIOENDPOINTBUILDER"};
     return automatic;
 }
 
@@ -1177,6 +1178,17 @@ static u32 clamped_service_start(const RegNode& n, u32 value) {
     if (name == u"KEYISO") return 2;  // SERVICE_AUTO_START
     if (value <= 2 && !automatic_services().count(name)) return 3;  // SERVICE_DEMAND_START
     return value;
+}
+
+// Windows' audio services need the driver of a sound card. Programs do without them (driver/audio), but some ask whether they run.
+static void fix_audio_service(RegNode& n) {
+    const std::u16string service = upcase(n.parent->name), path = u"%SystemRoot%\\System32\\pntaudio.dll";
+    if (service != u"AUDIOSRV" && service != u"AUDIOENDPOINTBUILDER") return;
+    for (auto& v : n.values) {
+        if (upcase(v.name) != u"SERVICEDLL") continue;
+        auto* p = reinterpret_cast<const u8*>(path.c_str());
+        v.data.assign(p, p + (path.size() + 1) * 2);
+    }
 }
 
 static void fix_service(RegNode& n) {
@@ -1427,6 +1439,7 @@ static void load_hive(RegNode& n) {
     }
     if (is_service_node(n))
         fix_service(n);
+    if (n.parent && is_service_node(*n.parent) && upcase(n.name) == u"PARAMETERS") fix_audio_service(n);
     add_devices(n);
     if (n.parent && upcase(n.name) == u"CONTROL" && upcase(n.parent->name).compare(0, 10, u"CONTROLSET") == 0) {
         set_dword(n, u"AutostartDelay", 1);  // seconds, for services with DelayedAutostart

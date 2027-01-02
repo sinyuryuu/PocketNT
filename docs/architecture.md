@@ -318,6 +318,10 @@ program that the session's host starts when there is something to hear, mixes th
 stream and fills the rings of those that record. A program's event for a stream is set as its buffers run
 down, so nothing goes through system calls while it plays.
 
+Windows' audio services do not run, as they need a sound card's driver. But some programs ask the service manager for them first, and the sound
+settings (`mmsys.cpl`) go no further without. So `Audiosrv` and `AudioEndpointBuilder` are `pntaudio.dll` too (`driver/audio/service.cpp`): they say
+that they run, and do nothing. They share the process of `NSI`, which always runs.
+
 Each device has its own sessions, and who asks to hear of one is told of its volume and when it starts or stops. The list of sessions has those of other programs that play, too, with their volume and mute, which is what Windows' volume mixer shows; those that record are not told of.
 Windows' canceller of echoes (`mfwmaaec.dll`, the one that records by itself) works on top of this.
 

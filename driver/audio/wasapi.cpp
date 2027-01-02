@@ -45,6 +45,26 @@ IAudioMeterInformation : public IUnknown {
 };
 __CRT_UUID_DECL(IAudioMeterInformation, 0xC02216F6, 0x8C67, 0x4B5B, 0x9D, 0x00, 0xD0, 0x08, 0xE7, 0x3E, 0x00, 0x64)
 
+// What Windows' sound settings ask every device for, and do without it if it has none. It is in no header. Known is what they call, and what
+// these two answer for each device of a Windows 11.
+MIDL_INTERFACE("4AD09240-33FE-47F1-B228-2AB7E800E564")
+DeviceForSettings : public IUnknown {
+    virtual HRESULT STDMETHODCALLTYPE Unknown3() = 0;
+    virtual HRESULT STDMETHODCALLTYPE State(DWORD* state) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown5() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown6() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown7() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Zero(DWORD* zero) = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown9() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown10() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown11() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown12() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown13() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown14() = 0;
+    virtual HRESULT STDMETHODCALLTYPE Unknown15() = 0;
+};
+__CRT_UUID_DECL(DeviceForSettings, 0x4AD09240, 0x33FE, 0x47F1, 0xB2, 0x28, 0x2A, 0xB7, 0xE8, 0x00, 0xE5, 0x64)
+
 std::atomic<LONG> g_objects{0};
 
 namespace {
@@ -1013,11 +1033,12 @@ struct Properties final : Object<IPropertyStore> {
     const bool recording;
 };
 
-struct Device final : Object<IMMDevice, IMMEndpoint> {
+struct Device final : Object<IMMDevice, IMMEndpoint, DeviceForSettings> {
     explicit Device(bool recording) : recording(recording) {}
     void* find(REFIID id) override {
         if (IsEqualIID(id, __uuidof(IMMDevice))) return static_cast<IMMDevice*>(this);
         if (IsEqualIID(id, __uuidof(IMMEndpoint))) return static_cast<IMMEndpoint*>(this);
+        if (IsEqualIID(id, __uuidof(DeviceForSettings))) return static_cast<DeviceForSettings*>(this);
         return nullptr;
     }
     HRESULT STDMETHODCALLTYPE Activate(REFIID id, DWORD, PROPVARIANT*, void** out) override {
@@ -1037,6 +1058,19 @@ struct Device final : Object<IMMDevice, IMMEndpoint> {
     }
     HRESULT STDMETHODCALLTYPE GetState(DWORD* s) override { return s ? *s = DEVICE_STATE_ACTIVE, S_OK : E_POINTER; }
     HRESULT STDMETHODCALLTYPE GetDataFlow(EDataFlow* f) override { return f ? *f = recording ? eCapture : eRender, S_OK : E_POINTER; }
+    HRESULT STDMETHODCALLTYPE State(DWORD* s) override { return GetState(s); }
+    HRESULT STDMETHODCALLTYPE Zero(DWORD* z) override { return z ? *z = 0, S_OK : E_POINTER; }
+    HRESULT STDMETHODCALLTYPE Unknown3() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown5() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown6() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown7() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown9() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown10() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown11() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown12() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown13() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown14() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Unknown15() override { return E_NOTIMPL; }
     const bool recording;
 };
 
@@ -1058,7 +1092,8 @@ struct Enumerator final : Object<IMMDeviceEnumerator> {
     HRESULT STDMETHODCALLTYPE EnumAudioEndpoints(EDataFlow flow, DWORD states, IMMDeviceCollection** out) override {
         if (!out) return E_POINTER;
         *out = nullptr;
-        if (flow > eAll || !states || states & ~DEVICE_STATEMASK_ALL) return E_INVALIDARG;
+        // The highest four bits are not in the headers. Windows takes them, and its sound settings ask with one.
+        if (flow > eAll || !states || states & ~(DEVICE_STATEMASK_ALL | 0xF0000000u)) return E_INVALIDARG;
         auto* c = new Collection;
         if (states & DEVICE_STATE_ACTIVE) {
             if (flow != eCapture) c->devices.push_back(false);
