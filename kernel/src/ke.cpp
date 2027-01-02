@@ -1259,6 +1259,7 @@ bool call(i32 host_pid, Message& in, Message& out) {
 }
 
 void start() {
+    alpc_start();
     {
         Guard g;
         Cell* c = state().slots[g_slot].process;

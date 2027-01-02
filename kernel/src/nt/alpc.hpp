@@ -25,6 +25,7 @@ struct PortObject : Object {
 };
 
 std::shared_ptr<Object> alpc_port_object(ke::Cell* c);
+void alpc_start();  // makes what all ports share. That takes the user lock, which comes before ke's: so no lock may be held.
 void alpc_port_gone(ke::Port* p);  // the last handle was closed; ke's lock held
 void alpc_announce();              // posts what arrived to completion ports; wait_mutex() held
 

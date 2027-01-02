@@ -1184,6 +1184,8 @@ bool PortObject::signaled(Thread*) const {
     return port && (!port->queue.empty() || port->disconnected);
 }
 
+void alpc_start() { alpc(); }
+
 std::shared_ptr<Object> alpc_port_object(Cell* c) { return std::make_shared<PortObject>(c->port); }
 
 void alpc_port_gone(Port* p) {
