@@ -25,8 +25,12 @@ The reasons are in `docs/roadmap.md` under *Compatibility: repairs that stay rep
 - **A version is published as soon as our own tests pass**: the basics, the tests, the comparison and a fresh install. No release candidate and no day with volunteers is needed.
 - **Before every release, virus scanners are asked about its files** (VirusTotal), and the result is compared with the last release. New reports are looked into before
   it is published, and false alarms are reported to their makers. Nothing is packed, encrypted or hidden to get past a scanner.
-- **A pull request whose CI has not passed is not merged yet**, unless there is a good reason to, such as a failure that has nothing to do with the change. The merge then says the
-  reason.
+- **A pull request is merged when it is finished and its CI has passed**, not earlier. `scripts/pr_ready.py NUMBER` says so, and is asked right before each merge:
+  - It is no draft, no changes are asked for, and no question to its author is open.
+  - Its last commit is at least 6 hours old, or its author has said that it is finished. If commits came after our review or our tests, they are looked at and tested, too.
+  - All jobs of the CI passed on its last commit. **No checks at all means that they have not run**: a new contributor's run has to be approved first, after
+    reading what it changes.
+  - The one exception for the CI: a failure that main had as well. Then the same jobs have to pass with the pull request merged into a branch of ours, and the merge says so.
 - **A full table refuses the one request**, as Windows does. It does not end the program or the session.
 
 ## When the maintainer says "check"

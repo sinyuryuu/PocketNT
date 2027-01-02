@@ -40,6 +40,9 @@ Never commit files of Windows or of other people's programs, not even for a test
 ./scripts/test_apps.sh
 ```
 
+A pull request is merged when you are finished and all its checks have passed. While you still work on it, open it as a *draft*, and press *Ready for review* when it is done.
+The first run of a new contributor has to be approved by us, so it may begin a little later.
+
 For every pull request GitHub builds the app, installs Windows 11 on an ARM64 computer and runs those guest tests that need no
 phone, also as on an older processor and an older Linux. The app it built can be downloaded from the run (*PocketNT-debug*). The
 first time, a maintainer has to allow the run.
