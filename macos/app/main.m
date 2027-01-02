@@ -1,6 +1,7 @@
 // PocketNT as an app of the Mac: the desktop of Windows in one window (docs/macos.md). The virtual machine and the programs in it are
 // those of the command, which is inside the app as well (Contents/Resources/pocketnt).
 #import <Cocoa/Cocoa.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <signal.h>
 #include <sys/attr.h>
 #include <unistd.h>
@@ -10,7 +11,131 @@
 #import "session.h"
 #import "setup.h"
 
-@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, SessionWatcher>
+@interface App : NSObject <NSApplicationDelegate, NSWindowDelegate, NSDraggingDestination, NSDraggingSource, SessionWatcher>
+@end
+
+static bool g_test;
+
+static NSString* leaf(NSString* path) { return [path componentsSeparatedByString:@"\\"].lastObject; }
+static NSString* temporary(NSString* name) { return [NSTemporaryDirectory() stringByAppendingPathComponent:[NSBundle.mainBundle.bundleIdentifier stringByAppendingString:name]]; }
+
+// Files of Windows, copied to a folder of their own there: the first is in FOLDER/0, the next in FOLDER/1. Takes its time.
+static int fetch(Session* session, NSArray<NSString*>* paths, NSString** folder) {
+    NSFileManager* m = NSFileManager.defaultManager;
+    NSString* to = [temporary(@".copied") stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+    char real[PATH_MAX];
+    int error = [m createDirectoryAtPath:to withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions: @0700} error:nil] && realpath(to.fileSystemRepresentation, real) ? 0 : EIO;
+    if (!error) error = [session copy:paths to:[@"Z:" stringByAppendingString:[@(real) stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]];
+    if (error) [m removeItemAtPath:to error:nil];
+    else *folder = to;
+    return error;
+}
+// What an app before this one has left there
+static void tidy(void) {
+    NSFileManager* m = NSFileManager.defaultManager;
+    NSString *all = temporary(@".copied"), *lists = temporary(@"").lastPathComponent;
+    for (NSString* n in [m contentsOfDirectoryAtPath:all error:nil]) {
+        NSString* old = [all stringByAppendingPathComponent:n];
+        if ([[m attributesOfItemAtPath:old error:nil].fileModificationDate timeIntervalSinceNow] < -3600) [m removeItemAtPath:old error:nil];
+    }
+    for (NSString* n in [m contentsOfDirectoryAtPath:NSTemporaryDirectory() error:nil])
+        if (([n hasPrefix:[lists stringByAppendingString:@".carry."]] || [n hasPrefix:[lists stringByAppendingString:@".hand."]]) && kill((pid_t)[n componentsSeparatedByString:@"."].lastObject.intValue, 0))
+            [m removeItemAtPath:[NSTemporaryDirectory() stringByAppendingPathComponent:n] error:nil];
+}
+
+// Files on C:, which is within the machine's disk: they are copied out when somebody pastes them, and not before.
+@interface Fetched : NSObject <NSPasteboardItemDataProvider> {
+@public
+    Session* session;
+    NSWindow* window;  // says that it is under way
+    NSMutableArray<NSString*>* paths;
+    NSMutableArray<NSPasteboardItem*>* items;
+    NSString* folder;  // once they are there
+    _Atomic bool busy;
+    bool failed, left;
+}
+@end
+
+@implementation Fetched
+- (instancetype)init {
+    if ((self = [super init])) paths = [NSMutableArray array], items = [NSMutableArray array];
+    return self;
+}
+// The clipboard has something else. Whoever pastes them may still be reading.
+- (void)leave {
+    NSString* old = folder;
+    left = true;
+    if (old) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ [NSFileManager.defaultManager removeItemAtPath:old error:nil]; });
+}
+// Who pastes wants the answer from here, and waits. The desktop goes on meanwhile.
+- (void)wait {
+    const NSTimeInterval from = NSProcessInfo.processInfo.systemUptime;
+    while (busy) {
+        NSEvent* e = [NSApp nextEventMatchingMask:NSEventMaskAny untilDate:[NSDate dateWithTimeIntervalSinceNow:0.02] inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (e) [NSApp sendEvent:e];
+        if (busy && NSProcessInfo.processInfo.systemUptime - from > 0.5 && !window.subtitle.length) window.subtitle = @"Copying files to the Mac…";
+    }
+}
+- (void)fetch {
+    __block int error = 0;
+    busy = true;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString* to = nil;
+        error = fetch(self->session, self->paths, &to);
+        self->folder = to, self->failed = error, self->busy = false;
+    });
+    [self wait];
+    window.subtitle = @"";
+    if (folder && left) [self leave];
+    if (!error) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_test) { printf("not copied: %s\n", strerror(error)), fflush(stdout); return; }
+        NSAlert* a = [NSAlert new];
+        a.messageText = @"The files could not be copied from Windows", a.informativeText = @(strerror(error));
+        [a runModal];
+    });
+}
+- (void)pasteboard:(NSPasteboard*)b item:(NSPasteboardItem*)i provideDataForType:(NSPasteboardType)type {
+    const NSUInteger n = [items indexOfObjectIdenticalTo:i];
+    if (n == NSNotFound) return;
+    if (busy) [self wait];  // somebody else asks, too
+    else if (!folder && !failed) [self fetch];
+    if (failed) return;
+    [i setString:[NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%lu/%@", folder, (unsigned long)n, leaf(paths[n])]].absoluteString forType:type];
+}
+@end
+
+// The same for files that are dragged out of the window: each goes where it is dropped, while the Finder shows that it is on its way.
+@interface Handed : NSObject <NSFilePromiseProviderDelegate> {
+@public
+    Session* session;
+    NSOperationQueue* queue;
+}
+@end
+
+@implementation Handed
+- (NSString*)filePromiseProvider:(NSFilePromiseProvider*)p fileNameForType:(NSString*)type { return leaf(p.userInfo); }
+- (NSOperationQueue*)operationQueueForFilePromiseProvider:(NSFilePromiseProvider*)p { return queue; }
+- (void)filePromiseProvider:(NSFilePromiseProvider*)p writePromiseToURL:(NSURL*)url completionHandler:(void (^)(NSError*))end {
+    NSString* folder = nil;
+    NSError* why = nil;
+    const int error = fetch(session, @[p.userInfo], &folder);
+    if (error) why = [NSError errorWithDomain:NSPOSIXErrorDomain code:error userInfo:nil];
+    else [NSFileManager.defaultManager moveItemAtURL:[NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/0/%@", folder, leaf(p.userInfo)]] toURL:url error:&why];
+    if (folder) [NSFileManager.defaultManager removeItemAtPath:folder error:nil];
+    end(why);
+}
+@end
+
+// What the system says of a drag, for tests
+@interface Dragged : NSObject
+@property NSPasteboard* draggingPasteboard;
+@property NSPoint draggingLocation;
+@property id draggingSource;
+@property(readonly) NSDragOperation draggingSourceOperationMask;
+@end
+@implementation Dragged
+- (NSDragOperation)draggingSourceOperationMask { return NSDragOperationEvery; }
 @end
 
 @implementation App {
@@ -23,11 +148,25 @@
     bool _there, _ended, _again, _asked;
     NSInteger _copied;  // which state of the Mac's clipboard both sides have
     id _awake;
+    Fetched* _fetched;
+    // Files that are dragged over the window: which ones, counted from 1, and the list of them that pntshell.exe has.
+    int _carry;
+    NSString* _list;
+    NSPoint _at;
+    NSTimeInterval _since;
+    bool _held, _dropped;     // Windows has them in its hand; the user has let go
+    NSDragOperation _effect;  // of the window under the pointer
+    // Files that are dragged out of it: the same the other way round, and where the pointer went out
+    int _hand;
+    NSString* _handed;
+    NSEvent* _out;
+    NSArray<NSString*>* _mine;  // those that are on their way now
+    Handed* _giver;
+    NSString* _into;  // in tests, the folder that they are dropped on
 }
 
 // Tests (scripts/test_macos_app.sh) must not disturb who works at this Mac meanwhile: they have a clipboard of their own, and a window that
 // stays behind the others and does not see the mouse.
-static bool g_test;
 static NSPasteboard* clipboard(void) {
     static NSPasteboard* own;
     if (!g_test) return NSPasteboard.generalPasteboard;
@@ -66,6 +205,7 @@ static void failed(const char* text) {
 }
 
 - (void)open {
+    tidy();
     find_machine(_home.fileSystemRepresentation, _disk.fileSystemRepresentation);
     _window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 1280, 800)
         styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
@@ -75,7 +215,9 @@ static void failed(const char* text) {
     [_window center];
     _window.frameAutosaveName = @"Desktop";
     _desk = [[Desk alloc] initWithFrame:_window.contentView.bounds];
-    _window.contentView = _desk;
+    _window.contentView = _desk, _desk.taker = self;
+    __weak App* me = self;
+    _desk.left = ^(NSEvent* e) { [me pointerLeft:e]; };
     [_window makeFirstResponder:_desk];
     [NSWorkspace.sharedWorkspace.notificationCenter addObserver:self selector:@selector(woken:) name:NSWorkspaceDidWakeNotification object:nil];
     [self say:@"Starting Windows…"];
@@ -120,10 +262,27 @@ static void failed(const char* text) {
 
 // What Windows calls a file of the Mac
 static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[path stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]; }
+// The folders that both have (macos/host/machine.c)
+static bool shared(NSString* path) { return [path hasPrefix:@"/Users/"] || [path hasPrefix:@"/Volumes/"] || [path hasPrefix:@"/private/"]; }
+static NSString* on_mac(NSString* path) {  // nil for what only Windows has
+    NSString* p = [path hasPrefix:@"Z:\\"] ? [[path substringFromIndex:2] stringByReplacingOccurrencesOfString:@"\\" withString:@"/"] : nil;
+    return shared(p) ? p : nil;
+}
 
 - (void)application:(NSApplication*)a openURLs:(NSArray<NSURL*>*)urls {
     for (NSURL* u in urls)
         if (u.fileURL) [self run:@[@"pntshell.exe", @"open", on_z(u.path)]];
+}
+
+// What is behind the first two letters of a line, with its line ends
+static NSString* plain(NSString* line) {
+    // In place: a text may have millions of letters.
+    const NSUInteger n = line.length - 2;
+    unichar* c = malloc((n + 1) * sizeof *c);
+    [line getCharacters:c range:NSMakeRange(2, n)];
+    NSUInteger to = 0;
+    for (NSUInteger i = 0; i < n; i++) c[to++] = c[i] != '\\' || i + 1 == n ? c[i] : c[++i] == 'n' ? '\n' : c[i];
+    return [[NSString alloc] initWithCharactersNoCopy:c length:to freeWhenDone:YES];
 }
 
 // ---- what the session says ----
@@ -150,6 +309,8 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
         for (NSUInteger i = 0; i < n; i++) c[to++] = c[i] != '\\' || i + 1 == n ? c[i] : c[++i] == 'n' ? '\n' : c[i];
         NSString* t = [[NSString alloc] initWithCharactersNoCopy:c length:to freeWhenDone:YES];
         [self take:@{NSPasteboardTypeString: [t dataUsingEncoding:NSUTF8StringEncoding]}];
+    } else if ([line hasPrefix:@"P "]) {
+        [self takeFiles:[plain(line) componentsSeparatedByString:@"\n"]];
     } else if ([line hasPrefix:@"I "]) {
         // A picture as Windows has it there, a DIB, in hexadecimal. With this in front it is a BMP file.
         const size_t n = (line.length - 2) / 2;
@@ -173,7 +334,9 @@ static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[p
     } else if ([line hasPrefix:@"s open http://"] || [line hasPrefix:@"s open https://"]) {
         NSURL* u = [NSURL URLWithString:[line substringFromIndex:7]];
         if (u) [NSWorkspace.sharedWorkspace openURL:u];
-    } else if ([line hasPrefix:@"x "]) {
+    } else if ([line hasPrefix:@"s carried "]) [self carried:line];
+    else if ([line hasPrefix:@"s handed "]) [self handed:line];
+    else if ([line hasPrefix:@"x "]) {
         _ended = true, _again = ![line isEqual:@"x 0"];
     }
 }
@@ -240,14 +403,36 @@ static NSString* const kLatest = @"https://github.com/everettjf/PocketNT/release
 
 - (void)take:(NSDictionary<NSPasteboardType, NSData*>*)what {
     NSPasteboard* b = clipboard();
+    [_fetched leave], _fetched = nil;
     [b clearContents];
     for (NSPasteboardType t in what) [b setData:what[t] forType:t];
+    _copied = b.changeCount;
+}
+// Files that were copied in Windows, with their names as text, as the Finder has them there.
+- (void)takeFiles:(NSArray<NSString*>*)paths {
+    NSMutableArray<NSPasteboardItem*>* items = [NSMutableArray array];
+    [_fetched leave];
+    Fetched* f = _fetched = [Fetched new];
+    f->session = _session, f->window = _window;
+    for (NSString* p in paths) {
+        NSString *name = leaf(p), *here = on_mac(p);
+        if (!name.length) continue;  // a whole drive
+        NSPasteboardItem* i = [NSPasteboardItem new];
+        if (here) [i setString:[NSURL fileURLWithPath:here].absoluteString forType:NSPasteboardTypeFileURL];
+        else [f->paths addObject:p], [f->items addObject:i], [i setDataProvider:f forTypes:@[NSPasteboardTypeFileURL]];
+        [i setString:name forType:NSPasteboardTypeString];
+        [items addObject:i];
+    }
+    if (!items.count) return;
+    NSPasteboard* b = clipboard();
+    [b clearContents], [b writeObjects:items];
     _copied = b.changeCount;
 }
 - (void)giveClipboard {
     NSPasteboard* b = clipboard();
     if (!_there || b.changeCount == _copied) return;
     _copied = b.changeCount;
+    [_fetched leave], _fetched = nil;
     if ([self giveFiles:b]) return;
     NSString* s = [b stringForType:NSPasteboardTypeString];
     if (!s) return [self givePicture:b];
@@ -264,16 +449,20 @@ static NSString* on_disk(NSString* path) {
     return @((const char*)&is.at + is.at.attr_dataoffset) ?: path;
 }
 // Files that were copied in the Finder, which has their names there as text, too. Windows sees those on drive Z: (folders in macos/host/machine.c).
-- (bool)giveFiles:(NSPasteboard*)b {
+static NSArray<NSString*>* files_in(NSPasteboard* b) {
     NSMutableArray<NSString*>* paths = [NSMutableArray array];
     for (NSURL* u in [b readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]) {
         NSString* p = u.filePathURL.path;
         if (p) p = on_disk(p);
-        if ([p hasPrefix:@"/Users/"] || [p hasPrefix:@"/Volumes/"] || [p hasPrefix:@"/private/"])
-            [paths addObject:[on_z(p) stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"]];
+        if (shared(p)) [paths addObject:on_z(p)];
     }
-    if (paths.count) [_session send:[@"P " stringByAppendingString:[paths componentsJoinedByString:@"\\n"]]];
-    return paths.count;
+    return paths;
+}
+- (bool)giveFiles:(NSPasteboard*)b {
+    NSString* s = [files_in(b) componentsJoinedByString:@"\n"];
+    s = [[s stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"] stringByReplacingOccurrencesOfString:@"\n" withString:@"\\n"];
+    if (s.length) [_session send:[@"P " stringByAppendingString:s]];
+    return s.length;
 }
 - (void)givePicture:(NSPasteboard*)b {
     NSData* d = [b dataForType:NSPasteboardTypePNG] ?: [b dataForType:NSPasteboardTypeTIFF];
@@ -305,6 +494,128 @@ static NSString* on_disk(NSString* path) {
     *at = 0;
     [_session send:@(s)];
     free(s);
+}
+
+// ---- files that are dragged from the Finder ----
+
+// A program of ours in Windows drags the same files there, with this pointer (shell/carry.cpp). So each window gets them as from File Explorer,
+// and says whether it takes them. It hears that the user has gone elsewhere by the list, which is deleted then.
+- (void)letFilesGo {
+    if (!_list) return;
+    [NSFileManager.defaultManager removeItemAtPath:_list error:nil], _list = nil;
+    [_desk pointAt:_at held:false];
+}
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)d {
+    [self letFilesGo];
+    const bool mine = _mine && d.draggingSource == self;
+    NSArray<NSString*>* paths = !_there ? nil : mine ? _mine : files_in(d.draggingPasteboard);
+    if (!paths.count) return NSDragOperationNone;
+    char folder[PATH_MAX];
+    if (!realpath(NSTemporaryDirectory().fileSystemRepresentation, folder)) return NSDragOperationNone;
+    NSString* list = [NSString stringWithFormat:@"%s/%@.carry.%d.%d", folder, NSBundle.mainBundle.bundleIdentifier, ++_carry, getpid()];
+    if (![[[paths componentsJoinedByString:@"\n"] dataUsingEncoding:NSUTF16LittleEndianStringEncoding] writeToFile:list atomically:YES]) return NSDragOperationNone;
+    _list = list, _held = _dropped = false, _effect = NSDragOperationCopy, _since = NSProcessInfo.processInfo.systemUptime;
+    NSArray<NSString*>* program = @[@"pntshell.exe", @"carry", @(_carry).stringValue, on_z(list)];
+    [_session run:mine ? [program arrayByAddingObject:@"mine"] : program];
+    return [self draggingUpdated:d];
+}
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)d {
+    if (!_list) return NSDragOperationNone;
+    _at = d.draggingLocation;
+    [_desk pointAt:_at held:_held];
+    // Windows is not ready as long as it copies others that were dropped before.
+    if (!_held && NSProcessInfo.processInfo.systemUptime - _since > 1.5) return NSDragOperationNone;
+    return _effect & d.draggingSourceOperationMask;
+}
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)d {
+    if (!_list) return NO;
+    _at = d.draggingLocation, _dropped = true;
+    if (_held) return [self drop], YES;
+    // They come a moment later, but not when something else may be there.
+    NSString* list = _list;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self->_list == list) [self letFilesGo]; });
+    return YES;
+}
+- (void)draggingExited:(id<NSDraggingInfo>)d { if (!_dropped) [self letFilesGo]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)d { if (!_dropped) [self letFilesGo]; }
+- (void)drop {
+    [_desk pointAt:_at held:true], [_desk pointAt:_at held:false];
+    _list = nil;  // it is read, and deleted there
+}
+- (void)carried:(NSString*)line {
+    int number = 0, effect = -1;
+    if (sscanf(line.UTF8String, "s carried %d %d", &number, &effect) < 1 || number != _carry || !_list) return;
+    if (effect >= 0) _effect = effect & 1 ? NSDragOperationCopy : effect & 2 ? NSDragOperationMove : effect & 4 ? NSDragOperationLink : NSDragOperationNone;
+    if (_held) return;
+    _held = true;
+    if (_dropped) [self drop];
+    else [_desk pointAt:_at held:true];
+}
+
+// ---- files that are dragged to the Finder ----
+
+// A program of Windows drags something, and the pointer leaves the window: shell/hand.cpp looks whether it is files, and which ones.
+- (void)pointerLeft:(NSEvent*)e {
+    char folder[PATH_MAX];
+    if (!_there || !realpath(NSTemporaryDirectory().fileSystemRepresentation, folder)) return;
+    if (_handed) [NSFileManager.defaultManager removeItemAtPath:_handed error:nil];
+    _handed = [NSString stringWithFormat:@"%s/%@.hand.%d.%d", folder, NSBundle.mainBundle.bundleIdentifier, ++_hand, getpid()], _out = e;
+    [_session run:@[@"pntshell.exe", @"hand", @(_hand).stringValue, on_z(_handed)]];
+    _desk.asking = true;
+    const int number = _hand;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ if (self->_hand == number) self->_desk.asking = false; });
+}
+// The Mac drags them from here on, and Windows nothing.
+- (void)handed:(NSString*)line {
+    int number = 0, files = 1;
+    sscanf(line.UTF8String, "s handed %d %d", &number, &files);
+    if (!_handed || number != _hand) return;
+    if (!files) { _handed = nil, _desk.asking = false; return; }
+    NSString* all = [[NSString alloc] initWithData:[NSData dataWithContentsOfFile:_handed] ?: [NSData data] encoding:NSUTF16LittleEndianStringEncoding];
+    [NSFileManager.defaultManager removeItemAtPath:_handed error:nil], _handed = nil;
+    const bool here = _desk.outside && NSEvent.pressedMouseButtons & 1;
+    _desk.asking = false;
+    if (g_test ? !_into.length : !here) return;
+    if (!_giver) _giver = [Handed new], _giver->queue = [NSOperationQueue new], _giver->queue.maxConcurrentOperationCount = 1;
+    _giver->session = _session;
+    NSMutableArray<NSString*>* paths = [NSMutableArray array];
+    NSMutableArray<NSDraggingItem*>* items = [NSMutableArray array];
+    const NSPoint at = [_desk convertPoint:_window.mouseLocationOutsideOfEventStream fromView:nil];
+    for (NSString* l in [all componentsSeparatedByString:@"\n"]) {
+        NSString *path = l.length > 2 ? [l substringFromIndex:2] : @"", *name = leaf(path), *here = on_mac(path);
+        if (!name.length) continue;
+        UTType* type = [l hasPrefix:@"D"] ? UTTypeFolder : [UTType typeWithFilenameExtension:name.pathExtension] ?: UTTypeData;
+        NSFilePromiseProvider* later = here ? nil : [[NSFilePromiseProvider alloc] initWithFileType:type.identifier delegate:_giver];
+        later.userInfo = path;
+        NSDraggingItem* i = [[NSDraggingItem alloc] initWithPasteboardWriter:later ?: [NSURL fileURLWithPath:here]];
+        const double by = MIN(items.count, 5) * 4;
+        [i setDraggingFrame:NSMakeRect(at.x - 16 + by, at.y - 16 + by, 32, 32) contents:[NSWorkspace.sharedWorkspace iconForContentType:type]];
+        [items addObject:i], [paths addObject:path];
+    }
+    if (!items.count) return;
+    _mine = paths;
+    [_desk drop];
+    if (g_test) return [self giveAll:items];
+    NSDraggingSession* s = [_desk beginDraggingSessionWithItems:items event:_out source:self];
+    s.animatesToStartingPositionsOnCancelOrFail = NO;
+}
+- (NSDragOperation)draggingSession:(NSDraggingSession*)s sourceOperationMaskForDraggingContext:(NSDraggingContext)c { return c == NSDraggingContextWithinApplication ? NSDragOperationEvery : NSDragOperationCopy; }
+- (void)draggingSession:(NSDraggingSession*)s endedAtPoint:(NSPoint)p operation:(NSDragOperation)o { _mine = nil; }
+- (void)giveAll:(NSArray<NSDraggingItem*>*)items {  // tests, in the place of the Finder
+    __block NSUInteger left = items.count;
+    void (^one)(NSString*) = ^(NSString* s) {
+        printf("given %s\n", s.UTF8String);
+        if (!--left) printf("given all\n");
+        fflush(stdout);
+    };
+    for (NSDraggingItem* i in items) {
+        NSFilePromiseProvider* p = i.item;
+        if ([p isKindOfClass:NSURL.class]) { one(((NSURL*)p).path); continue; }
+        NSURL* to = [[NSURL fileURLWithPath:_into] URLByAppendingPathComponent:[_giver filePromiseProvider:p fileNameForType:p.fileType]];
+        [_giver->queue addOperationWithBlock:^{
+            [self->_giver filePromiseProvider:p writePromiseToURL:to completionHandler:^(NSError* e) { dispatch_async(dispatch_get_main_queue(), ^{ one(e ? e.localizedDescription : to.path); }); }];
+        }];
+    }
 }
 
 // ---- the window ----
@@ -426,8 +737,13 @@ static NSString* on_disk(NSString* path) {
         [clipboard() clearContents], [clipboard() writeObjects:items];
     } else if ([verb isEqual:@"styled"]) {  // as Notes copies it
         [clipboard() clearContents], [clipboard() writeObjects:@[[[NSAttributedString alloc] initWithString:rest attributes:@{NSFontAttributeName: [NSFont boldSystemFontOfSize:20]}]]];
-    } else if ([verb isEqual:@"types"]) printf("types %s\n", [clipboard().types componentsJoinedByString:@" "].UTF8String);
-    else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
+    } else if ([verb isEqual:@"paste"]) printf("clipboard %s\n", [[clipboard() stringForType:NSPasteboardTypeString] stringByReplacingOccurrencesOfString:@"\n" withString:@"|"].UTF8String);
+    else if ([verb isEqual:@"types"]) printf("types %s\n", [clipboard().types componentsJoinedByString:@" "].UTF8String);
+    else if ([verb isEqual:@"pasted"]) {  // the files, as the Finder asks for them
+        for (NSURL* u in [clipboard() readObjectsForClasses:@[NSURL.class] options:@{NSPasteboardURLReadingFileURLsOnlyKey: @YES}]) printf("file %s\n", u.path.UTF8String);
+        printf("files %s\n", clipboard().name.UTF8String);
+    }
+    else if ([verb isEqual:@"hand"]) _into = rest, [self pointerLeft:nil];  // as if the pointer had left, and FOLDER were the Finder's
     else if ([verb isEqual:@"setup"]) test_setup(f);
     else if ([verb isEqual:@"quit"]) [NSApp terminate:nil];
     else if ([verb isEqual:@"woken"]) [self woken:nil];
@@ -451,6 +767,25 @@ static NSString* on_disk(NSString* path) {
         for (int i = 0; i < 3; i++)
             [_window sendEvent:[NSEvent mouseEventWithType:i == 0 ? NSEventTypeMouseMoved : i == 1 ? NSEventTypeLeftMouseDown : NSEventTypeLeftMouseUp location:p modifierFlags:0
                 timestamp:t windowNumber:_window.windowNumber context:nil eventNumber:i clickCount:1 pressure:1]];
+    } else if ([verb isEqual:@"drag"] || [verb isEqual:@"drop"] || [verb isEqual:@"dragout"]) {  // X Y FILE|FILE, as the Finder does it; "mine" in their place: those that Windows gave last
+        static Dragged* d;
+        if (f.count < 2) return;
+        const bool first = f.count > 2;
+        if (first) {
+            d = [Dragged new];
+            if ([f[2] isEqual:@"mine"]) d.draggingSource = self;
+            NSMutableArray<NSURL*>* files = [NSMutableArray array];
+            for (NSString* p in [[[f subarrayWithRange:NSMakeRange(2, f.count - 2)] componentsJoinedByString:@" "] componentsSeparatedByString:@"|"]) [files addObject:[NSURL fileURLWithPath:p]];
+            d.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+            [d.draggingPasteboard clearContents], [d.draggingPasteboard writeObjects:files];
+        }
+        const double scale = _desk.dpi / 96.0;
+        d.draggingLocation = [_desk convertPoint:NSMakePoint(f[0].doubleValue / scale, f[1].doubleValue / scale) toView:nil];
+        const NSDragOperation o = first ? [_desk draggingEntered:(id)d] : [_desk draggingUpdated:(id)d];
+        if ([verb isEqual:@"dragout"]) [_desk draggingExited:(id)d];
+        else if ([verb isEqual:@"drop"] && o) [_desk performDragOperation:(id)d];
+        if (![verb isEqual:@"drag"]) [_desk draggingEnded:(id)d];
+        printf("dragged %lu\n", (unsigned long)o);
     } else printf("? %s\n", line.UTF8String);
     fflush(stdout);
 }

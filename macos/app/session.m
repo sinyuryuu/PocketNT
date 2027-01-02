@@ -12,13 +12,17 @@
     dispatch_queue_t _out;  // lines go out in order, and the first ones wait here until there is somebody to take them
     int _session, _display;
     NSString* _file;
+    NSCondition* _copied;  // and what it protects: the answers about files, by their number, and whether none will come any more
+    NSMutableDictionary<NSNumber*, NSNumber*>* _answers;
+    int _asked;
+    bool _gone;
 }
 
 - (instancetype)initWithHello:(NSString*)hello dpi:(int)dpi log:(NSString*)log watcher:(id<SessionWatcher>)watcher {
     self = [super init];
     static int count;
     NSString* name = [NSString stringWithFormat:@"mac.%d.%d", getpid(), count++];
-    _watcher = watcher, _session = _display = -1;
+    _watcher = watcher, _session = _display = -1, _copied = [NSCondition new], _answers = [NSMutableDictionary dictionary];
     _out = dispatch_queue_create("session", DISPATCH_QUEUE_SERIAL);
     dispatch_async(_out, ^{
         // What the kernel is told goes with the program that starts it (client.c passes on what begins with POCKETNT_).
@@ -32,7 +36,7 @@
         [NSThread detachNewThreadWithBlock:^{ [self followSession]; }];
         [NSThread detachNewThreadWithBlock:^{ [self followDisplay]; }];
     });
-    [self send:hello], [self send:@"g"];
+    [self send:@"E"], [self send:hello], [self send:@"g"];
     return self;
 }
 
@@ -42,6 +46,17 @@
 }
 
 - (void)run:(NSArray<NSString*>*)program { [self send:[@"r\t" stringByAppendingString:[program componentsJoinedByString:@"\t"]]]; }
+
+- (int)copy:(NSArray<NSString*>*)paths to:(NSString*)folder {
+    [_copied lock];
+    NSNumber* number = @(++_asked);
+    [self send:[NSString stringWithFormat:@"E\t%@\t%@\t%@", number, folder, [paths componentsJoinedByString:@"\t"]]];
+    while (!_answers[number] && !_gone) [_copied wait];
+    const int error = _answers[number] ? _answers[number].intValue : EPIPE;
+    [_answers removeObjectForKey:number];
+    [_copied unlock];
+    return error;
+}
 
 - (void)tellTime:(int64_t)more {
     dispatch_async(_out, ^{
@@ -86,12 +101,21 @@
             [_watcher pictureWidth:x height:y stride:w start:h];
         } else if (sscanf(data, "d %d %d %d %d", &x, &y, &w, &h) == 4) {
             [_watcher pictureChanged:NSMakeRect(x, y, w, h)];
+        } else if (sscanf(data, "E %d %d", &x, &y) == 2) {  // somebody waits for it
+            [_copied lock];
+            _answers[@(x)] = @(y);
+            [_copied broadcast];
+            [_copied unlock];
         } else {
             NSString* s = [[NSString alloc] initWithBytes:data length:f.size encoding:NSUTF8StringEncoding];
             if (s.length) dispatch_async(dispatch_get_main_queue(), ^{ [self->_watcher sessionSays:s]; });
         }
     }
     free(data);
+    [_copied lock];
+    _gone = true;
+    [_copied broadcast];
+    [_copied unlock];
 }
 
 - (bool)mapPicture:(const char*)name {

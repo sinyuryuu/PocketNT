@@ -28,6 +28,7 @@ static const unsigned char g_keys[128] = {
 
     double _scale;  // pixels of Windows for a point
     int _buttons;
+    bool _late;      // the left one is up, and Windows is not told yet
     double _wheel[2];
     bool _held;        // a game turns its view with the mouse, which stays where it is then
     NSCursor *_cursor, *_own;  // the latter: a program's
@@ -215,7 +216,12 @@ static NSCursor* own_cursor(const char* s) {
     for (NSTrackingArea* a in self.trackingAreas) [self removeTrackingArea:a];
     [self addTrackingArea:[[NSTrackingArea alloc] initWithRect:self.bounds options:NSTrackingMouseMoved | NSTrackingActiveInKeyWindow owner:self userInfo:nil]];
 }
+- (void)setAsking:(bool)asking {
+    _asking = asking;
+    if (!asking && _late) [self drop];
+}
 - (void)mouse:(NSEvent*)e {
+    if (_late) [self drop];
     const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     NSString* s = [NSString stringWithFormat:@"m %d %d %d", (int)(p.x * _scale), (int)(p.y * _scale), _buttons];
     const bool moved = e.type == NSEventTypeMouseMoved || e.type == NSEventTypeLeftMouseDragged || e.type == NSEventTypeRightMouseDragged || e.type == NSEventTypeOtherMouseDragged;
@@ -227,11 +233,23 @@ static NSCursor* own_cursor(const char* s) {
     [self mouse:e];
 }
 - (void)mouseMoved:(NSEvent*)e { [self mouse:e]; }
-- (void)mouseDragged:(NSEvent*)e { [self mouse:e]; }
+- (void)mouseDragged:(NSEvent*)e {
+    [self mouse:e];
+    const bool was = _outside;
+    _outside = (_buttons & 1) && !_held && !NSPointInRect([self convertPoint:e.locationInWindow fromView:nil], self.bounds);
+    if (_outside && !was && _left) _left(e);
+}
+- (void)drop {
+    _buttons &= ~1, _outside = _late = false;
+    [self pointAt:self.window.mouseLocationOutsideOfEventStream held:false];
+}
 - (void)rightMouseDragged:(NSEvent*)e { [self mouse:e]; }
 - (void)otherMouseDragged:(NSEvent*)e { [self mouse:e]; }
 - (void)mouseDown:(NSEvent*)e { [self button:1 down:true of:e]; }
-- (void)mouseUp:(NSEvent*)e { [self button:1 down:false of:e]; }
+- (void)mouseUp:(NSEvent*)e {
+    if (_outside && _asking) _late = true;
+    else _outside = false, [self button:1 down:false of:e];
+}
 - (void)rightMouseDown:(NSEvent*)e { [self button:2 down:true of:e]; }
 - (void)rightMouseUp:(NSEvent*)e { [self button:2 down:false of:e]; }
 // The middle one, and those at the side, which lead back and forward.
@@ -243,6 +261,16 @@ static NSCursor* own_cursor(const char* s) {
     const int b = e.deltaX > 0 ? 8 : 16;
     [self button:b down:true of:e], [self button:b down:false of:e];
 }
+- (void)pointAt:(NSPoint)inWindow held:(bool)held {
+    const NSPoint p = [self convertPoint:inWindow fromView:nil];
+    [_session send:[NSString stringWithFormat:@"m %d %d %d", (int)(p.x * _scale), (int)(p.y * _scale), held]];
+}
+- (void)setTaker:(id<NSDraggingDestination>)t { _taker = t, [self registerForDraggedTypes:@[NSPasteboardTypeFileURL]]; }
+- (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)d { return [_taker draggingEntered:d]; }
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)d { return [_taker draggingUpdated:d]; }
+- (BOOL)performDragOperation:(id<NSDraggingInfo>)d { return [_taker performDragOperation:d]; }
+- (void)draggingExited:(id<NSDraggingInfo>)d { [_taker draggingExited:d]; }
+- (void)draggingEnded:(id<NSDraggingInfo>)d { [_taker draggingEnded:d]; }
 - (void)scrollWheel:(NSEvent*)e {
     // A notch of a wheel is 120 for Windows. A touchpad says how many points the page is to move, of which a notch is about 48.
     const double unit = e.hasPreciseScrollingDeltas ? 2.5 : 120, by[2] = {e.scrollingDeltaY * unit, -e.scrollingDeltaX * unit};
