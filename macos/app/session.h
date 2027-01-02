@@ -15,5 +15,7 @@
 - (instancetype)initWithHello:(NSString*)hello dpi:(int)dpi log:(NSString*)log watcher:(id<SessionWatcher>)watcher;
 - (void)send:(NSString*)line;
 - (void)run:(NSArray<NSString*>*)program;
+// Files of Windows to a folder of the Mac's, the first as FOLDER/0/its name, the next in FOLDER/1. Waits, so not for the main thread; 0, or an errno.
+- (int)copy:(NSArray<NSString*>*)paths to:(NSString*)folder;
 - (void)tellTime:(int64_t)more;  // the Mac has slept; so many seconds more than it is, for tests
 @end

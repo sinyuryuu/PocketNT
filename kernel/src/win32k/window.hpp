@@ -708,7 +708,7 @@ private:
 };
 u32 clipboard_sequence();  // for the outside: another number when new text or a new picture has come
 u32 clipboard_format(const std::u16string& name);  // atom.cpp
-bool clipboard_ask();  // the program that only offered a text or picture for it; false: not now, as the clipboard is open
+bool clipboard_ask(bool files);  // the program that only offered a text, a picture or files for it; false: not now, as the clipboard is open
 std::string clipboard_image();
 void clipboard_set_image(const std::string& line);
 bool clipboard_text(std::u16string& s);  // for the outside
@@ -717,6 +717,8 @@ void clipboard_set_files(const std::u16string& paths);  // one on each line
 void clipboard_render_all(Call& c, Window* w);  // w is about to go: if the clipboard is its own, it is asked for what it only offered
 void clipboard_owner_gone(u64 hwnd);            // the clipboard is nobody's now, and what was not supplied is no longer there
 void clipboard_window_gone(u64 hwnd);           // the same, and it is no longer open for that window
+bool clipboard_files(std::u16string& paths);            // those that a program has copied, also one on each line
+bool clipboard_late_files();                            // there are some, and the program has not been asked for them
 void clipboard_gone(u32 pid);
 void cursors_gone(u32 pid);
 void menus_gone(u32 pid);

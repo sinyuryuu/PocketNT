@@ -129,18 +129,18 @@ static void wait_for(IDataObject *data) {
     if (later) later->Release();
 }
 
-int run(int number, const wchar_t *list) {
+int run(int number, const wchar_t *list, bool mine) {
     SetProcessDPIAware();
     if (FAILED(OleInitialize(nullptr))) return 2;
     int result = 1;
     if (IDataObject *data = files_of(list)) {
         Source source(number, list);
         DWORD effect = 0;
-        // Copied, and never moved: they are not ours.
+        // Those of the computer outside are copied, and never moved: they are not ours.
         HANDLE nudger = CreateThread(nullptr, 0, nudge, &source, 0, nullptr);
         // It fails as long as others are still being copied that were dropped before. These are next, also when the user has let go already.
         HRESULT drag = E_FAIL;
-        for (; FAILED(drag) && !source.told && there(list); Sleep(100)) drag = DoDragDrop(data, &source, DROPEFFECT_COPY | DROPEFFECT_LINK, &effect);
+        for (; FAILED(drag) && !source.told && there(list); Sleep(100)) drag = DoDragDrop(data, &source, DROPEFFECT_COPY | DROPEFFECT_LINK | (mine ? DROPEFFECT_MOVE : 0), &effect);
         result = drag == DRAGDROP_S_DROP ? 0 : 1;
         source.told = true;
         if (nudger) WaitForSingleObject(nudger, INFINITE), CloseHandle(nudger);
