@@ -824,6 +824,11 @@ bool encode_object(const std::shared_ptr<Object>& o, SpecHandle& h, std::vector<
         case ObjType::Graphics:
             h.kind = 8;
             return send_fd(win32k::texture_to_send(*o));
+        case ObjType::Other:
+            h.kind = 9;
+            h.size = win32k::composition_to_send(*o, h.options);
+            if (!h.size) logf("[object] a %s cannot go to another process", o->kind ? o->kind : "thing without a name");
+            return h.size != 0;
         case ObjType::Section:
             if (!o->cell) {
                 auto* s = static_cast<Section*>(o.get());
@@ -906,6 +911,7 @@ std::shared_ptr<Object> decode_object(const SpecHandle& h, std::vector<int>& fds
             return d;
         }
         case 8: return win32k::texture_received(take_fd());
+        case 9: return win32k::composition_received(h.size, h.options);
     }
     return nullptr;
 }

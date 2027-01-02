@@ -22,7 +22,7 @@ struct SpecHandle {
     u32 access = 0, attributes = 0;
     // 0: a file on a passed descriptor, 1: a console object, 2: an object with a cell,
     // 3: a section on a passed descriptor, 4: a token, 5: a registry key, 6: a thread, 7: a directory,
-    // 8: a texture that Direct3D shares, on a passed descriptor
+    // 8: a texture that Direct3D shares, on a passed descriptor, 9: what channels of DirectComposition share
     u8 kind = 0;
     u8 con = 0;   // ConKind of a console object
     u8 dev = 0;   // Device of a file

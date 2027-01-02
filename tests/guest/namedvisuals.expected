@@ -1,0 +1,68 @@
+the window alone: WWWW
+a visual for others: 00000000, its name: 00000000
+content of its own: c0000001
+it alone: WWWW
+opened as 180, 0: 00000000
+    again c0000022, in its own channel c0000022, dropped 00000000 c0000022 c0000022
+opened as 180, 1: c0000022
+opened as 180, 2: c0000022
+opened as 180, 3: c0000022
+opened as 183, 0: c000000d
+opened as 183, 1: c000000d
+opened as 183, 2: c000000d
+opened as 183, 3: c000000d
+opened as 41, 0: c000000d
+opened as 41, 1: c000000d
+opened as 41, 2: c000000d
+opened as 41, 3: c000000d
+opened as 186, 0: c000000d
+opened as 186, 1: c000000d
+opened as 186, 2: c000000d
+opened as 186, 3: c000000d
+after that: WWWW
+opened: 00000000, content 00000000, root 00000000
+with a root of the other channel: WRRW
+that moves by 30: WWRW
+and the visual to the corner: WRWW
+a child for it here: c000000d
+it has one, from 60 on: WRWW
+numbers from there: left c000000d, content c000000d, a child c000000d
+after that: WRWW
+whole numbers: 3 c000000d 8 c000000d 9 c000000d 10 c000000d 14 c000000d 20 c000000d 27 c000000d 37 c000000d 38 c000000d 52 c000000d 53 c000000d
+numbers: 1 c000000d 2 c000000d 26 c000000d 28 c000000d 52 c000000d
+references: 4 c000000d 6 c000000d 7 c000000d 11 c000000d 52 00000000
+a clip c000000d, no children c000000d, a mark 00000000, a list c000000d
+no root 00000000
+without: WWWW
+dropped with a root: WRWW
+opened again 00000000
+with a root: WRWW
+its name once more 00000000, opened by that c0000022
+the other channel released: WRWW
+for the other program: 1
+the other program has started
+    there, o: open 00000000
+it has opened it
+    there, c: content 00000000, root 00000000
+a root from there
+    there, m: move 00000000
+moved there by 30
+    there, r: no root 00000000
+no root there
+    there, d: root, and dropped 00000000
+a root, and dropped
+    there, O: open 00000000, root 00000000
+opened again
+    there, x:
+it has ended
+the visual is gone, opened by its name: 00000000, after the commit: c0000022
+before it has a name: content c0000001, a child c000000d, no content c0000001, no child c000000d, a root c000000d
+one with content and a child: WRWW
+a name for it 00000000, opened 00000000
+and a root from the other channel: RRWW
+a name for an empty one 00000000, content c0000001, a child c000000d, a root c000000d, a clip 00000000, left 00000000
+a name before others can open it: c00000bb
+type 41: made c000000d, a name c0000022, opened as c0000008 c0000008 c0000008 c0000008
+type 183: made 00000000, a name 00000000, opened as c000000d c000000d 00000000 c000000d
+type 186: made 00000000, a name 00000000, opened as c000000d c000000d c000000d 00000000
+[exit 0]

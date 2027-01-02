@@ -441,13 +441,28 @@ std::shared_ptr<T> as(const std::shared_ptr<pn::Object>& o) {
 }
 
 // A place in one channel's tree for a tree of another channel: a visual there, and here a target with a root, as a window's is. What
-// it shows stays when the target goes, until another root is committed.
+// it shows stays when the target goes, until another root is committed. A resource of another type has one only as its name, by which
+// others open it.
 struct Shared : pn::Object {
     static constexpr char kKind[] = "shared composition resource";
-    Shared() : pn::Object(pn::ObjType::Other) { kind = kKind; }
+    Shared(u64 n, u32 t) : pn::Object(pn::ObjType::Other), id(n), type(t) { kind = kKind; }
+    const u64 id;  // the same in each process that has it
+    const u32 type;
     Resource::Ref root;                // of the last commit
     std::weak_ptr<Resource> taken[2];  // as the target and as the place: once each at a time
 };
+
+std::shared_ptr<Shared> shared_resource(u32 type, u64 id = 0) {  // 0: a new one
+    static std::mutex mu;
+    static std::map<u64, std::weak_ptr<Shared>> all;
+    static u32 last = 0;
+    std::lock_guard lk(mu);
+    std::erase_if(all, [](auto& p) { return p.second.expired(); });
+    if (!id) id = u64{current_pid()} << 32 | ++last;
+    auto s = all[id].lock();
+    if (!s) all[id] = s = std::make_shared<Shared>(id, type);
+    return s;
+}
 
 // A filter in the window, and what it is made of: other ones, pictures, and if there are neither, what is in its group.
 void let_go(std::vector<Picture>& all);
@@ -847,19 +862,24 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
             }
             auto r = std::make_shared<Resource>();
             r->type = known_type(p[op == 2 ? 2 : 4]);
+            if (op == 2 && p[3] & 1 && (r->type == kSurfaceRef || r->type == kSection)) {  // these are not for others
+                s = st::INVALID_PARAMETER;
+                break;
+            }
             r->by_mark = given_up_by_mark(p[op == 2 ? 2 : 4]);
             r->shared = op == 2 && p[3] & 1;
             if (op == 3) {
                 HandleEntry e;
                 const bool found = handles().entry(*gp<u64>(at + 8), e);
-                const bool fits = r->type == kVisual ? as<Shared>(e.obj) || as<Target>(e.obj) : !as<Shared>(e.obj);
+                const auto of = as<Shared>(e.obj);
+                const bool fits = of ? of->type == r->type : r->type != kVisual || as<Target>(e.obj);
                 if (!found || !fits) {
-                    s = !found ? st::INVALID_HANDLE : r->type == kVisual ? st::OBJECT_TYPE_MISMATCH : st::INVALID_PARAMETER;
+                    s = !found ? st::INVALID_HANDLE : of ? st::INVALID_PARAMETER : st::OBJECT_TYPE_MISMATCH;
                     break;
                 }
                 r->object = e.obj;
-                r->place = p[5] & 1;
-                if (auto shared = as<Shared>(r->object)) {
+                r->place = p[5] & 0xFF;
+                if (auto shared = as<Shared>(r->object); shared && shared->type == kVisual) {
                     auto& t = shared->taken[r->place];
                     if (!t.expired()) {
                         s = st::ACCESS_DENIED;
@@ -868,6 +888,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                     t = r;
                     if (!r->place) targets.push_back(shared);
                 }
+            } else if (r->shared && r->type == kVisual) {  // a place from the beginning
+                auto shared = shared_resource(kVisual);
+                shared->taken[1] = r;
+                r->object = shared, r->place = true;
             }
             resources[id] = r;
             filters |= filter_type(r->type) != 0;
@@ -893,12 +917,17 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 s = r ? st::NOT_SUPPORTED : st::ACCESS_DENIED;
                 break;
             }
-            if (!r->name) r->name = std::make_shared<Generic>(pn::ObjType::Other);
+            if (!r->name) r->name = r->place ? r->object : shared_resource(r->type);
             *gp<u64>(at + 8) = handles().insert(r->name, 3);
         } else if (op == 18 && !get(p[3])) {
             s = st::INVALID_PARAMETER;
         } else if (auto r = get(id)) {
             const bool visual = r->type == kVisual || r->type == kSprite;
+            // What another channel has the place for has a root, and nothing else of a visual.
+            if (const auto of = as<Shared>(r->object); of && of->type == kVisual && !r->place && (op == 11 || op == 12 || op == 15 || op == 17 || op == 20 || op == 23 || (op == 16 && p[2] != vis::Root))) {
+                s = st::INVALID_PARAMETER;
+                break;
+            }
             switch (op) {
             case 11:
                 r->ints[p[2]] = *gp<i64>(at + 16);
@@ -945,6 +974,10 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
             case 16:
                 if (r->place && p[2] == vis::Content) {  // what it shows is the other channel's
                     s = st::UNSUCCESSFUL;
+                    break;
+                }
+                if (r->place && p[2] == vis::Root) {
+                    s = st::INVALID_PARAMETER;
                     break;
                 }
                 if (p[3] && !get(p[3])) {
@@ -1004,7 +1037,9 @@ u32 Channel::run(u64 at, u64 end, NTSTATUS& s) {
                 break;
             }
             case 23:  // a child, or all of them
-                if (auto k = get(p[2]); k && k->parent.lock() == r) {
+                if (r->place) {
+                    s = st::INVALID_PARAMETER;
+                } else if (auto k = get(p[2]); k && k->parent.lock() == r) {
                     std::erase(r->children, k);
                     k->parent.reset();
                 } else if (p[2]) {
@@ -2652,12 +2687,20 @@ NTSYS(NtDCompositionReleaseAllResources) {
     return st::SUCCESS;
 }
 
+u64 composition_to_send(const pn::Object& o, u32& type) {
+    if (o.kind != Shared::kKind) return 0;
+    const auto& s = static_cast<const Shared&>(o);
+    type = s.type;
+    return s.id;
+}
+std::shared_ptr<pn::Object> composition_received(u64 id, u32 type) { return shared_resource(type, id); }
+
 // NtDCompositionCreateSharedResourceHandle(type, handle* out): command 3 takes it into a channel, as the place (1) or as the target (0).
 NTSYS(NtDCompositionCreateSharedResourceHandle) {
     // Windows (26100.9711) makes them of two types, which are not in every build what they are here.
     const u32 type = c.arg32(0);
     if (!c.arg(1) || (type != 180 && type != 183 && known_type(type) != kVisual)) return st::INVALID_PARAMETER;
-    put_word(c.arg(1), handles().insert(std::make_shared<Shared>(), 0x1F0003));
+    put_word(c.arg(1), handles().insert(shared_resource(known_type(type)), 0x1F0003));
     return st::SUCCESS;
 }
 
