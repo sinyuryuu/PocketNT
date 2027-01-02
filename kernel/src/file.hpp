@@ -18,7 +18,7 @@ constexpr u32 FILE_DELETE_ON_CLOSE = 0x1000;
 constexpr u32 FILE_OPEN_FOR_BACKUP_INTENT = 0x4000;
 constexpr u32 FILE_OPEN_REPARSE_POINT = 0x200000;
 
-enum class Device : u8 { Disk, Null, Pipe, Console, Random, Ksec, Afd, Nsi, Mount, CmApi, CmNotify, DevQuery, Pcw, ConDrv, Sound, Camera, Capture, Android, Mmcss, Redirector, Filters, Pad, Packets };
+enum class Device : u8 { Disk, Null, Pipe, Console, Random, Ksec, Afd, Nsi, Mount, CmApi, CmNotify, DevQuery, Pcw, ConDrv, Sound, Camera, Capture, Android, Mmcss, Redirector, Filters, Pad, Packets, Wmi };
 
 struct Call;
 struct PipeInstance;
@@ -102,7 +102,7 @@ NTSTATUS share_open(int fd, u32 access, u32 share);
 void section_open(int fd, bool image);   // fd is a section's own open file
 void section_closed(int fd);
 void release_files();                    // the process ends: before anyone hears of it
-bool file_has_section(int fd);           // a file that has one cannot be deleted
+bool file_has_section(int fd);           // a file that has one can neither be deleted nor cut
 bool file_has_image(int fd);             // one that runs
 bool file_can_be_replaced(const std::string& host_path, bool posix);
 

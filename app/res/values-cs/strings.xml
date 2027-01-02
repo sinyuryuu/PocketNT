@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Měřítko: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Vyhlazovat při přiblížení</string>
     <string name="display_finger_draws">Jeden prst kreslí a táhne, dva posouvají</string>
+    <string name="display_touches">Dotyková obrazovka pro programy: dostávají každý prst samy (program spusťte znovu)</string>
     <string name="display_smooth_zoom_about">Zobrazení 1:1 je vždy ostré. Vypněte, pokud chcete mít ostré pixely bez vyhlazení i při přiblížení.</string>
     <string name="display_stretch">Roztáhnout obraz na celou obrazovku</string>
     <string name="display_stretch_about">Pro hry v malém rozlišení, například 640 x 480, které jinak nechávají po stranách černé pruhy. Tvary budou širší.</string>

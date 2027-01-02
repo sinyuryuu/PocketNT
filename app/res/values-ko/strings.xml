@@ -105,6 +105,7 @@
     <string name="display_scale_custom_value">배율: %1$d%%(%2$d DPI)</string>
     <string name="display_smooth_zoom">확대 시 부드럽게 표시</string>
     <string name="display_finger_draws">한 손가락으로 그리기와 끌기, 두 손가락으로 스크롤</string>
+    <string name="display_touches">프로그램용 터치스크린: 각 손가락을 프로그램이 직접 받습니다 (프로그램을 다시 시작하세요)</string>
     <string name="display_smooth_zoom_about">1:1 보기는 항상 선명합니다. 끄면 확대해도 픽셀을 흐리게 하지 않고 또렷하게 표시합니다.</string>
     <string name="display_stretch">화면 전체로 그림 늘이기</string>
     <string name="display_stretch_about">640 x 480처럼 해상도가 낮은 게임용입니다. 끄면 양옆이 검게 남습니다. 모양이 더 넓어집니다.</string>

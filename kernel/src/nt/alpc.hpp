@@ -47,6 +47,8 @@ void alpc_reads_events();
 void iocp_post(Object* port, u64 key, u64 apc, u64 status, u64 information);
 // Takes back the packets with that key nobody has fetched yet. wait_mutex() held.
 void iocp_forget(Object* port, u64 key);
+// The program has closed a handle to an I/O completion port. If that was the last one, the waits of all threads there end.
+void iocp_closed(Object* port);
 // The program has closed a handle to an ALPC port. What still says that it has messages is taken back when
 // that was the last one: the key is a structure of the program's, which it frees now.
 void alpc_closed(const std::shared_ptr<Object>& port);

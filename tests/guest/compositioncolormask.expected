@@ -1,0 +1,4 @@
+Windows.UI.Composition: client area 320x240
+red through coverage: PASS
+green through coverage: PASS
+[exit 0]

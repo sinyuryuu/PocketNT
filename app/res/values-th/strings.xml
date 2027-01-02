@@ -105,6 +105,7 @@
     <string name="display_scale_custom_value">สเกล: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">ปรับภาพให้เรียบเนียนเมื่อซูม</string>
     <string name="display_finger_draws">หนึ่งนิ้ววาดและลาก สองนิ้วเลื่อน</string>
+    <string name="display_touches">หน้าจอสัมผัสสำหรับโปรแกรม: โปรแกรมรับทุกนิ้วโดยตรง (เริ่มโปรแกรมใหม่)</string>
     <string name="display_smooth_zoom_about">ภาพขนาดจริง (1:1) จะคมชัดเสมอ ปิดตัวเลือกนี้หากต้องการเห็นพิกเซลคมๆ โดยไม่ปรับให้เรียบแม้ขณะซูมเข้า</string>
     <string name="display_stretch">ยืดภาพให้เต็มหน้าจอ</string>
     <string name="display_stretch_about">สำหรับเกมความละเอียดต่ำ เช่น 640 x 480 ซึ่งไม่เช่นนั้นจะมีแถบดำด้านข้าง รูปทรงจะกว้างขึ้น</string>

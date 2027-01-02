@@ -237,6 +237,19 @@ NTSTATUS acquire(u64 p, bool later) {
     }
     const auto began = std::chrono::steady_clock::now();
     NTSTATUS s = st::SUCCESS;
+    if (duplicate_frame(o, key, left, s)) {
+        if (!nt_success(s) || s == st::TIMEOUT) return s;
+        // It is the program's turn now, as when another had given the mutex back with this key.
+        std::lock_guard lk(g_mu);
+        if (o->crossed) {
+            if (auto with = o->mutex_crossing.lock()) {
+                Guarded g(*with->at);
+                if (!with->at->held) with->at->key = key;
+            }
+        } else if (!o->held) {
+            o->key = key;
+        }
+    }
     std::unique_lock lk(g_mu);
     auto free = [&] { return o->crossed || (!o->held && o->key == key); };
     if (left < 0) g_work_done.wait(lk, free);

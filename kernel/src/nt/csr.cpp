@@ -21,6 +21,8 @@
 #include "../boot.hpp"
 #include "../image.hpp"
 #include "../log.hpp"
+#include "../nls.hpp"
+#include "../registry.hpp"
 #include "../syscall.hpp"
 #include "../win32k/win32k.hpp"
 #include "../thread.hpp"
@@ -32,7 +34,7 @@ namespace pn {
 
 namespace {
 
-constexpr u64 kSharedSize = 0x10000;
+constexpr u64 kSharedSize = 0x20000;
 constexpr u64 kServerBase = 0x7FF000000000ull;  // where the shared section is "in the server"
 
 // PORT_MESSAGE (64-bit) followed by the CSR API header.
@@ -81,6 +83,91 @@ struct SharedSection {
     }
 };
 
+// The .ini files of Windows itself, such as win.ini and system.ini, are mostly names for places in the registry: programs that ask for
+// [drivers32] of system.ini, as the one that lists the sound and video codecs does, are to get what is under ...\\CurrentVersion\\Drivers32.
+// Which section is where, the registry says under IniFileMapping; kernel32 takes it from here, as four kinds of lists:
+//   a file      {next, name, its sections, where sections without an entry are}
+//   a section   {next, name, its values, where values without an entry are}
+//   a value     {next, name, flags, its place}
+//   a place     {next, path}
+// Returns the address of {files, for other files, win.ini}.
+struct IniMapping {
+    SharedSection& ss;
+    static bool same_name(const std::u16string& a, const char16_t* b) { return upcase(a) == upcase(b); }
+    bool full() const { return ss.used > kSharedSize - 0x4000; }  // what a program has added beyond that is not there
+
+    u64& at(u64 off) { return *reinterpret_cast<u64*>(ss.host + off); }
+
+    u64 node(const std::u16string& name, u64 next) {
+        const u64 off = ss.alloc(0x28);
+        at(off) = next;
+        if (!name.empty()) ss.ustr(off + 8, name);
+        return off;
+    }
+    // "USR:" and "SYS:" begin at the user's key and at the machine's SOFTWARE, before them are signs: ! writes to the file too, # takes the
+    // file's values over when Windows is set up, @ does not look into the file for what the registry does not have.
+    u64 value(const std::u16string& name, std::u16string place, u64 next, u32 flags = 0) {
+        size_t i = 0;
+        for (; i < place.size() && (place[i] == u'!' || place[i] == u'#' || place[i] == u'@'); ++i) flags |= place[i] == u'#' ? 1 : place[i] == u'@' ? 2 : 4;
+        place.erase(0, i);
+        if (same_name(place.substr(0, 4), u"USR:")) flags |= 0x80000000, place.erase(0, 4);
+        else if (same_name(place.substr(0, 4), u"SYS:")) flags |= 0x40000000, place.erase(0, 4);
+        const u64 off = node(name, next);
+        *reinterpret_cast<u32*>(ss.host + off + 0x18) = flags;
+        if (!place.empty()) at(off + 0x20) = ss.guest + node(place, 0);
+        return off;
+    }
+    static std::u16string text(const RegValue& v) {
+        std::u16string s(reinterpret_cast<const char16_t*>(v.data.data()), v.type == reg::REG_SZ ? v.data.size() / 2 : 0);
+        return s.substr(0, std::min<size_t>(s.find(u'\0'), 1000));
+    }
+
+    u64 build() {
+        const u64 top = ss.alloc(0x20, 16);
+        RegistryLock lk;
+        std::shared_ptr<RegNode> root;
+        if (!nt_success(reg_open(u"\\REGISTRY\\MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\IniFileMapping", false, root))) return ss.guest + top;
+        reg_load(*root);
+        u64 files = 0;
+        for (auto& f : reg_kids(*root)) {
+            if (full()) break;
+            reg_load(*f);
+            u64 sections = 0, other = 0;
+            for (const RegValue& v : f->values) {
+                if (full()) break;
+                if (v.name.empty()) {
+                    if (const std::u16string place = text(v); !place.empty()) other = section(u"", value(u"", place, 0, 0x20000000), 0, 0);  // the section's name follows
+                } else {
+                    sections = section(v.name, value(u"", text(v), 0), 0, sections);
+                }
+            }
+            for (auto& k : reg_kids(*f)) {
+                reg_load(*k);
+                u64 values = 0, rest = 0;
+                for (const RegValue& v : k->values) {
+                    if (full()) break;
+                    if (v.name.empty()) rest = value(u"", text(v), 0);
+                    else values = value(v.name, text(v), values ? ss.guest + values : 0);
+                }
+                sections = section(k->name, rest, values, sections);
+            }
+            const u64 off = node(f->name, files ? ss.guest + files : 0);
+            if (sections) at(off + 0x18) = ss.guest + sections;
+            if (other) at(off + 0x20) = ss.guest + other;
+            if (same_name(f->name, u"win.ini")) at(top + 0x10) = ss.guest + off;
+            files = off;
+        }
+        if (files) at(top) = ss.guest + files;
+        return ss.guest + top;
+    }
+    u64 section(const std::u16string& name, u64 rest, u64 values, u64 next) {
+        const u64 off = node(name, next ? ss.guest + next : 0);
+        if (values) at(off + 0x18) = ss.guest + values;
+        if (rest) at(off + 0x20) = ss.guest + rest;
+        return off;
+    }
+};
+
 SharedSection& shared() {
     static SharedSection ss;
     static std::once_flag once;
@@ -115,9 +202,7 @@ SharedSection& shared() {
         *reinterpret_cast<u16*>(b + 0x30) = 10;                                     // WindowsMajorVersion
         *reinterpret_cast<u16*>(b + 0x32) = 0;                                      // WindowsMinorVersion
         *reinterpret_cast<u16*>(b + 0x34) = static_cast<u16>(g_config.build);       // BuildNumber
-        // INIFILE_MAPPING {FileNames, DefaultFileNameMapping, WinIniFileMapping}: nothing is mapped to
-        // the registry, so .ini files are just files.
-        *reinterpret_cast<u64*>(b + 0x170) = ss.guest + ss.alloc(0x20, 16);
+        *reinterpret_cast<u64*>(b + 0x170) = IniMapping{ss}.build();
         // TermsrvClientTimeZoneId: no remote client whose time zone goes before the machine's.
         *reinterpret_cast<u32*>(b + 0x9C8) = ~0u;
         // kernelbase relocates the string pointers above by (where the server says this block is) minus

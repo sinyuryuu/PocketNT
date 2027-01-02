@@ -25,6 +25,8 @@ The reasons are in `docs/roadmap.md` under *Compatibility: repairs that stay rep
 - **A version is published as soon as our own tests pass**: the basics, the tests, the comparison and a fresh install. No release candidate and no day with volunteers is needed.
 - **Before every release, virus scanners are asked about its files** (VirusTotal), and the result is compared with the last release. New reports are looked into before
   it is published, and false alarms are reported to their makers. Nothing is packed, encrypted or hidden to get past a scanner.
+- **A pull request whose CI has not passed is not merged yet**, unless there is a good reason to, such as a failure that has nothing to do with the change. The merge then says the
+  reason.
 - **A full table refuses the one request**, as Windows does. It does not end the program or the session.
 
 ## When the maintainer says "check"

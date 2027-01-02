@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <cstdio>
+#include <cstdlib>
 
 template <typename F> static bool wait(int ms, F so) {
     MSG m;
@@ -45,9 +46,18 @@ static void settle(HWND popup) {
     }
 }
 
+static const NOTIFYICONIDENTIFIER *g_icon;  // what the popup is over, whose place depends on how wide the clock is, and so on the day
+
 static void say(const char *what, HWND popup) {
     RECT r = place_of(popup), work{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    if (g_icon) {
+        RECT icon{};
+        Shell_NotifyIconGetRect(g_icon, &icon);
+        printf("%s on %ldx%ld: %s, over the arrow: %d, %ld from below\n", what, work.right - work.left, work.bottom - work.top, IsWindowVisible(popup) ? "open" : "closed",
+               labs(r.left + r.right - icon.left - icon.right) <= 2, work.bottom - r.bottom);
+        return;
+    }
     printf("%s on %ldx%ld: %s, %ld from the left, %ld from the right, %ld from below\n", what, work.right - work.left, work.bottom - work.top,
            IsWindowVisible(popup) ? "open" : "closed", r.left - work.left, work.right - r.right, work.bottom - r.bottom);
 }
@@ -140,7 +150,9 @@ int main() {
     Shell_NotifyIconGetRect(&third, &r);
     PostMessageW(bar(), WM_LBUTTONDOWN, 0, MAKELPARAM((r.left + r.right) / 2, 20));
     PostMessageW(bar(), WM_LBUTTONUP, 0, MAKELPARAM((r.left + r.right) / 2, 20));
+    g_icon = &third;
     close(look("the hidden icons", L"PntHiddenIcons"));
+    g_icon = nullptr;
 
     n.uID = 1;
     n.uFlags = NIF_INFO;

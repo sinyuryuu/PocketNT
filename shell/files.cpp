@@ -1357,8 +1357,10 @@ void look_at_drives() {
     before = now;
     for (int i = 0; i < 26; ++i) {
         const wchar_t drive[] = {static_cast<wchar_t>(L'A' + i), L':', L'\\', 0};
-        if (changed >> i & 1) SHChangeNotify(now >> i & 1 ? SHCNE_DRIVEADD : SHCNE_DRIVEREMOVED, SHCNF_PATHW, drive, nullptr);
+        if (!(changed >> i & 1)) continue;
+        SHChangeNotify(now >> i & 1 ? SHCNE_DRIVEADD : SHCNE_DRIVEREMOVED, SHCNF_PATHW, drive, nullptr);
     }
+    if (changed) SendNotifyMessageW(HWND_BROADCAST, WM_DEVICECHANGE, 7 /*DBT_DEVNODES_CHANGED*/, 0);  // for programs that list them themselves
 }
 
 int mount(const wchar_t *image) {

@@ -8,6 +8,7 @@ title Installing...
 echo.
 if "%1"=="openssh" (echo   Installing OpenSSH...) else echo   Installing. This window closes by itself when it is done.
 echo.
+if not "%2"=="" goto craft
 goto %1
 
 :7zip
@@ -74,6 +75,20 @@ rem It reads the list of files from an NTFS disk, which there is none of here, s
 if not exist "%ProgramFiles%\Everything\Everything.ini" (echo [Everything]& echo auto_include_fixed_volumes=0& echo folders="C:\\"& echo folder_monitor_changes=1& echo check_for_updates_on_startup=0& echo run_in_background=0& echo show_tray_icon=0) >"%ProgramFiles%\Everything\Everything.ini"
 call :icon "Everything" "%ProgramFiles%\Everything\Everything.exe"
 del everything.zip
+goto done
+
+:craft
+rem A program of ArtCraft:   get.cmd craft-anything Craft_Anything   The archive is its folder, or has it as its only one. What it keeps beside itself stays.
+rd /s /q %1 2>nul
+%Z% x -y -bso0 -bsp1 %1.zip -o%1 || goto failed
+set D=%1
+for /d %%d in (%1\*-portable) do set D=%%d
+xcopy /e /y /q /i "%D%" "%ProgramFiles%\ArtCraft\%1" >nul || goto failed
+if not exist "%ProgramFiles%\ArtCraft\%1\%1.exe" goto failed
+set N=%2
+call :icon "%N:_= %" "%ProgramFiles%\ArtCraft\%1\%1.exe"
+rd /s /q %1
+del %1.zip
 goto done
 
 :openssh

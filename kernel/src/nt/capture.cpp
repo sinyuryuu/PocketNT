@@ -21,13 +21,13 @@ bool look(const Request& r, Picture& p) {
     Display& d = display();
     Window* w = nullptr;
     Rect at{0, 0, screen_w(), screen_h()};
+    d.direct_watched = now_ms();  // frames that go to the display directly are to be in their windows too, for as long as this is so
     if (r.window) {
         w = window(r.window);
         if (!w || w->destroying) return p.state = capture::kGone, true;
         if (!really_visible(w) || (w->style() & WS_MINIMIZE)) return p.state = capture::kHidden, false;
         at = w->rect();
         p.number = d.changes;
-        d.direct_watched = now_ms();  // its frames are to be in its own pixels
         if (now_ms() < d.not_before) return false;  // it is about to paint itself
     } else {
         p.number = screen_frames() + 1;

@@ -410,15 +410,16 @@ void init_device() {
     if (!v13.dynamicRendering) g_old = true;
     g_host_reset = (new_api || reset.hostQueryReset) && !lacks("reset");
     if ((new_api ? !v13.shaderDemoteToHelperInvocation : !demote.shaderDemoteToHelperInvocation) || lacks("demote")) dxbc::kill_pixels();
-    // Qualcomm's own driver 512.615, and no other: many phones have a 512, and only this one was tried. The first number has 10 bits, more
-    // than VK_API_VERSION_MAJOR takes.
-    if (g_props.vendorID == 0x5143 && g_props.driverVersion >> 12 == (512u << 10 | 615)) {
+    // Two of Qualcomm's own drivers, 512.615 and 512.676 (a Galaxy S23), and no other: many phones have a 512, and only these were seen to do
+    // it. The first number has 10 bits, more than VK_API_VERSION_MAJOR takes.
+    const bool adreno_faults = g_props.vendorID == 0x5143 && (g_props.driverVersion >> 12 == (512u << 10 | 615) || g_props.driverVersion >> 12 == (512u << 10 | 676));
+    if (adreno_faults) {
         // A pixel shader that reads a texture, passes another input on and calculates nothing gets that input wrong for some pixels
         // (Direct2D's bitmaps with PRIMITIVE_BLEND_COPY: holes in PowerPoint's small slides). The scene `passed on` shows it.
         dxbc::work_on_inputs();
     }
-    // That one and 512.676 (a Galaxy S23) spoil what a pass goes on drawing on; create_image has more. No other was seen to.
-    if (g_props.vendorID == 0x5143 && (g_props.driverVersion >> 12 == (512u << 10 | 615) || g_props.driverVersion >> 12 == (512u << 10 | 676)))
+    // They spoil what a pass goes on drawing on, too; create_image has more.
+    if (adreno_faults)
         g_list_formats = want("VK_KHR_image_format_list") || g_props.apiVersion >= VK_API_VERSION_1_2;
     const bool tell = g_probe || g_verbose;  // not into the output of every program
     if (tell && (g_old || !g_null)) log("[gpu] %s, null descriptors %u", g_old ? "as for Vulkan 1.1" : "dynamic rendering", g_null);
@@ -457,7 +458,8 @@ void init_device() {
         if (draws_streamed) proc(p_draw_xfb, "vkCmdDrawIndirectByteCountEXT");
     }
     g_no_streams = !p_begin_xfb;
-    g_one_stream = !xfb.geometryStreams || g_props.vendorID == 0x13B5;  // Mali says that it has more, and loses most of what goes to them
+    // Mali says that it has more, and loses most of what goes to them. Adreno writes other things than it should, and counts all of them as one.
+    g_one_stream = !xfb.geometryStreams || g_props.vendorID == 0x13B5 || g_props.vendorID == 0x5143;
     g_strips_turn = g_props.vendorID == 0x13B5;
     if (g_no_streams) g_stream_queries = false;
 #ifdef __ANDROID__

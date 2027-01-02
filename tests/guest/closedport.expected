@@ -1,0 +1,13 @@
+the first: error 735, no request
+the second: error 735, no request
+for several packets: error 735
+for a minute: error 735, no request
+NtRemoveIoCompletion: status 0x80
+a packet, then closed: 1 got it, 1 abandoned
+one of two handles closed: still waits
+a packet by the other one: a packet with key 6
+the other one closed by DuplicateHandle: error 735, no request
+a wait after one of two was closed: error 258, no request
+with a file that is open: error 735, no request
+while it is closed: all ended, 0 other answers
+[exit 0]

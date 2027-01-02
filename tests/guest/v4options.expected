@@ -1,0 +1,41 @@
+IPv4, datagrams
+  IPv6 only: 1, 1 bytes
+  IPv6 only to 0: error 0
+  IPv6 only: 0, 1 bytes
+  IPv6 only to 1: error 0
+  IPv6 only: 1, 1 bytes
+  hops: 128, 4 bytes
+  hops to 9: error 0
+  hops: 9, 4 bytes
+  IPv4's hops: 9, 4 bytes
+IPv4, a stream
+  IPv6 only: 1, 4 bytes
+  IPv6 only to 0: error 0
+  IPv6 only: 0, 4 bytes
+  IPv6 only to 1: error 0
+  IPv6 only: 1, 4 bytes
+  hops: 128, 4 bytes
+  hops to 9: error 0
+  hops: 9, 4 bytes
+  IPv4's hops: 9, 4 bytes
+IPv6, datagrams
+  IPv6 only: 1, 1 bytes
+  IPv6 only to 0: error 0
+  IPv6 only: 0, 1 bytes
+  IPv6 only to 1: error 0
+  IPv6 only: 1, 1 bytes
+  hops: 128, 4 bytes
+  hops to 9: error 0
+  hops: 9, 4 bytes
+  IPv4's hops: 9, 4 bytes
+IPv6, a stream
+  IPv6 only: 1, 4 bytes
+  IPv6 only to 0: error 0
+  IPv6 only: 0, 4 bytes
+  IPv6 only to 1: error 0
+  IPv6 only: 1, 4 bytes
+  hops: 128, 4 bytes
+  hops to 9: error 0
+  hops: 9, 4 bytes
+  IPv4's hops: 9, 4 bytes
+[exit 0]

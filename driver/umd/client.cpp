@@ -70,6 +70,22 @@ Client* Client::get() {
     return g_client;
 }
 
+// Windows unloads the driver with the last device, and loads it again for the next, which knows nothing of the memory that this one had.
+void Client::unload() {
+    if (!g_client) return;
+    g_client->wait(g_client->flush());
+    g_client->reclaim();
+    g_client->give_back(0);
+    g_client->wake();
+    delete g_client;
+    g_client = nullptr;
+}
+
+extern "C" BOOL WINAPI DllMain(HINSTANCE, DWORD reason, void* process_ends) {
+    if (reason == DLL_PROCESS_DETACH && !process_ends) Client::unload();
+    return TRUE;
+}
+
 void Client::publish() {
     if (published_head_ == head_) return;
     __atomic_store_n(&header_->head, head_, __ATOMIC_RELEASE);
@@ -119,7 +135,7 @@ void Client::push() {
 
 u32 Client::flush(bool wake_now) {
     reclaim();  // even if there is enough: the same pieces are used again, and whole arenas stay free
-    if (GetTickCount() - looked_ >= kLook) give_back();
+    if (GetTickCount() - looked_ >= kLook) give_back(kUnused);
     auto* c = command<gpu::FlushCmd>(gpu::Op::Flush);
     c->serial = serial_;
     head_ += pending_;
@@ -200,7 +216,7 @@ void Client::reclaim() {
 
 // A program needs much at once when it loads something or plays a video, and Android cannot swap that memory out. What has not been used
 // for some seconds goes back to the system.
-void Client::give_back() {
+void Client::give_back(u32 unused) {
     looked_ = GetTickCount();
     if (keeps_ || lost()) return;
     // The next pieces come from the first arenas, so that the others have a chance to stay free.
@@ -209,7 +225,7 @@ void Client::give_back() {
             if (f.size() <= 4096) std::sort(f.begin(), f.end(), [](const Slice& a, const Slice& b) { return a.arena > b.arena; });
     for (u32 n = 1; n < arenas_.size(); ++n) {
         Arena& a = arenas_[n];
-        if (!bases_[n] || a.used || looked_ - a.last < kUnused) continue;
+        if (!bases_[n] || a.used || looked_ - a.last < unused) continue;
         u32 b = 0;
         u64 at = reinterpret_cast<u64>(bases_[n]);
         if (!escape(gpu::Escape::FreeArena, a.kind, b, at)) {

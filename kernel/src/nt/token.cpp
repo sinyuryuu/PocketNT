@@ -27,9 +27,6 @@ constexpr u64 kAllPrivileges = (2ull << kLastPrivilege) - (1ull << kFirstPrivile
 // Enabled from the start: SeChangeNotify, SeImpersonate, SeCreateGlobal.
 constexpr u64 kDefaultEnabled = 1ull << 23 | 1ull << 29 | 1ull << 30;
 
-std::atomic<u64> g_luid{0x10000};
-u64 next_luid() { return (static_cast<u64>(getpid()) << 24) + g_luid++; }
-
 std::mutex g_mu;
 std::shared_ptr<Token> g_token;
 
@@ -181,7 +178,7 @@ std::shared_ptr<Token> make_token(u64 state) {
     t->limited = state >> 47 & 1;
     t->enabled = state >> 8 & held(*t);
     t->logon = static_cast<u32>(state >> kLogonShift);
-    t->id = next_luid();
+    t->id = allocate_luid();
     return t;
 }
 
@@ -310,7 +307,7 @@ NTSYS(NtImpersonateAnonymousToken) {
     t->impersonation = t->bare = true;
     t->trust = 3;
     t->enabled = 1ull << 23;
-    t->id = next_luid();
+    t->id = allocate_luid();
     impersonate_as(*th, t);
     return st::SUCCESS;
 }
@@ -973,7 +970,7 @@ NTSYS(NtCompareTokens) {
 }
 
 NTSYS(NtAllocateLocallyUniqueId) {
-    *gp<u64>(c.arg(0)) = next_luid();
+    *gp<u64>(c.arg(0)) = allocate_luid();
     return st::SUCCESS;
 }
 

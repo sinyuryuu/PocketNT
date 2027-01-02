@@ -132,6 +132,7 @@ NTSTATUS read_image_info(int fd, ImageInfo& out);
 std::vector<std::u16string> image_imports(int fd, const ImageInfo& img);
 // Processes share the images of installed programs, by copies next to the root. tidy: throw away the outdated ones.
 void images_init(const std::string& root, bool tidy);
+void image_deleted(const std::string& path);  // a file is gone, and with it the copy of it, if it has one
 // Maps an image section. base is in-out (0 = preferred base, then anywhere).
 // zero_bits: as NtMapViewOfSection has it.
 NTSTATUS map_image(const std::shared_ptr<Section>& sec, u64& base, u64 zero_bits = 0);
@@ -144,6 +145,10 @@ inline bool runs_x64(const SectionImageInformation& i) { return i.Machine == IMA
 inline bool runs_x86(const SectionImageInformation& i) { return i.Machine == IMAGE_FILE_MACHINE_I386 && !(i.ImageFlags & 1); }
 // The last address of a 32-bit program: below 2 GB, or below 4 GB if it says that it can take that (LARGE_ADDRESS_AWARE).
 inline u32 highest_x86_address(const SectionImageInformation& i) { return i.ImageCharacteristics & 0x20 ? 0xFFFEFFFF : 0x7FFEFFFF; }
+// ProcessExecuteFlags that a process starts with: no data is run (MEM_EXECUTE_OPTION_DISABLE 1, DISABLE_THUNK_EMULATION 4), for
+// good (PERMANENT 8). A 32-bit program that does not say NX_COMPAT has ENABLE 2 instead, with EXECUTE_DISPATCH_ENABLE 0x10 and
+// IMAGE_DISPATCH_ENABLE 0x20: without these, a handler of exceptions that is outside the images is not called (tests/guest/dep).
+inline u32 execute_flags(const SectionImageInformation& i) { return runs_x86(i) && !(i.DllCharacteristics & 0x100) ? 0x32 : 0x0D; }
 
 u64 pe_export(u64 base, const char* name);
 u64 pe_export(u64 base, u32 ordinal);  // 0: it has none, or that of another DLL

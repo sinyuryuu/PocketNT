@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <map>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <new>
 #include <vector>
@@ -109,6 +110,7 @@ struct Pen : GdiObject {
     u32 style = 0;  // PS_SOLID 0, PS_NULL 5
     i32 width = 1;
     u32 color = 0;
+    u32 ends = 0;  // PS_ENDCAP_*, PS_JOIN_*
 };
 
 struct Font : GdiObject {
@@ -168,6 +170,16 @@ struct Dc : GdiObject {
     // mitre, as the bits of a float.
     u32 kept[10] = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1};
     u32 miter = 0x41200000;
+    struct Path {  // between BeginPath and EndPath open; on the device, relative to its origin
+        struct At {
+            double x, y;
+            u8 kind;  // PT_*
+        };
+        std::vector<At> v;
+        bool open = true, apart = true;  // what comes next starts a figure
+        i32 x = 0, y = 0;                // otherwise only if the current position is not this any more
+    };
+    std::optional<Path> path;
     i32 pixels[2] = {}, size[2] = {};  // NtGdiSetVirtualResolution: as if the device had so many on so many millimetres, or 0
     struct Saved {
         std::vector<u8> attr;
@@ -178,6 +190,7 @@ struct Dc : GdiObject {
         u64 bitmap, font;
         float world[6];
         u32 dir;
+        std::optional<Path> path;
     };
     std::vector<Saved> saved;
 };

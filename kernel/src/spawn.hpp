@@ -135,6 +135,8 @@ enum class RpcOp : u32 {
     TerminateThread,
     ReadMemory,
     WriteMemory,
+    GetWow64ContextThread,
+    SetWow64ContextThread,
 };
 
 // Descriptor numbers in a child: 0-2 the terminal, then these, then the inherited ones.

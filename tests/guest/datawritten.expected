@@ -1,0 +1,4 @@
+written, then read-only: 1, was 4
+back again: 1, was 2
+data: 17 42 43
+[exit 0]

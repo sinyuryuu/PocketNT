@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Skala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Penskalaan licin apabila dizum</string>
     <string name="display_finger_draws">Satu jari melukis dan menyeret, dua jari menatal</string>
+    <string name="display_touches">Skrin sentuh untuk program: setiap jari diterima terus (mulakan semula program)</string>
     <string name="display_smooth_zoom_about">Paparan 1:1 sentiasa jelas. Matikan jika anda mahu piksel yang tajam walaupun semasa dizum masuk.</string>
     <string name="display_stretch">Regangkan gambar ke seluruh skrin</string>
     <string name="display_stretch_about">Untuk permainan beresolusi kecil seperti 640 x 480, yang jika tidak meninggalkan hitam di sisi. Bentuk menjadi lebih lebar.</string>

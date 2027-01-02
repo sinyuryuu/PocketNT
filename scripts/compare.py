@@ -38,6 +38,7 @@ PROGRAMS = {
     "pwsh": (r"C:\Program Files\PowerShell\7\pwsh.exe", "-NoExit -Command $host.UI.RawUI.WindowTitle='seven'", r"'seven"),
     "potplayer": (r"C:\Program Files\DAUM\PotPlayer\PotPlayerMini64.exe", "", r"PotPlayer64 '"),
     "metatrader": (r"C:\t\mt5setup.exe", "", r"'MetaTrader 5"),
+    "arke": (r"C:\t\arke.exe", "", r"'.*Arke'"),
     "x86-7zip": (r"C:\Program Files (x86)\7-Zip\7zFM.exe", "", r"7-Zip::FM '"),
     "x86-notepad++": (r"C:\Program Files (x86)\Notepad++\notepad++.exe", "", r"Notepad\+\+ '"),
     "x86-vlc": (r"C:\Program Files (x86)\VideoLAN\VLC\vlc.exe", "--no-qt-privacy-ask", r"'VLC media player'"),

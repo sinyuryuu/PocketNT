@@ -688,6 +688,45 @@ void character(u32 ch) {
 
 }  // namespace
 
+static u64 g_nc_hover_hwnd = 0;
+
+static void clear_caption_hover() {
+    if (!g_nc_hover_hwnd) return;
+    if (Window* old = window(g_nc_hover_hwnd); old && old->hovered) {
+        old->hovered = 0;
+        if (!old->dead && !old->destroying && old->visible()) draw_frame(old);
+    }
+    g_nc_hover_hwnd = 0;
+}
+
+static void update_caption_hover(i32 x, i32 y, Window* now) {
+    Window* top = now ? now->top() : nullptr;
+    u8 hit = 0;
+    if (top && !top->dead && !top->destroying && top->visible() && !top->server_proc && !top->pressed && enabled(top)) {
+        const u32 s = top->style();
+        const Rect& cl = top->client();
+        const bool in_client = x >= cl.left && x < cl.right && y >= cl.top && y < cl.bottom;
+        if ((s & (WS_CAPTION | WS_SYSMENU)) == (WS_CAPTION | WS_SYSMENU) && (top->glass || !in_client)) {
+            for (u32 b : {20u, 9u, 8u}) {
+                if (b == 9 && !(s & WS_MAXIMIZEBOX) && !(s & WS_MINIMIZE)) continue;
+                if (b == 8 && !(s & WS_MINIMIZEBOX)) continue;
+                const Rect r = button_rect(top, b);
+                if (!r.empty() && x >= r.left && x < r.right && y >= top->rect().top && y < r.bottom) {
+                    hit = static_cast<u8>(b);
+                    break;
+                }
+            }
+        }
+    }
+    const u64 next_hwnd = hit ? top->hwnd : 0;
+    if (g_nc_hover_hwnd && g_nc_hover_hwnd != next_hwnd) clear_caption_hover();
+    if (top && top->hovered != hit) {
+        top->hovered = hit;
+        draw_frame(top);
+    }
+    g_nc_hover_hwnd = next_hwnd;
+}
+
 void check_leave(i32 x, i32 y, Window* now, bool sink) {
     Input& in = input_state();
     u64 h = now ? now->hwnd : 0;
@@ -707,6 +746,7 @@ void check_leave(i32 x, i32 y, Window* now, bool sink) {
     }
     in.over = h;
     in.over_sink = sink;
+    update_caption_hover(x, y, now);
 }
 
 void leave_sink(Msg* next) {
@@ -734,6 +774,7 @@ static void tell_of_mouse(Window* w) {
     Queue& q = queue_of(w->tid);
     if (!q.input.empty() && q.input.back().still) q.input.pop_back();  // one is enough, for a thread that takes none for a while
     Msg m = message_now(w->hwnd, 0x200, mouse_keys());
+    m.pointer_counter = performance_counter();
     m.raw = m.still = true;
     q.input.push_back(m);
     q.notify(0x2);
@@ -762,9 +803,12 @@ void look_under_mouse() {
     tell_of_mouse(w);
 }
 
+// Of the mouse event that is being told: what GetMessageExtraInfo says of its messages.
+static thread_local u64 g_extra;
+
 namespace {
 
-void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
+void pointer(i32 x, i32 y, u32 buttons, const i32* moved, u64 counter) {
     Input& in = input_state();
     const i32 dx = moved ? moved[0] : x - in.said_x, dy = moved ? moved[1] : y - in.said_y;
     in.said_x = x;
@@ -786,6 +830,8 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
         // Whether it is still at the sink is known after the hit test. Who has it while a button is down hears of that when it is let go.
         if (!over || !over->tid || (!in.over_sink && !window(in.pointed_held))) check_leave(in.x, in.y, over);
         in.under = over ? over->hwnd : 0;
+    } else {
+        clear_caption_hover();
     }
     if (over && over->server_proc) {  // a menu follows the finger
         in.touch_x = in.x;
@@ -802,9 +848,14 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
             m.x = in.x;
             m.y = in.y;
             m.wParam = mouse_keys();
+            m.time = static_cast<u32>(now_ms());
+            m.pointer_counter = counter;
+            m.extra = g_extra;
             return;
         }
         q.input.push_back(Msg{w->hwnd, msg, mouse_keys() | which << 16, 0, static_cast<u32>(now_ms()), in.x, in.y, true});
+        q.input.back().pointer_counter = counter;
+        q.input.back().extra = g_extra;
         q.notify(msg == 0x200 ? 0x2 : 0x4);
     };
     // Its message, or the one for both at the side and which of them it is; VK_LBUTTON and the others; RI_MOUSE_LEFT_BUTTON_DOWN and the others,
@@ -853,7 +904,8 @@ bool hook_mouse(LlMouse m, const Injected* by) {
     Queue* q = owner ? find_queue(owner) : nullptr;
     if (!q) return false;
     m.time = static_cast<u32>(now_ms());
-    if (by) m.flags = 1 /*LLMHF_INJECTED*/, m.extra = by->extra;
+    if (by) m.flags = 1 /*LLMHF_INJECTED*/;
+    m.extra = g_extra;
     if (by && by->call.th && static_cast<u32>(by->call.th->tid) == owner) {
         if (!call_ll_mouse_hooks(by->call, m)) deliver_mouse(m);
         return true;
@@ -876,8 +928,13 @@ void mouse_came(i32 x, i32 y, u32 buttons, const i32* moved, const Injected* by 
     Input& in = input_state();
     const u32 changed = buttons ^ in.told_buttons;
     in.told_buttons = buttons;
-    if (!ll_mouse_hook_owner()) return pointer(x, y, buttons, moved);
+    // Save the arrival time before any hook can delay delivery.
+    const u64 counter = performance_counter();
+    if (by) g_extra = by->extra;
+    struct Said { ~Said() { g_extra = 0; } } said;
+    if (!ll_mouse_hook_owner()) return pointer(x, y, buttons, moved, counter);
     LlMouse m;
+    m.pointer_counter = counter;
     m.to_x = m.x = x, m.to_y = m.y = y;
     if (moved) m.relative = true, m.by[0] = moved[0], m.by[1] = moved[1];
     if (moved && in.warped && now_ms() - in.warped < 1000) m.x = in.x + moved[0], m.y = in.y + moved[1];
@@ -895,6 +952,8 @@ void mouse_came(i32 x, i32 y, u32 buttons, const i32* moved, const Injected* by 
 }
 
 void wheel_came(i32 delta, bool sideways, const Injected* by = nullptr) {
+    if (by) g_extra = by->extra;
+    struct Said { ~Said() { g_extra = 0; } } said;
     LlMouse m;
     m.msg = sideways ? 0x20E : 0x20A;
     m.data = (u32(delta) & 0xFFFF) << 16;
@@ -910,11 +969,23 @@ void input_came() { *gp<u32>(server_info() + srv::dwLastInput) = tick_count(); }
 void deliver_mouse(const LlMouse& m) {
     Input& in = input_state();
     static constexpr i32 kStays[2] = {};
-    if (m.msg == 0x200) return pointer(m.to_x, m.to_y, in.buttons, m.relative ? m.by : nullptr);
+    g_extra = m.extra;
+    struct Said { ~Said() { g_extra = 0; } } said;
+    if (m.msg == 0x200) return pointer(m.to_x, m.to_y, in.buttons, m.relative ? m.by : nullptr, m.pointer_counter);
     if (m.msg == 0x20A || m.msg == 0x20E) return wheel(static_cast<i16>(m.data >> 16), m.msg == 0x20E);
     const u32 bit = m.msg < 0x204 ? 1 : m.msg < 0x207 ? 2 : m.msg < 0x20A ? 4 : m.data >> 16 == 1 ? 8 : 16;
     const bool down = m.msg == 0x201 || m.msg == 0x204 || m.msg == 0x207 || m.msg == 0x20B;
-    pointer(in.said_x, in.said_y, down ? in.buttons | bit : in.buttons & ~bit, m.relative ? kStays : nullptr);
+    pointer(in.said_x, in.said_y, down ? in.buttons | bit : in.buttons & ~bit, m.relative ? kStays : nullptr, m.pointer_counter);
+}
+
+constexpr u64 kByTouch = 0xFF515780;  // MI_WP_SIGNATURE, and the bit that tells a finger from a pen
+void mouse_by_touch(i32 x, i32 y, u32 buttons) {
+    g_extra = kByTouch;
+    mouse_came(x, y, buttons, nullptr);
+}
+void wheel_by_touch(i32 delta, bool sideways) {
+    g_extra = kByTouch;
+    wheel_came(delta, sideways);
 }
 
 void deliver_legacy_key(const LlKey& k) {
@@ -928,7 +999,7 @@ void input_line(const std::string& line) {
     if (line.size() < 2) return;
     const char* a = line.c_str() + 2;
     UserGuard g;
-    if (std::strchr("kctmwh", line[0])) input_came();
+    if (std::strchr("kctmwhu", line[0])) input_came();
     switch (line[0]) {
     case 'k': {
         unsigned vk = 0, down = 0, ch = 0;
@@ -963,6 +1034,12 @@ void input_line(const std::string& line) {
         if (std::sscanf(a, "%d", &d) == 1) wheel_came(d, true);
         break;
     }
+    case 'u':
+        touch_line(a);
+        break;
+    case 'U':
+        touch_screen_line(a);
+        break;
     case 'm': {
         int x = 0, y = 0, by[2] = {};
         unsigned b = 0;

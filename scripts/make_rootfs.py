@@ -58,15 +58,18 @@ explorer.exe notepad.exe regedit.exe WindowsShell.Manifest System32/en-US System
 # the sounds, the colour profiles; the same .NET Framework for x64 programs, the lists that sign Windows' files, and what
 # Windows Update's agent needs.
 # Extracted on their own, so that a stage made before they were wanted gets them too.
-LATER = """Microsoft.NET/FrameworkArm64 Microsoft.NET/assembly/GAC_MSIL Microsoft.NET/assembly/GAC_Arm64
+LATER = """ImmersiveControlPanel SystemApps/Microsoft.UI.Xaml.CBS_8wekyb3d8bbwe
+Microsoft.NET/FrameworkArm64 Microsoft.NET/assembly/GAC_MSIL Microsoft.NET/assembly/GAC_Arm64
 assembly/GAC_MSIL assembly/GAC_Arm64 assembly/GAC_64 System32/WindowsPowerShell System32/wbem System32/Dism Media System32/spool/drivers/color
 Microsoft.NET/Framework64 Microsoft.NET/assembly/GAC_64 System32/CatRoot System32/catroot2
 System32/Speech SysWOW64/Speech System32/Speech_OneCore SysWOW64/Speech_OneCore
 Speech/Common Speech/Engines/TTS Speech/Engines/Lexicon Speech_OneCore/Engines/TTS
 UUS/uusp.json UUS/arm64/UusBrain.dll UUS/arm64/wuapicore.dll UUS/arm64/wupscore.dll UUS/arm64/wutrust.dll
+UUS/arm64/usosvcimpl.dll UUS/arm64/updatepolicycore.dll
 UUS/arm64/en-US/wuapicore.dll.mui UUS/arm64/{lang}/wuapicore.dll.mui""".split()
 
 EDGE = "Program Files (x86)/Microsoft/Edge"
+ACCOUNT_PICTURES = "ProgramData/Microsoft/User Account Pictures"
 MENU = "ProgramData/Microsoft/Windows/Start Menu"
 COMMON = "Program Files/Common Files"  # OLE DB and ADO, above all
 
@@ -248,6 +251,10 @@ def main():
                  "--nullglob", "--preserve-dir-structure"])
         copy_tree(os.path.join(stage, EDGE), os.path.join(a.out, EDGE))
 
+    if not a.small and not os.path.isdir(os.path.join(stage, ACCOUNT_PICTURES)):
+        run(["wimlib-imagex", "extract", a.image, a.index, "/" + ACCOUNT_PICTURES,
+             "--dest-dir=" + stage, "--no-acls", "--nullglob", "--preserve-dir-structure"])
+
     menus = os.path.join(stage, "menus")  # the Start menu's shortcuts: everyone's, and those of a new user
     if not os.path.isdir(menus):
         os.makedirs(menus)
@@ -364,6 +371,8 @@ def main():
               "Program Files", "Windows/Temp", "Windows/INF", "Windows/System32/LogFiles", "Windows/Installer", "Windows/SystemTemp", "Windows/System32/winevt/Logs", "Users/Public/Desktop"):
         os.makedirs(os.path.join(a.out, d), exist_ok=True)
     if not a.small:
+        if os.path.isdir(os.path.join(stage, ACCOUNT_PICTURES)):
+            copy_tree(os.path.join(stage, ACCOUNT_PICTURES), os.path.join(a.out, ACCOUNT_PICTURES))
         copy_tree(os.path.join(menus, MENU), os.path.join(a.out, MENU))
         for prof in ("Default", "user"):
             copy_tree(os.path.join(menus, "Users", "Default"), os.path.join(a.out, "Users", prof))

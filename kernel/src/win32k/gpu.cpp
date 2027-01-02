@@ -21,6 +21,7 @@
 #include <ctime>
 #include <map>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "../boot.hpp"
@@ -42,7 +43,11 @@ std::mutex g_mu;
 int g_sock = -1;
 Header* g_header = nullptr;
 u64 g_ring_at = 0;
-std::map<u64, u64> g_arenas;  // where each is, and its size
+struct Mapped {
+    u64 size;
+    std::string file;  // that a Mac shares with us
+};
+std::map<u64, Mapped> g_arenas;  // by where each is
 
 // Where the Vulkan process is outside of the machine that this Linux is in: the folder whose files are memory of both.
 const char* remote() {
@@ -179,8 +184,8 @@ NTSTATUS add_arena(Escape& e) {
     ArenaRequest q{e.a, 0, e.p};
     u32 number = 0;
     std::vector<int> fds;
+    char name[48] = "";
     if (remote()) {
-        char name[48];
         const int fd = remote_file(q.size, name);
         if (fd < 0) return st::NO_MEMORY;
         const u32 seen = g_header->answers;
@@ -198,21 +203,22 @@ NTSTATUS add_arena(Escape& e) {
     PN_INFO("[gpu] arena %u: %llu MB at %llx", number, static_cast<unsigned long long>(q.size >> 20), static_cast<unsigned long long>(base));
     const bool upload = q.kind == Upload;
     gpu_stats_add_memory(current_pid(), upload ? q.size : 0, upload ? 0 : q.size, q.size);
-    g_arenas[base] = q.size;
+    g_arenas[base] = {q.size, name};
     e.b = number;
     e.p = base;
     return st::SUCCESS;
 }
 
-// The program is done with an arena, and tells the Vulkan process through the ring. Files shared with a Mac stay.
+// The program is done with an arena, and tells the Vulkan process through the ring, which lets go of its own mapping then. Of a file shared
+// with a Mac the name goes only now: the machine opens it again for each part that it maps.
 NTSTATUS free_arena(Escape& e) {
     std::lock_guard lk(g_mu);
-    if (remote()) return st::NOT_SUPPORTED;
     const auto arena = g_arenas.find(e.p);
     if (arena == g_arenas.end()) return st::INVALID_PARAMETER;
-    const u64 size = arena->second;
+    const auto [size, file] = arena->second;
     if (NTSTATUS s = AddressSpace::get().unmap_view(e.p); !nt_success(s)) return s;
     g_arenas.erase(arena);
+    if (!file.empty() && ::unlink((std::string(remote()) + "/" + file).c_str()) != 0) logf("[gpu] %s stays: %s", file.c_str(), strerror(errno));
     PN_INFO("[gpu] the %llu MB at %llx are given back", static_cast<unsigned long long>(size >> 20), static_cast<unsigned long long>(e.p));
     const bool upload = e.a == Upload;
     gpu_stats_sub_memory(current_pid(), upload ? size : 0, upload ? 0 : size, size);
@@ -353,13 +359,13 @@ bool gpu_direct_read(const DirectFrame& f) {
         g_header->sleeping = 0;
         syscall(SYS_futex, &g_header->sleeping, FUTEX_WAKE, 1, nullptr, nullptr, 0);
     }
-    for (int i = 0; i < 10; ++i) {
+    // For as long as it takes, as gpu_wait does: a copy that comes after the caller went on would put red where blue is expected.
+    for (;;) {
         const u32 have = __atomic_load_n(&g_header->direct_have, __ATOMIC_ACQUIRE);
         if (have == want) return true;
         if (g_header->lost) return false;
         wait_word(&g_header->direct_have, have, 100);
     }
-    return false;
 }
 
 bool gpu_direct_turn(u64 hwnd) {

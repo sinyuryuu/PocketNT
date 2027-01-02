@@ -458,6 +458,23 @@ void handle_debug_rpc(const ke::Message& q, ke::Message& a) {
             a.status = set_thread_context(*th, ctx);
             break;
         }
+        case RpcOp::GetWow64ContextThread: {
+            auto th = find_thread(q.a[0]);
+            if (!th) { a.status = st::INVALID_HANDLE; break; }
+            u8 context[kWow64ContextSize]{};
+            const u32 flags = static_cast<u32>(q.a[1]);
+            std::memcpy(context, &flags, 4);
+            a.status = wow64_thread_context(*th, context);
+            if (nt_success(a.status)) a.data.assign(reinterpret_cast<const char*>(context), sizeof context);
+            break;
+        }
+        case RpcOp::SetWow64ContextThread: {
+            auto th = find_thread(q.a[0]);
+            if (!th) { a.status = st::INVALID_HANDLE; break; }
+            if (q.data.size() != kWow64ContextSize) { a.status = st::INFO_LENGTH_MISMATCH; break; }
+            a.status = set_wow64_thread_context(*th, reinterpret_cast<const u8*>(q.data.data()));
+            break;
+        }
         case RpcOp::SuspendProcess: {
             for (auto& th : live_threads()) {
                 u32 prev = 0;

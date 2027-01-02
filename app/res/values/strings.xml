@@ -282,6 +282,27 @@
     <string name="programs_everyday">Everyday tools</string>
     <string name="program_find">Find files by their name</string>
     <string name="program_ssh">Connect to another computer over SSH</string>
+    <string name="programs_web">Office on the web</string>
+    <string name="program_documents">Write documents</string>
+    <string name="program_tables">Spreadsheets</string>
+    <string name="program_slides">Presentations</string>
+    <string name="program_web_about">This is Microsoft\'s web version. %1$s shows it in a window of its own. A free Microsoft account is enough to edit; it needs the internet and keeps your documents in OneDrive.</string>
+    <string name="programs_craft">Creative programs by ArtCraft</string>
+    <string name="program_photo">Edit pictures</string>
+    <string name="program_vector">Draw with shapes and lines</string>
+    <string name="program_light">Sort and develop photos</string>
+    <string name="program_film">Edit videos</string>
+    <string name="program_effect">Motion graphics and effects</string>
+    <string name="program_ani">2D animation</string>
+    <string name="program_sound">Record and mix sound</string>
+    <string name="program_layout">Lay out pages</string>
+    <string name="program_interface">Design interfaces</string>
+    <string name="program_texture">Paint 3D objects</string>
+    <string name="program_material">Make materials for 3D</string>
+    <string name="program_cad">Technical drawings</string>
+    <string name="program_stencil">Prepare shapes for cutting</string>
+    <string name="program_pdf">Read and edit PDF files</string>
+    <string name="program_anything">See how software works</string>
     <string name="program_there">installed</string>
     <string name="program_size">%1$d MB</string>
     <string name="program_about">It is downloaded from %1$s (about %2$d MB) and then installed in Windows. Installing needs up to %3$d MB of free space; part of it is free again afterwards.</string>
@@ -381,6 +402,7 @@
     <string name="display_zoom">Zoom with two fingers</string>
     <string name="display_three_finger_menu">Three-finger tap opens menu</string>
     <string name="display_finger_draws">One finger draws and drags, two fingers scroll</string>
+    <string name="display_touches">Touch screen for programs: they get every finger themselves (start the program again)</string>
     <string name="kept_developer">Disable child process restrictions</string>
 
     <!-- About, and the wish for a star on GitHub -->

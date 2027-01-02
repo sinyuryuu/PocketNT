@@ -150,6 +150,7 @@ void detach(u32 status);
 void keep_usage(Cell* process);
 void add_usage(HostUsage& to, const HostUsage& u);
 void reap_dead();
+bool someone_ends();  // a process was ended from outside and is not taken out of the session yet
 std::vector<std::pair<int, std::u16string>> running();  // every process, and its program
 // When the phone started. Worked out once: programs know a process by its id and the time it began, which must not differ
 // from one question to the next.
@@ -190,6 +191,7 @@ u32 mail_seen();
 void wait_mail(u32 seen, const std::chrono::steady_clock::time_point* deadline);  // no lock held
 // Mutants a thread that ended still had.
 void thread_ended(u64 tid);
+void thread_exited(Thread& th);  // wait_mutex held: publish completion to remote handles
 
 // Named objects, for all processes. Guard held.
 Cell* find_name(const std::u16string& path);

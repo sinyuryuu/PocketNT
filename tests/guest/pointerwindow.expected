@@ -1,0 +1,7 @@
+window disabled is immutable: 1
+window enabled is immutable: 1
+invalid window or flag: 1
+destroyed window rejected: 1
+no pointer sample: 1
+posted message cannot create a sample: 1
+[exit 0]

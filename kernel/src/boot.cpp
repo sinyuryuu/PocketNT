@@ -53,8 +53,9 @@ constexpr u32 TickCountMultiplier = 0x004, InterruptTime = 0x008, SystemTime = 0
               TimeZoneBias = 0x020, TimeZoneId = 0x240, ImageNumberLow = 0x02C, ImageNumberHigh = 0x02E, NtSystemRoot = 0x030, NtBuildNumber = 0x260,
               NtProductType = 0x264, ProductTypeIsValid = 0x268, NativeProcessorArchitecture = 0x26A,
               NtMajorVersion = 0x26C, NtMinorVersion = 0x270, ProcessorFeatures = 0x274, SuiteMask = 0x2D0, SharedDataFlags = 0x2F0,
-              ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
-              Cookie = 0x330, UnparkedProcessorCount = 0x36A, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
+              MitigationPolicies = 0x2D5, ActiveConsoleId = 0x2D8, CyclesPerYield = 0x2D6, NumberOfPhysicalPages = 0x2E8, QpcFrequency = 0x300, TickCount = 0x320,
+              Cookie = 0x330, TimeUpdateLock = 0x340, BaselineSystemTimeQpc = 0x348, BaselineInterruptTimeQpc = 0x350, QpcSystemTimeIncrement = 0x358,
+              QpcInterruptTimeIncrement = 0x360, QpcSystemTimeIncrementShift = 0x368, QpcInterruptTimeIncrementShift = 0x369, UnparkedProcessorCount = 0x36A, ActiveProcessorCount = 0x3C0, ActiveGroupCount = 0x3C4,
               QpcBypassEnabled = 0x3C6, QpcShift = 0x3C7;
 }
 
@@ -99,10 +100,44 @@ u64 shown_time_100ns() {
     }
 }
 
+// A time and how it goes on from there: a program adds (counter - base) << shift times increment / 2^64 by itself, which is what
+// GetSystemTimePreciseAsFileTime tells.
+struct Precise {
+    u32 time, base, increment, shift;  // where they are in the page
+    u64 shown = 0, from = 0, by = 0;
+
+    void put(u64 now, u64 counter) {
+        // As large as it can be: a counter of 10 MHz has half of it, and a shift of 1.
+        static const int up = performance_frequency() <= 10'000'000 ? 1 : 0;
+        static const u64 exact = static_cast<u64>((static_cast<unsigned __int128>(10'000'000) << (64 - up)) / performance_frequency());
+        // The clock goes a little slower than the counter at times. What programs read does not go back then, it waits for the clock.
+        const u64 told = shown + static_cast<u64>((static_cast<unsigned __int128>(counter - from) << up) * by >> 64);
+        const bool ahead = by && told > now && told - now < 10'000;
+        shown = ahead ? told : now, from = counter, by = ahead ? exact - exact / 1024 : exact;
+        put_ksystem_time(g_kusd_rw + time, shown);
+        *reinterpret_cast<volatile u64*>(g_kusd_rw + base) = from;
+        *reinterpret_cast<volatile u64*>(g_kusd_rw + increment) = by;
+        *reinterpret_cast<volatile u8*>(g_kusd_rw + shift) = static_cast<u8>(up);
+    }
+};
+
+// Only the session's host does this: the lock is odd while it writes, and programs wait for that.
 static void update_kusd() {
-    u64 it = interrupt_time_100ns();
-    put_ksystem_time(g_kusd_rw + kusd::InterruptTime, it);
-    put_ksystem_time(g_kusd_rw + kusd::SystemTime, system_time_100ns());
+    static Precise interrupt{kusd::InterruptTime, kusd::BaselineInterruptTimeQpc, kusd::QpcInterruptTimeIncrement, kusd::QpcInterruptTimeIncrementShift};
+    static Precise system{kusd::SystemTime, kusd::BaselineSystemTimeQpc, kusd::QpcSystemTimeIncrement, kusd::QpcSystemTimeIncrementShift};
+    // The clocks and the counter at one time: again when something came between.
+    u64 counter, it, st;
+    for (int i = 0; i < 8; ++i) {
+        counter = performance_counter(), it = interrupt_time_100ns(), st = system_time_100ns();
+        if (performance_counter() - counter <= performance_frequency() / 500'000) break;
+    }
+    auto* lock = reinterpret_cast<u64*>(g_kusd_rw + kusd::TimeUpdateLock);
+    const u64 was = *lock;
+    __atomic_store_n(lock, was + 1, __ATOMIC_RELAXED);
+    __atomic_thread_fence(__ATOMIC_RELEASE);
+    interrupt.put(it, counter);
+    system.put(st, counter);
+    __atomic_store_n(lock, was + 2, __ATOMIC_RELEASE);
     // TickCount counts 15.625 ms ticks; TickCountMultiplier scales them to milliseconds.
     u64 ticks = it / 156250;
     put_ksystem_time(g_kusd_rw + kusd::TickCount, ticks);
@@ -194,6 +229,9 @@ static void setup_kusd() {
     // DbgMultiSessionSku. Without it the User Manager service waits for something that never comes, and after 300 s it ends itself.
     *reinterpret_cast<u32*>(k + kusd::SharedDataFlags) = 0x100;
     *reinterpret_cast<u32*>(k + kusd::ActiveConsoleId) = 1;
+    // NXSupportPolicy 2, OptIn, as Windows has it: data execution prevention for the programs that say NX_COMPAT. With 0, AlwaysOff,
+    // a 32-bit program without NX_COMPAT made its ProcessExecuteFlags permanent as it started (tests/guest/dep).
+    k[kusd::MitigationPolicies] = 2;
     // Spin-wait backoff divides by this; Windows measures it at boot.
     *reinterpret_cast<u16*>(k + kusd::CyclesPerYield) = 10;
     *reinterpret_cast<u32*>(k + kusd::NumberOfPhysicalPages) =
@@ -210,7 +248,7 @@ static void setup_kusd() {
     *reinterpret_cast<u32*>(k + kusd::ActiveProcessorCount) = g_config.cpus;
     k[kusd::ActiveGroupCount] = 1;
     *reinterpret_cast<u16*>(k + kusd::UnparkedProcessorCount) = static_cast<u16>(g_config.cpus);
-    update_kusd();
+    for (int i = 0; i < 1000 && !__atomic_load_n(reinterpret_cast<u64*>(k + kusd::TimeUpdateLock), __ATOMIC_ACQUIRE); ++i) usleep(1000);  // the host's first
     std::thread([] {
         for (;; sleep(60)) update_timezone();  // daylight saving time may begin or end
     }).detach();
@@ -689,6 +727,11 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
         auto other = open_image_section(dos_to_nt(spec.image), s);
         if (other && other->img.machine == IMAGE_FILE_MACHINE_AMD64) exe = other;
         else g_ec = false;
+    }
+    // .NET code for any processor is ours, unless whoever starts it names another: start /machine amd64, or x86.
+    if (exe && exe->img.il_only && !exe->img.prefers_x86) {
+        if (spec.machine == IMAGE_FILE_MACHINE_AMD64 && x64_allowed()) g_ec = true;
+        if (spec.machine == IMAGE_FILE_MACHINE_I386 && x86_allowed()) exe->img.prefers_x86 = true;
     }
 #endif
     if (exe && x86_allowed()) g_wow = exe->img.x86();

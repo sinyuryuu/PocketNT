@@ -171,7 +171,7 @@ jobs:
           - {cpu: x64, computer: ubuntu-24.04, number: 9, images: --x64}
     name: windows (${{ matrix.cpu }})
     runs-on: ${{ matrix.computer }}
-    timeout-minutes: 40
+    timeout-minutes: 75
     env:
       PNT_DIR: ${{ github.workspace }}/pnt
       POCKETNT_REQUIRE_ARM64EC: 1
@@ -249,12 +249,12 @@ jobs:
         if: ${{ !cancelled() && matrix.cpu == 'arm64' }}
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority
-          OLD_CPU=1 ./scripts/test_local.sh
+          OLD_CPU=1 GPU=llvmpipe ./scripts/test_local.sh
       - name: As on Linux 4.14
         if: ${{ !cancelled() && matrix.cpu == 'arm64' }}
         run: |
           sudo prlimit --pid $$ --nice=40  # as Android: a process may take back a lower priority
-          OLD_LINUX=1 ./scripts/test_local.sh
+          OLD_LINUX=1 GPU=llvmpipe ./scripts/test_local.sh
 
   # No checkout, no root, no setting changed: only the archive and what docs/linux.md says.
   linux:

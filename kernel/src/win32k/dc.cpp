@@ -411,6 +411,7 @@ NTSYS(NtGdiSaveDC) {
     v.font = d->font;
     std::memcpy(v.world, d->world, sizeof v.world);
     v.dir = d->dir;
+    v.path = d->path;
     d->saved.push_back(std::move(v));
     return d->saved.size();
 }
@@ -432,6 +433,7 @@ NTSYS(NtGdiRestoreDC) {
     d->font = v.font;
     std::memcpy(d->world, v.world, sizeof v.world);
     d->dir = v.dir;
+    d->path = std::move(v.path);
     if (d->memory && v.bitmap != d->bitmap)
         if (auto b = gdi_get_as<Bitmap>(v.bitmap, GDI_BITMAP)) {
             d->bitmap = v.bitmap;

@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <set>
 #include <map>
 #include <mutex>
@@ -68,6 +69,7 @@ File::~File() {
         journal(host_path, kDeleted);
         if ((directory && !link ? rmdir(host_path.c_str()) : unlink(host_path.c_str())) != 0)
             PN_TRACE("    %s stays: %s", host_path.c_str(), std::strerror(errno));
+        else if (!directory) image_deleted(host_path);
     }
 }
 
@@ -118,11 +120,27 @@ static std::string base_name(const std::string& p) {
 constexpr char kAttributes[] = "user.nt.attributes";
 constexpr u32 kKeptAttributes = 0x1 | 0x2 | 0x4 | 0x20 | 0x100 | 0x2000;  // read-only, hidden, system, archive, temporary, not indexed
 
+// The file systems that keep none. The folders of a Mac are in there: each question goes to the Mac and back, and takes as long as the one
+// for everything else that a listing says of a file.
+static std::atomic<dev_t> g_without[8];
+
+static bool kept_attributes(const struct stat& sb, const std::string& path, u32& a) {
+    const bool known = !S_ISLNK(sb.st_mode) && sb.st_dev;  // of a link this is the file system that it is in, not that of the file
+    if (known)
+        for (const auto& w : g_without)
+            if (w.load(std::memory_order_relaxed) == sb.st_dev) return false;
+    if (getxattr(path.c_str(), kAttributes, &a, sizeof a) == sizeof a) return true;
+    if (known && errno == EOPNOTSUPP)
+        for (auto& w : g_without)
+            if (dev_t none = 0; w.compare_exchange_strong(none, sb.st_dev) || none == sb.st_dev) break;
+    return false;
+}
+
 static u32 attributes_of(const struct stat& sb, const std::string& path) {
     if (Link link; S_ISLNK(sb.st_mode) && read_link(path, link)) return FILE_ATTRIBUTE_REPARSE_POINT | (link.directory ? FILE_ATTRIBUTE_DIRECTORY : FILE_ATTRIBUTE_ARCHIVE);
     const u32 type = S_ISDIR(sb.st_mode) ? FILE_ATTRIBUTE_DIRECTORY : 0;
     u32 a = 0;
-    if (getxattr(path.c_str(), kAttributes, &a, sizeof a) == sizeof a) a |= type;
+    if (kept_attributes(sb, path, a)) a |= type;
     else {
         a = type ? type : FILE_ATTRIBUTE_ARCHIVE;
         std::string name = base_name(path);
@@ -181,7 +199,8 @@ NTSTATUS errno_status(int e) {
         case ENOTDIR: return st::OBJECT_PATH_NOT_FOUND;
         case EEXIST: return st::OBJECT_NAME_COLLISION;
         case EACCES:
-        case EPERM: return st::ACCESS_DENIED;
+        case EPERM:
+        case EBADF: return st::ACCESS_DENIED;  // the last: read through a handle that only writes, or the other way round
         case EISDIR: return st::FILE_IS_A_DIRECTORY;
         case ENOTEMPTY: return st::DIRECTORY_NOT_EMPTY;
         case EXDEV: return st::NOT_SAME_DEVICE;  // to another drive: programs copy it then
@@ -243,6 +262,9 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         else if (d == u"DEVICEAPI\\CMNOTIFY") attach_endpoint(*(f = make_fd_file(-1, false, Device::CmNotify)), -1);
         // ... and for lists of them (DevGetObjects).
         else if (d == u"DEVICEAPI\\DEV\\QUERY") attach_endpoint(*(f = make_fd_file(-1, false, Device::DevQuery)), -1);
+        // What drivers say of themselves through WMI: nobody has anything to say. The WMI service takes "not found" from opening it for an
+        // answer, and then reads what nobody wrote.
+        else if (d == u"WMIDATADEVICE" || d == u"WMIADMINDEVICE") f = make_fd_file(-1, false, Device::Wmi);
         else if (d == u"PCWDRV") attach_endpoint(*(f = make_fd_file(-1, false, Device::Pcw)), -1);
         // The kernel crypto driver: bcryptprimitives seeds its generator from it.
         else if (d == u"CNG") f = make_fd_file(-1, false, Device::Random);
@@ -361,6 +383,11 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         return s;
     }
     if (replaces) {
+        if (file_has_section(fd)) {
+            PN_TRACE("    open %s: mapped, so it is not emptied", narrow(path).c_str());
+            ::close(fd);
+            return st::USER_MAPPED_FILE;
+        }
         if (ftruncate(fd, 0) != 0) {
             ::close(fd);
             return errno_status(errno);
@@ -486,8 +513,9 @@ NTSYS(NtWriteFile) {
     NTSTATUS s;
     auto f = file_of(c.arg(0), s);
     if (!f) return s;
-    u64 buf = c.arg(5);
+    static char nothing;
     u32 len = c.arg32(6);
+    u64 buf = len ? c.arg(5) : reinterpret_cast<u64>(&nothing);  // Windows does not look at the address of no bytes, Linux does
     u64 off_ptr = c.arg(7);
     ssize_t n;
     if (f->dev == Device::Afd) return afd_read_write(c, f, true);
@@ -867,6 +895,12 @@ static NTSTATUS another_name(const std::string& from, const std::string& to) {
     return st::SUCCESS;
 }
 
+// What the handle allows, not its file: a copy may be for less, and the host's own stdout has no rights of its own.
+static bool may_write_data(u64 handle) {
+    HandleEntry e;
+    return handles().entry(handle, e) && (file_rights(e.access) & 0x2);  // FILE_WRITE_DATA
+}
+
 NTSYS(NtSetInformationFile) {
     NTSTATUS s;
     auto f = file_of(c.arg(0), s);
@@ -936,23 +970,33 @@ NTSYS(NtSetInformationFile) {
         case 19: {  // FileAllocationInformation: a smaller size cuts the file. CreateFile sets 0 for TRUNCATE_EXISTING
             if (f->dev != Device::Disk) break;
             if (c.arg32(3) < 8) return st::INFO_LENGTH_MISMATCH;
-            if (!(file_rights(f->access) & 0x2)) return st::ACCESS_DENIED;  // FILE_WRITE_DATA
+            if (!may_write_data(c.arg(0))) return st::ACCESS_DENIED;
             const i64 size = *gp<i64>(buf);
             if (f->directory || size < 0) return st::INVALID_PARAMETER;
             struct stat sb;
             if (fstat(f->fd, &sb) != 0) return errno_status(errno);
             if (size >= sb.st_size) break;
-            if (file_has_section(f->fd)) return 0xC0000243;  // STATUS_USER_MAPPED_FILE
+            if (file_has_section(f->fd)) return st::USER_MAPPED_FILE;
             const i64 end = std::min<i64>(align_up(size, 4096), sb.st_size);  // whole clusters stay, but the file never grows
             if (ftruncate(f->fd, end) != 0) return errno_status(errno);
             f->changed = true;
             break;
         }
-        case 20:   // FileEndOfFileInformation
-            PN_TRACE("    %s: end at %lld", f->host_path.c_str(), (long long)*gp<int64_t>(buf));
-            if (ftruncate(f->fd, *gp<int64_t>(buf)) != 0) return errno_status(errno);
+        case 20: {  // FileEndOfFileInformation
+            if (c.arg32(3) < 8) return st::INFO_LENGTH_MISMATCH;
+            const i64 size = *gp<i64>(buf);
+            PN_TRACE("    %s: end at %lld", f->host_path.c_str(), (long long)size);
+            if (f->dev == Device::Disk) {
+                if (!may_write_data(c.arg(0))) return st::ACCESS_DENIED;
+                if (f->directory || size < 0) return st::INVALID_PARAMETER;
+                struct stat sb;
+                if (fstat(f->fd, &sb) != 0) return errno_status(errno);
+                if (size < sb.st_size && file_has_section(f->fd)) return st::USER_MAPPED_FILE;  // a view would lose what it shows
+            }
+            if (ftruncate(f->fd, size) != 0) return errno_status(errno);
             f->changed = true;
             break;
+        }
         case 10:
         case 65:    // FileRenameInformation(Ex)
         case 11:
@@ -1072,7 +1116,7 @@ NTSYS(NtQueryVolumeInformationFile) {
         case 1: {  // FileFsVolumeInformation
             const Volume* v = volume_of(f->host_path);
             const auto disc = v && v->optical ? disc_info() : std::nullopt;
-            std::u16string label = disc ? disc->label : v ? v->label : u"";
+            std::u16string label = disc ? disc->label : v ? v->label_now() : u"";
             n = 0x12 + static_cast<u32>(label.size() * 2);
             if (len < 0x12) return st::INFO_LENGTH_MISMATCH;
             std::memset(gp<void>(buf), 0, std::min(len, n));
@@ -1337,6 +1381,7 @@ NTSYS(NtDeleteFile) {
     if (!rp.exists && !rp.link) return st::OBJECT_NAME_NOT_FOUND;
     journal(rp.host, kDeleted);
     if (unlink(rp.host.c_str()) != 0 && rmdir(rp.host.c_str()) != 0) return errno_status(errno);
+    image_deleted(rp.host);
     return st::SUCCESS;
 }
 
@@ -1457,6 +1502,7 @@ NTSYS(NtDeviceIoControlFile) {
         return s;
     }
     if (f->dev == Device::Filters) return st::NO_MORE_ENTRIES;
+    if (f->dev == Device::Wmi) return 0xC0000295;  // STATUS_WMI_GUID_NOT_FOUND
     if (f->dev == Device::Mount) {
         u64 info = 0;
         s = mount_ioctl(c.arg32(5), c.arg(6), c.arg32(7), c.arg(8), c.arg32(9), info);
@@ -1686,6 +1732,9 @@ NTSYS(NtFsControlFile) {
     }
     if (!f->host_path.empty()) {
         switch (c.arg32(5)) {
+        case 0x90028:  // FSCTL_IS_VOLUME_MOUNTED, of any file on it: ntdll asks each time for the current directory on a drive that can be taken out
+            complete_io(c, c.arg(1), c.arg(4), st::SUCCESS, 0);
+            return st::SUCCESS;
         case 0x900EB: return file_usn(c, f);  // FSCTL_READ_FILE_USN_DATA
         case 0x9003C:  // FSCTL_GET_COMPRESSION: COMPRESSION_FORMAT_NONE
             if (c.arg32(9) < 2) return st::INFO_LENGTH_MISMATCH;
@@ -1806,7 +1855,14 @@ NTSYS(NtSetEaFile) { return 0xC00000BB; }
 // Without the replacement, keep the same decoder availability as the stock build.
 static bool decoder_image_allowed(std::u16string_view path, const std::string& host) {
     if (host.ends_with("/pntvideo.dll") || host.ends_with("/pntvideo64.dll")) return true;
+    // pntmpeg.dll is the kernel's alias of the inbox DTV-DVD/MPEG decoder.
+    if (path.ends_with(u"\\PNTMPEG.DLL")) return true;
     return !path.ends_with(u"\\SYSTEM32\\MSMPEG2VDEC.DLL");
+}
+
+// What a file has to be opened for, to be mapped with this protection: FILE_READ_DATA, FILE_WRITE_DATA, FILE_EXECUTE.
+static u32 mapping_needs(u32 prot) {
+    return (prot & 0xEE ? 0x1 : 0) | (prot & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE) ? 0x2 : 0) | (prot & 0xF0 ? 0x20 : 0);
 }
 
 static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u64 size_ptr, u32 prot,
@@ -1816,6 +1872,7 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
         NTSTATUS s;
         auto f = file_of(file_handle, s);
         if (!f) return s;
+        if (mapping_needs(prot) & ~file_rights(f->access)) return st::ACCESS_DENIED;
         if (!disc_fill(f->host_path)) return 0xC0000006 /* STATUS_IN_PAGE_ERROR */;
         sec = std::make_shared<Section>();
         sec->image = true;
@@ -1852,6 +1909,7 @@ static NTSTATUS create_section(Call& c, u64 handle_out, u32 access, u64 attrs, u
             NTSTATUS s;
             auto f = file_of(file_handle, s);
             if (!f) return s;
+            if (mapping_needs(prot) & ~file_rights(f->access)) return st::ACCESS_DENIED;
             if (!disc_fill(f->host_path)) return 0xC0000006 /* STATUS_IN_PAGE_ERROR */;
             struct stat sb;
             if (fstat(f->fd, &sb) != 0) return errno_status(errno);

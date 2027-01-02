@@ -28,6 +28,31 @@ static DWORD WINAPI watch(void*) {
     return 0;
 }
 
+static LONGLONG interrupt_time() {
+    ULONGLONG t;
+    QueryInterruptTimePrecise(&t);
+    return t;
+}
+static LONGLONG precise_time() { return file_time(GetSystemTimePreciseAsFileTime); }
+
+// A precise time is a new one each time that somebody asks a little later, not only when Windows' clock ticks.
+static void precise(const char* name, LONGLONG (*get)()) {
+    LARGE_INTEGER f;
+    QueryPerformanceFrequency(&f);
+    int same = 0, back = 0, apart = 0;
+    const LONGLONG c0 = counter(), t0 = get();
+    for (LONGLONG c = c0, last = t0; c - c0 < f.QuadPart / 4;) {
+        const LONGLONG until = c + f.QuadPart / 100000;  // 10 us
+        while ((c = counter()) < until) {}
+        const LONGLONG t = get(), after = counter();
+        same += t == last, back += t < last, last = t;
+        if (after - c > f.QuadPart / 20000) continue;  // something came between
+        const double by = double(t - t0) / 1e7 - double(c - c0) / f.QuadPart;
+        apart += by > 0.0002 || by < -0.0002;
+    }
+    printf("the precise %s time: %s, %s, %s\n", name, same ? "the same again" : "new each time", back ? "goes back" : "never back", apart ? "leaves the counter" : "as the counter");
+}
+
 static volatile LONG g_woke;
 static DWORD WINAPI sleeper(void*) {
     SleepEx(INFINITE, TRUE);  // .NET's thread for timers does this in a loop
@@ -56,6 +81,8 @@ int main(int argc, char**) {
            near_to(t, c, 0.06) ? "agree" : "differ");
     printf("precise and coarse: %s, %s\n", near_to(double(file_time(GetSystemTimePreciseAsFileTime) - file_time(GetSystemTimeAsFileTime)) / 1e7, 0, 0.1) ? "near" : "apart",
            near_to((double(i1) - double(i2)) / 1e7, 0, 0.1) ? "near" : "apart");
+    precise("system", precise_time);
+    precise("interrupt", interrupt_time);
     HANDLE h[4];
     for (auto& x : h) x = CreateThread(nullptr, 0, watch, nullptr, 0, nullptr);
     WaitForMultipleObjects(4, h, TRUE, INFINITE);

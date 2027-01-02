@@ -11,10 +11,16 @@
 
 namespace pn {
 
+u64 allocate_luid() {
+    static std::atomic<u64> next{0x10000};
+    return (static_cast<u64>(getpid()) << 24) + next++;
+}
+
 const char* type_name(ObjType t) {
     static const char* names[] = {"File", "Directory", "SymbolicLink", "Event", "Mutant", "Semaphore", "Timer",
                                   "Section", "Key", "Process", "Thread", "Token", "IoCompletion", "KeyedEvent",
-                                  "TpWorkerFactory", "Job", "ALPC Port", "WaitCompletionPacket", "DxgkSharedResource", "Driver", "DebugObject", "Other"};
+                                  "TpWorkerFactory", "Job", "ALPC Port", "WaitCompletionPacket", "DxgkSharedResource", "Driver", "DebugObject", "Other", "Composition"};
+    static_assert(sizeof(names) / sizeof(names[0]) == kObjTypes, "object type names and handle counters must cover the same types");
     return names[static_cast<int>(t)];
 }
 
@@ -242,6 +248,22 @@ u32 Process::status() const {
     // Our own children report through their control socket, with what else the parent has to know.
     if (exit_status != st::PENDING || !cell || ctl >= 0) return exit_status;
     return cell->exit_status;
+}
+
+u32 Thread::status() const {
+    if (cell) {
+        ke::Guard g;
+        if (cell->state) return cell->exit_status;
+    }
+    if (remote && remote->signaled(nullptr)) return remote->status();
+    return exited ? exit_status : st::PENDING;
+}
+
+bool Thread::signaled(Thread*) const {
+    if (exited || (remote && remote->signaled(nullptr))) return true;
+    if (!cell) return false;
+    ke::Guard g;
+    return cell->state;
 }
 
 bool Event::get() const { return cell ? cell->state : local; }

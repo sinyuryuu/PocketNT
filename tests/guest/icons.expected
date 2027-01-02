@@ -7,4 +7,9 @@ a cursor: done, nothing stays
 drawn: done, nothing stays
 the icon: 48x48
 loaded ones are icons: 3 of 3, a copied cursor: 0
+pointer 32512: 1, in colour yes, square yes, something in it yes, points at a corner yes
+pointer 32513: 1, in colour no, square yes, something in it yes, points at a corner no
+pointer 32514: 1, in colour yes, square yes, something in it yes, points at a corner no
+pointer 32646: 1, in colour yes, square yes, something in it yes, points at a corner no
+pointer 32649: 1, in colour yes, square yes, something in it yes, points at a corner no
 [exit 0]

@@ -261,13 +261,13 @@ final class Kernel {
             cmd.add("--drive");
             cmd.add("D=" + WindowsFiles.storage() + "=" + ctx.getString(R.string.phone));
             given.put("D", WindowsFiles.storage());
-            for (Cards.Card c : Cards.all(ctx)) {
-                cmd.add("--drive");
-                cmd.add(c.letter + "=" + c.folder + "=" + c.label);
-                given.put(String.valueOf(c.letter), c.folder);
+            for (Map.Entry<Character, File> c : Cards.folders(ctx).entrySet()) {
+                cmd.add("--card");
+                cmd.add(c.getKey() + "=" + c.getValue());
             }
         }
         drives = given;
+        cardsChanged();
         if (usbBridge != null && usbBridge.running()) {
             cmd.add("--usb-drive");
             cmd.add("E=" + usbBridge.socketName());
@@ -392,6 +392,15 @@ final class Kernel {
         return (seen == 0 ? "no desktop seen" : "desktop after " + (seen - began) / 100 / 10.0 + " s")
                 + (exit != null ? ", ended with " + exit : running() ? ", runs" : ", was ended")
                 + (Gpu.unfit() ? ", without the GPU" : "");
+    }
+
+    /** Android has mounted a card or a USB drive, or one is gone. */
+    void cardsChanged() {
+        if (!hasDriveD()) return;  // no access to files when the session started, so no drives for cards
+        Cards.folders(ctx);
+        Map<String, File> now = new TreeMap<>(drives);
+        for (Cards.Card c : Cards.all(ctx)) now.put(String.valueOf(c.letter), c.folder);
+        drives = now;
     }
 
     /** Whether the running session has the phone's storage as drive D:. */

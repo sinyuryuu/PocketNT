@@ -3,6 +3,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/uio.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -600,6 +601,16 @@ bool AddressSpace::make_private(u64 start, u64 end) {
     return true;
 }
 
+// Whether a page of an image has been written to: then it is no page of the image's file any more. An image that is not shared
+// was written here as a whole, and there it cannot be told.
+static bool page_written(u64 page) {
+    static const int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+    u64 entry;
+    if (fd < 0 || pread64(fd, &entry, sizeof entry, static_cast<off64_t>(page / kPage * sizeof entry)) != sizeof entry) return false;
+    constexpr u64 kPresent = 1ull << 63, kSwapped = 1ull << 62, kOfFile = 1ull << 61;
+    return entry & (kPresent | kSwapped) && !(entry & kOfFile);
+}
+
 NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot, bool image_cow) {
     prot = without_targets(prot);
     if (!valid_protection(prot)) return st::INVALID_PAGE_PROTECTION;
@@ -612,6 +623,9 @@ NTSTATUS AddressSpace::protect(u64& base, u64& size, u32 prot, u32& old_prot, bo
     if (it->second.end <= start) return st::CONFLICTING_ADDRESSES;
     u64 ab = it->second.alloc_base;
     old_prot = it->second.prot;
+    // Windows has it as PAGE_READWRITE once it is the program's own copy. Chromium ends when what it wrote to is anything else.
+    if (!it->second.image_cow && it->second.type == MEM_IMAGE && (old_prot & 0xFF) == PAGE_WRITECOPY && page_written(start))
+        old_prot = (old_prot & ~0xFFu) | PAGE_READWRITE;
     for (auto j = it; j != regions_.end() && j->first < end; ++j) {
         if (j->second.alloc_base != ab || j->second.state != MEM_COMMIT) return st::NOT_COMMITTED;
     }

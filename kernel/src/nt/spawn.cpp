@@ -287,6 +287,9 @@ static bool old_program_handler(NTSTATUS why, std::u16string& image_nt, const st
 //  ThreadObjectAttributes, ProcessFlags, ThreadFlags, ProcessParameters, CreateInfo, AttributeList)
 NTSYS(NtCreateUserProcess) {
     u32 paccess = c.arg32(2), taccess = c.arg32(3);
+    // MAXIMUM_ALLOWED is a request, not a granted right. WOW64's suspend helper checks the granted thread rights.
+    if (paccess & 0x02000000) paccess = 0x1FFFFF;
+    if (taccess & 0x02000000) taccess = 0x1FFFFF;
     u32 pflags = c.arg32(6), tflags = c.arg32(7);
     u64 pp = c.arg(8), ci = c.arg(9), al = c.arg(10);
     if (!pp) return st::INVALID_PARAMETER;

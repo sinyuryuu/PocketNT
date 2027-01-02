@@ -42,6 +42,7 @@ const char* const kNot = "onedrivesetup.exe";
 const char* const kParts[] = {
     "Windows/Cursors", "Windows/Fonts", "Windows/Globalization", "Windows/Registration", "Windows/Branding",
     "Windows/ShellComponents", "Windows/ShellExperiences", "Windows/SystemResources", "Windows/Web",
+    "Windows/ImmersiveControlPanel", "Windows/SystemApps/Microsoft.UI.Xaml.CBS_8wekyb3d8bbwe",
     "Windows/resources", "Windows/en-US", "Windows/{lang}", "Windows/explorer.exe", "Windows/notepad.exe",
     "Windows/regedit.exe", "Windows/WindowsShell.Manifest", "Windows/System32/en-US", "Windows/System32/{lang}",
     "Windows/System32/drivers/etc", "Windows/System32/WinMetadata", "Windows/System32/spool/drivers/color",
@@ -54,12 +55,13 @@ const char* const kParts[] = {
     // Windows' own files are signed by lists of them, and here is where to look one up.
     "Windows/System32/CatRoot", "Windows/System32/catroot2",
     // The rest of Windows that is not in its directory, above all OLE DB and ADO, by which programs reach their data.
-    "Program Files/Common Files",
+    "Program Files/Common Files", "ProgramData/Microsoft/User Account Pictures",
     // The registry and the Start menu.
     "Windows/System32/config/SYSTEM", "Windows/System32/config/SOFTWARE", "Windows/System32/config/DEFAULT",
     "Windows/System32/config/SAM", "Windows/System32/config/SECURITY",
     // Installers ask the Windows Update Agent whether Windows waits for a restart. It ends the program if these are missing.
     "Windows/UUS/uusp.json", "Windows/UUS/{cpu}/UusBrain.dll", "Windows/UUS/{cpu}/wuapicore.dll", "Windows/UUS/{cpu}/wupscore.dll",
+    "Windows/UUS/{cpu}/usosvcimpl.dll", "Windows/UUS/{cpu}/updatepolicycore.dll",
     "Windows/UUS/{cpu}/wutrust.dll", "Windows/UUS/{cpu}/en-US/wuapicore.dll.mui", "Windows/UUS/{cpu}/{lang}/wuapicore.dll.mui",
     "ProgramData/Microsoft/Windows/Start Menu"};
 // Text that is spoken: the libraries and the voices of the edition's language. What Windows needs to understand speech stays out.

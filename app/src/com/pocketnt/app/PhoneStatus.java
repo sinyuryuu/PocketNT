@@ -129,10 +129,16 @@ final class PhoneStatus {
     private int brightness() {
         if (ownBrightness > 0) return ownBrightness;
         int raw = Settings.System.getInt(app.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS, 128), most = 255;
-        try {  // some phones count further
-            int id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
-            if (id != 0) most = Math.max(most, Resources.getSystem().getInteger(id));
-        } catch (Resources.NotFoundException ignored) {
+        // Some phones count further. Others say so, but tell apps 1 to 255 as all did before: full was 40 percent there. So their
+        // number counts from when it was seen above 255 once.
+        android.content.SharedPreferences kept = app.getSharedPreferences("app", Context.MODE_PRIVATE);
+        if (raw > 255 && !kept.getBoolean("fine brightness", false)) kept.edit().putBoolean("fine brightness", true).apply();
+        if (raw > 255 || kept.getBoolean("fine brightness", false)) {
+            try {
+                int id = Resources.getSystem().getIdentifier("config_screenBrightnessSettingMaximum", "integer", "android");
+                if (id != 0) most = Math.max(most, Resources.getSystem().getInteger(id));
+            } catch (Resources.NotFoundException ignored) {
+            }
         }
         double v = Math.max(0.0, Math.min(1.0, raw / (double) Math.max(most, raw))) * 12.0;
         double g = v <= 1.0 ? R * Math.sqrt(v) : A * Math.log(v - B) + C;

@@ -43,8 +43,8 @@ final class MouseDock extends View {
     private float gripX, gripY;            // on the screen, when the finger was last seen
 
     private boolean onWheel;
-    private boolean wheelScrolling;
-    private float wheelStartY, wheelCurY, wheelLastY;
+    private boolean wheelScrolling, wheelAcross;  // across: it turns sideways
+    private float wheelDownX, wheelDownY, wheelStartY, wheelCurY, wheelLastY;  // the last three along the way it turns
     private long wheelLastEventAt, wheelLastMoveAt, wheelLastTickAt;
     private float wheelVelEma, wheelOffset;
 
@@ -238,7 +238,7 @@ final class MouseDock extends View {
                 float x = e.getX(), y = e.getY();
                 if (leftRect.contains(x, y)) pressButton(1, x, y);
                 else if (rightRect.contains(x, y)) pressButton(2, x, y);
-                else if (wheelRect.contains(x, y)) pressWheel(y);
+                else if (wheelRect.contains(x, y)) pressWheel(x, y);
                 else if (keysRect.contains(x, y)) {
                     onKeys = true;
                     invalidate();
@@ -268,7 +268,7 @@ final class MouseDock extends View {
                 if (index < 0) return true;
                 float x = e.getX(index), y = e.getY(index);
                 if (buttonBit != 0) moveButton(x, y);
-                else if (onWheel) moveWheel(y);
+                else if (onWheel) moveWheel(x, y);
                 return true;
             }
             case MotionEvent.ACTION_POINTER_UP:
@@ -313,26 +313,31 @@ final class MouseDock extends View {
         if (dx != 0 || dy != 0) panel.mouseDrag(dx, dy);
     }
 
-    private void pressWheel(float y) {
+    private void pressWheel(float x, float y) {
         onWheel = true;
         wheelScrolling = false;
-        wheelStartY = wheelCurY = wheelLastY = y;
+        wheelAcross = false;
+        wheelDownX = x;
+        wheelDownY = wheelStartY = wheelCurY = wheelLastY = y;
         long now = SystemClock.uptimeMillis();
         wheelLastEventAt = wheelLastMoveAt = wheelLastTickAt = now;
         wheelVelEma = 0;
         invalidate();
     }
 
-    private void moveWheel(float y) {
-        float dy = y - wheelLastY;
-        wheelCurY = y;
+    private void moveWheel(float fingerX, float fingerY) {
         long now = SystemClock.uptimeMillis();
         if (!wheelScrolling) {
-            if (Math.abs(y - wheelStartY) < dp(4)) return;
+            float across = Math.abs(fingerX - wheelDownX), along = Math.abs(fingerY - wheelDownY);
+            if (Math.max(across, along) < dp(4)) return;
+            wheelAcross = across > along;
+            if (wheelAcross) wheelStartY = wheelLastY = wheelDownX;
             wheelScrolling = true;
             wheelLastTickAt = now;
             postOnAnimation(wheelAuto);
         }
+        float y = wheelAcross ? fingerX : fingerY, dy = y - wheelLastY;
+        wheelCurY = y;
         long gap = now - wheelLastEventAt;
         wheelLastEventAt = now;
         if (gap > 90) wheelVelEma = 0;
@@ -344,8 +349,8 @@ final class MouseDock extends View {
         }
         wheelLastY = y;
         wheelOffset += dy;
-        float dirGain = dy > 0 ? 1.45f : 1f;
-        panel.dockWheel(dy * 2.2f * dirGain * wheelAccel(wheelVelEma));
+        float dirGain = dy > 0 && !wheelAcross ? 1.45f : 1f;
+        panel.dockWheel(dy * 2.2f * dirGain * wheelAccel(wheelVelEma), wheelAcross);
         invalidate();
     }
 
@@ -364,7 +369,7 @@ final class MouseDock extends View {
             float speed = 110 + excess * 9;  // dp a second
             float step = (float) Math.signum(offsetDp) * speed * dt;
             wheelOffset = (wheelOffset + step * density) % dp(24);
-            panel.dockWheel(step * density);
+            panel.dockWheel(step * density, wheelAcross);
             invalidate();
         }
         postOnAnimation(wheelAuto);

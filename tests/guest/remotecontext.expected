@@ -1,0 +1,15 @@
+created suspended child: 1
+granted thread rights: 1
+initial remote context: 1
+remote integer round trip: 1
+restore remote integers: 1
+hold child at entry: 1
+remote suspend and resume: 1
+live remote entry context: 1
+created remote thread: 1
+remote thread completion: 1
+target remains alive: 1
+exit 259 still signals: 1
+remote create needs rights: 1
+child continues and exits: 1
+[exit 0]

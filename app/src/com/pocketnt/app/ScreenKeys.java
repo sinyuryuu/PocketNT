@@ -22,7 +22,7 @@ import java.util.function.Supplier;
  * which, and puts each where it is wanted. A key is down for as long as a finger is on it, several at once.
  */
 final class ScreenKeys {
-    private static final int[] SIZES = {48, 60, 76};
+    private static final int[] SIZES = {48, 60, 76, 96, 120};
     private static final float SEE_THROUGH = .65f;
     private static final int REPEAT_AFTER_MS = 500, REPEAT_MS = 40;
     private static final String PREF_GAMEPAD = "virtual gamepad shown";

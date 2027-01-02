@@ -19,6 +19,26 @@ type F:\one.txt
 move F:\one.txt C:\t\cards.tmp >nul && type C:\t\cards.tmp
 del C:\t\cards.tmp
 dir /b F:\
+rem One that nobody knew when Windows started (--card): the app puts a link to its folder there.
+call :stick
+ren %at%\cardG\label.new label
+ren %at%\cardG\at.new at
+call :stick
+vol G: | find "Stick" >nul && echo its label
+echo on the stick>G:\one.txt
+md G:\folder
+copy G:\one.txt G:\folder\two.txt >nul
+type %at%\stick\folder\two.txt
+pushd G:\folder && (dir /b & popd)
+for %%f in (G:\ G:\folder) do echo %%f %%~af
+copy G:\folder\two.txt C:\t\cards.tmp >nul && type C:\t\cards.tmp
+del C:\t\cards.tmp
+ren %at%\stick stick.out
+call :stick
+ren %at%\stick.out stick
+exit /b 0
+:stick
+fsutil fsinfo drives | find "G:\" >nul && (echo G: is there) || echo no G:
 exit /b 0
 :list
 fsutil fsinfo drives | find "F:\" >nul && (echo F: is there) || echo no F:

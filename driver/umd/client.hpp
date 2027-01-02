@@ -23,6 +23,7 @@ struct Slice {
 class Client {
 public:
     static Client* get();  // connects; null when there is no GPU process
+    static void unload();  // what is left goes back to the system
 
     // Everything below is under this lock.
     SRWLOCK lock = SRWLOCK_INIT;
@@ -86,7 +87,7 @@ private:
     void reclaim();
     u32 next_size(gpu::ArenaKind kind) const;
     Slice taken(Slice s);
-    void give_back();
+    void give_back(u32 unused);
 
     gpu::Header* header_ = nullptr;
     u8* ring_ = nullptr;

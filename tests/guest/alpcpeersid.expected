@@ -1,0 +1,2 @@
+PASS ALPC primary SID, mismatch, disconnect and peer close
+[exit 0]

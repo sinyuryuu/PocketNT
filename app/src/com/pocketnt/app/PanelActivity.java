@@ -221,6 +221,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
             panel.setZoomable(savedZoom());
             panel.setThreeFingerMenu(savedThreeFingerMenu());
             panel.setFingerDraws(savedFingerDraws());
+            panel.setTouches(savedTouches());
             screenKeys.read();
             panel.post(this::onSize);
         }
@@ -415,7 +416,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
 
     protected static final String PREF_DISPLAY_SCALE = "display_scale_percent";
     protected static final String PREF_SMOOTH_ZOOM = "display_smooth_zoom", PREF_ZOOM = "display_zoom",
-            PREF_THREE_FINGER_MENU = "three_finger_menu", PREF_FINGER_DRAWS = "finger_draws";
+            PREF_THREE_FINGER_MENU = "three_finger_menu", PREF_FINGER_DRAWS = "finger_draws", PREF_TOUCHES = "touches";
     protected static final String PREF_RES_SCALE = "display_res_percent";
     protected static final String PREF_RES_W = "display_res_w";
     protected static final String PREF_RES_H = "display_res_h";
@@ -446,6 +447,11 @@ abstract class PanelActivity extends Activity implements Link.Listener {
     /** Whether a three-finger tap toggles the menu bar. Disabled by default. */
     protected boolean savedFingerDraws() {
         return getSharedPreferences("app", MODE_PRIVATE).getBoolean(PREF_FINGER_DRAWS, false);
+    }
+
+    /** Whether programs get the fingers as touches. Off by default: then a finger is a mouse, and scrolls. */
+    protected boolean savedTouches() {
+        return getSharedPreferences("app", MODE_PRIVATE).getBoolean(PREF_TOUCHES, false);
     }
 
     protected boolean savedThreeFingerMenu() {
@@ -679,6 +685,7 @@ abstract class PanelActivity extends Activity implements Link.Listener {
         panel.setZoomable(savedZoom());
         panel.setThreeFingerMenu(savedThreeFingerMenu());
         panel.setFingerDraws(savedFingerDraws());
+        panel.setTouches(savedTouches());
         frame.addView(panel, new FrameLayout.LayoutParams(-1, -1));
         addExternalBar(frame);
         shortcuts = new LinearLayout(this);

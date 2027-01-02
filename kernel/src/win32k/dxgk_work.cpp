@@ -64,9 +64,13 @@ std::vector<std::shared_ptr<pn::Event>> go_on() {
     std::erase_if(g_contexts, [](auto& w) { return w.expired(); });
     for (bool more = true; more;) {
         more = false;
-        for (auto& weak : g_contexts) {
+        // Prefer ready work in priority-one contexts. Existing work remains
+        // FIFO within each context and a blocked preference never prevents
+        // another context from satisfying the fence it is waiting for.
+        for (i32 priority : {1, 0}) for (auto& weak : g_contexts) {
             auto ctx = weak.lock();
-            while (ctx && !ctx->work.empty()) {
+            if (!ctx || ctx->in_process_priority != priority) continue;
+            while (!ctx->work.empty()) {
                 Work& w = ctx->work.front();
                 if (w.kind == Work::Commands) {
                     if (!w.started && w.start) {

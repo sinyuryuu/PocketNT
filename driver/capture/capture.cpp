@@ -13,7 +13,6 @@
 #include <asyncinfo.h>
 #include <d3d11.h>
 #include <objbase.h>
-#include <shlwapi.h>
 #include <winstring.h>
 
 #include <algorithm>
@@ -709,41 +708,12 @@ Pointer pointer_over(HWND window, const Picture& p) {
     return {c.hCursor, at};
 }
 
-// Windows' own pointers can be without a picture here, as the display draws them: then it is in the file that Windows has it from.
-HCURSOR picture_of(HCURSOR shape) {
-    static constexpr struct { WORD id; const wchar_t* file; } kFiles[] = {
-        {32512, L"aero_arrow.cur"}, {32513, L"beam_r.cur"},    {32514, L"aero_busy.ani"}, {32515, L"cross_r.cur"}, {32516, L"aero_up.cur"},      {32631, L"aero_pen.cur"},
-        {32642, L"aero_nwse.cur"},  {32643, L"aero_nesw.cur"}, {32644, L"aero_ew.cur"},   {32645, L"aero_ns.cur"}, {32646, L"aero_move.cur"},    {32648, L"aero_unavail.cur"},
-        {32649, L"aero_link.cur"},  {32650, L"aero_working.ani"}, {32651, L"aero_helpsel.cur"}};
-    static Lock mu;
-    static HCURSOR last = nullptr, drawn = nullptr;
-    Guard g(mu);
-    if (shape == last) return drawn;
-    HCURSOR found = shape;
-    ICONINFOEXW i{};
-    i.cbSize = sizeof i;
-    if (GetIconInfoExW(shape, &i)) {
-        if (i.hbmColor) DeleteObject(i.hbmColor);
-        if (i.hbmMask) DeleteObject(i.hbmMask);
-        for (auto& f : kFiles)
-            if (f.id == i.wResID && !i.hbmColor && (!i.szModName[0] || StrStrIW(i.szModName, L"user32"))) {
-                wchar_t path[MAX_PATH];
-                const UINT n = GetWindowsDirectoryW(path, MAX_PATH - 40);
-                lstrcpyW(path + n, L"\\Cursors\\");
-                lstrcatW(path, f.file);
-                if (auto c = static_cast<HCURSOR>(LoadImageW(nullptr, path, IMAGE_CURSOR, 0, 0, LR_LOADFROMFILE | LR_DEFAULTSIZE | LR_SHARED))) found = c;
-            }
-    }
-    last = shape;
-    return drawn = found;
-}
-
 // Draws it, and gives back what was there.
 class DrawnPointer {
 public:
     DrawnPointer(Sheet& s, const Pointer& p) : s_(s) {
         ICONINFO i{};
-        const HCURSOR shape = p.shape ? picture_of(p.shape) : nullptr;
+        const HCURSOR shape = p.shape;
         if (!shape || !GetIconInfo(shape, &i)) return;
         BITMAP b{};
         GetObjectW(i.hbmColor ? i.hbmColor : i.hbmMask, sizeof b, &b);

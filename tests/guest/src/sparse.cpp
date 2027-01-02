@@ -70,6 +70,7 @@ int main() {
     printf("its attributes only: set %lu\n", control(a, FSCTL_SET_SPARSE, &on, 1));
     HANDLE d = CreateFileW(L"C:\\t", GENERIC_READ | GENERIC_WRITE, 7, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     printf("a folder: set %lu\n", control(d, FSCTL_SET_SPARSE, &on, 1));
+    printf("the volume is there, asked for a file %lu, a folder %lu\n", control(h, FSCTL_IS_VOLUME_MOUNTED, nullptr, 0), control(d, FSCTL_IS_VOLUME_MOUNTED, nullptr, 0));
     CloseHandle(h);
     CloseHandle(r);
     CloseHandle(a);

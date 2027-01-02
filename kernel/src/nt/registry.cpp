@@ -391,26 +391,35 @@ NTSYS(NtQueryValueKey) {
     std::u16string name = read_ustr(c.arg(1));
     RegistryLock lk;
     const RegValue* v = reg_value(*k->node, name);
-    // Only the inbox AAC class uses the MediaCodec bridge. Other transforms
-    // registered in the same module and custom registrations are untouched.
+    // The AAC class uses the MediaCodec bridge. The MPEG-1/2 decoder classes
+    // in the video module use the kernel's pntmpeg alias; the module's H.264
+    // MFT keeps its original path, which the kernel replaces with pntvideo.
     static constexpr std::u16string_view kAacClass = u"\\CLSID\\{32D186A7-218F-4C75-8876-DD77273A8999}\\INPROCSERVER32";
-    RegValue aac;
+    static constexpr std::u16string_view kDtvClass = u"\\CLSID\\{212690FB-83E5-4526-8FD7-74478B7939CD}\\INPROCSERVER32";
+    static constexpr std::u16string_view kMpegMftClass = u"\\CLSID\\{2D709E52-123F-49B5-9CBC-9AF5CDE28FB9}\\INPROCSERVER32";
+    auto is_class = [&](std::u16string_view suffix) {
+        return k->name.size() > suffix.size() && upcase(k->name.substr(k->name.size() - suffix.size())) == suffix;
+    };
+    const bool aac_class = is_class(kAacClass);
+    const bool mpeg_class = is_class(kDtvClass) || is_class(kMpegMftClass);
+    RegValue media_codec;
     if (name.empty() && v && (v->type == reg::REG_SZ || v->type == reg::REG_EXPAND_SZ) && v->data.size() >= 2 &&
-        v->data.size() <= 256 && !(v->data.size() & 1) &&
-        k->name.size() > kAacClass.size() && upcase(k->name.substr(k->name.size() - kAacClass.size())) == kAacClass && video_available()) {
+        v->data.size() <= 256 && !(v->data.size() & 1) && (aac_class || mpeg_class) &&
+        (mpeg_class || video_available())) {
         std::u16string path(v->data.size() / 2, 0);
         std::memcpy(path.data(), v->data.data(), path.size() * 2);
         if (!path.empty() && !path.back()) path.pop_back();
-        const auto directory = aac_system_directory(upcase(path));
+        const auto directory = aac_class ? aac_system_directory(upcase(path)) : video_system_directory(upcase(path));
         if (!directory.empty()) {
             const bool ec = directory == u"System32" && ec_view();
-            path = u"C:\\Windows\\" + std::u16string(directory) + (ec ? u"\\pntvideo64.dll" : u"\\pntvideo.dll");
+            path = u"C:\\Windows\\" + std::u16string(directory) +
+                   (mpeg_class ? u"\\pntmpeg.dll" : ec ? u"\\pntvideo64.dll" : u"\\pntvideo.dll");
             ResolvedPath replacement;
             if (nt_success(resolve_nt_path(path, replacement)) && replacement.exists) {
-                aac = *v;
-                aac.data.resize((path.size() + 1) * 2);
-                std::memcpy(aac.data.data(), path.c_str(), aac.data.size());
-                v = &aac;
+                media_codec = *v;
+                media_codec.data.resize((path.size() + 1) * 2);
+                std::memcpy(media_codec.data.data(), path.c_str(), media_codec.data.size());
+                v = &media_codec;
             }
         }
     }

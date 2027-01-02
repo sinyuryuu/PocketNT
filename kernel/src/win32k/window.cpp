@@ -641,10 +641,12 @@ NTSYS(NtUserCreateWindowEx) {
     }
     w->f<u64>(wnd::actctx) = c.arg(16);  // the one that is active now
     if (c.arg32(0) & 0x80000000u) w->f<u8>(wnd::state + 3) |= 0x20;
-    // Overlapped windows always have a caption; captioned windows clip their siblings.
-    if (!(style & (WS_CHILD | WS_POPUP))) style |= WS_CAPTION | WS_CLIPSIBLINGS;
-    if ((style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) || (exstyle & WS_EX_DLGMODALFRAME))
-        exstyle |= WS_EX_WINDOWEDGE;
+    const u32 edge = (style & WS_CAPTION) == WS_CAPTION || (style & WS_THICKFRAME) || (exstyle & WS_EX_DLGMODALFRAME) ? WS_EX_WINDOWEDGE : 0;
+    const u32 asked = style, asked_ex = exstyle | edge;  // what a hook and the window are told
+    // Overlapped windows always have a caption. What is no child clips its siblings.
+    if (!(style & (WS_CHILD | WS_POPUP))) style |= WS_CAPTION;
+    if ((style & (WS_CHILD | WS_POPUP)) != WS_CHILD) style |= WS_CLIPSIBLINGS;
+    if (edge || (style & WS_CAPTION) == WS_CAPTION) exstyle |= WS_EX_WINDOWEDGE;
     if (w->style() = style & ~WS_VISIBLE; (style & (WS_CHILD | WS_POPUP)) == WS_CHILD) {
         if (parent != desktop() && mirrored(parent) && !(parent->exstyle() & 0x100000 /*WS_EX_NOINHERITLAYOUT*/)) exstyle |= 0x400000;
     } else if (!owner && parent == desktop() && (g_default_layout & 1)) {
@@ -706,18 +708,21 @@ NTSYS(NtUserCreateWindowEx) {
         hs.hMenu = hmenu;
         hs.hwndParent = hparent;
         hs.cx = cx; hs.cy = cy; hs.x = x; hs.y = y;
-        hs.style = static_cast<i32>(style);
-        hs.dwExStyle = exstyle;
+        hs.style = static_cast<i32>(asked);
+        hs.dwExStyle = asked_ex;
         const bool plain = title.text.empty() || title.text[0] != 0xFFFF;
         hs.lpszName = c.arg(3) && plain ? reinterpret_cast<u64>(title.text.c_str()) : 0;
         hs.lpszClass = c.arg(1) < 0x10000 ? c.arg(1) : reinterpret_cast<u64>(cname.text.c_str());
         struct { u64 cs, after; } cbt{reinterpret_cast<u64>(&hs), w->child() ? 1ull : 0ull};
         const u64 made = w->hwnd;
+        const u32 added = style & ~asked, added_ex = exstyle & ~asked_ex & WS_EX_WINDOWEDGE;  // comes after the hook
+        w->style() &= ~added, w->exstyle() &= ~added_ex;
         if (call_hooks(c, WH_CBT, HCBT_CREATEWND, made, reinterpret_cast<u64>(&cbt))) {
             if (window(made)) bury(w);
             return 0;
         }
         if (!window(made)) return 0;
+        w->style() |= added, w->exstyle() |= added_ex;
         x = hs.x, y = hs.y, cx = hs.cx, cy = hs.cy;
     }
     if (!w->child() && ((style & WS_THICKFRAME) || !(style & (WS_POPUP | WS_CHILD)))) {
@@ -736,10 +741,10 @@ NTSYS(NtUserCreateWindowEx) {
     cs.hMenu = hmenu;
     cs.hwndParent = hparent;
     cs.cx = cx; cs.cy = cy; cs.x = x; cs.y = y;
-    cs.style = static_cast<i32>(style);
+    cs.style = static_cast<i32>(asked);
     cs.lpszName = c.arg(3) ? *gp<u64>(c.arg(3) + 8) : 0;
     cs.lpszClass = c.arg(1) < 0x10000 ? c.arg(1) : *gp<u64>(c.arg(1) + 8);
-    cs.dwExStyle = exstyle;
+    cs.dwExStyle = asked_ex;
     // Each name is as the caller had it, ANSI or not; the window's procedure wants its own kind.
     bool to_ansi = (w->f<u8>(wnd::state + 2) & 8) != 0;
     HeapBlock names[2];
@@ -1083,6 +1088,13 @@ static void activate_shown(Call& c, Window* w) {
 
 constexpr i32 kMinimizedWidth = 160, kMinimizedHeight = 28;  // at 96 DPI
 
+// The taskbar learns which program hid it: another one is in its place for as long as that runs, and it may take a while to have a window.
+static void note_hider(Window* w) {
+    u16 atom = 0;
+    if (!w || !w->visible() || !w->cls || str(w->cls->name) != u"Shell_TrayWnd" || w->pid == static_cast<u32>(process().pid)) return;
+    if (nt_success(atom_add(global_atoms(), u"PocketNT.HiddenBy", atom))) w->props[atom] = static_cast<u32>(process().pid);
+}
+
 bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy, u32 flags) {
     if (!w || w == state().desktop || w->dead) return false;
     if ((flags & SWP_ASYNCWINDOWPOS) && leave_to_thread(c, w, Sent::Place, flags, hafter, Rect{x, y, x + cx, y + cy})) return true;
@@ -1147,7 +1159,7 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
     }
     bool shown = w->visible();
     if (flags & 0x40 /*SWP_SHOWWINDOW*/) w->style() |= WS_VISIBLE;
-    if (flags & 0x80 /*SWP_HIDEWINDOW*/) w->style() &= ~WS_VISIBLE;
+    if (flags & 0x80 /*SWP_HIDEWINDOW*/) note_hider(w), w->style() &= ~WS_VISIBLE;
     if (shown != w->visible()) shell_event(shown ? kShellDestroyed : kShellCreated, w);
     Rect nr = from_parent(w, Rect{x, y, x + cx, y + cy});
     bool moved = nr.left != before.left || nr.top != before.top;
@@ -1204,6 +1216,8 @@ bool set_window_pos(Call& c, Window* w, u64 hafter, i32 x, i32 y, i32 cx, i32 cy
     if (moved || sized || frame || reordered || (flags & 0xC0 /*SWP_SHOWWINDOW, SWP_HIDEWINDOW*/))
         send_struct(c, w, 0x47 /*WM_WINDOWPOSCHANGED*/, 0, wp);
     if (w->dead) return false;
+    if (was_visible != now_visible) window_event(now_visible ? EVENT_SHOW : EVENT_HIDE, h);
+    if (now_visible && (moved || sized || client_sized || client_moved)) window_event(EVENT_LOCATION, h);
     if (top && was_visible && !now_visible && queue_of(w->tid).active == h) activate_next(&c, w);
     return !w->dead;
 }
@@ -1367,6 +1381,7 @@ bool show_window(Call& c, Window* w, u32 cmd) {
 }
 
 void show_window_async(Call& c, Window* w, u32 cmd) {
+    if (cmd == 0) note_hider(w);
     if (!leave_to_thread(c, w, Sent::Show, cmd)) show_window(c, w, cmd);
 }
 
@@ -1524,6 +1539,7 @@ static u64 set_parent(Call& c, Window* w, Window* p) {
     Rect r = to_parent(w, w->rect());
     unlink(w);
     link(w, p, p == desktop() && !(w->exstyle() & WS_EX_TOPMOST) ? last_topmost() : nullptr);
+    if (p == desktop()) w->style() |= WS_CLIPSIBLINGS;
     if (w->surf) {
         shm_free(reinterpret_cast<u64>(w->surf));
         w->surf = nullptr;
@@ -1575,6 +1591,7 @@ static u64 set_window_long(Call& c, Window* w, i32 index, u64 v, bool ptr, bool 
         old = w->style();
         struct { u32 old_style, new_style; } ss{static_cast<u32>(old), static_cast<u32>(v)};
         send_struct(c, w, 0x7C /*WM_STYLECHANGING*/, u64(-16), ss);
+        if (w->parent() == desktop()) ss.new_style |= WS_CLIPSIBLINGS;  // no program takes that away
         w->style() = (ss.new_style & ~WS_VISIBLE) | (w->style() & WS_VISIBLE);
         if ((ss.new_style ^ static_cast<u32>(old)) & WS_VISIBLE) {
             if (ss.new_style & WS_VISIBLE) w->style() |= WS_VISIBLE;

@@ -677,7 +677,14 @@ NTSYS(NtGdiExtTextOutW) {
             d->clips = intersect_with(d->clips, dr);
         }
     }
-    if (n && turned) {
+    if (n && in_path(*d)) {
+        const bool opaque = *gp<u32>(d->user + dca::lBkMode) == 2 && !(flags & 2), plain = !turned || kx != 1 || ky != 1;
+        const float none[4] = {1, 0, 0, 1}, *w = d->world;
+        const Spot o{plain ? double(x) : double(x) * w[0] + double(y) * w[2], plain ? double(y) : double(x) * w[1] + double(y) * w[3]};
+        const i32 pen = turned || !d->mirrored() ? left - x : 0;
+        path_text(*d, *f, {(turned || !d->mirrored() ? d->org_x + o.x : on_surface(*d, Rect{left, top, left + width, top + h}).left), d->org_y + o.y},
+                  turned ? turn : none, pen, top - y + f->ascent, width, opaque, s, n, dx.empty() ? nullptr : dx.data(), dy.empty() ? nullptr : dy.data(), glyphs);
+    } else if (n && turned) {
         const bool opaque = *gp<u32>(d->user + dca::lBkMode) == 2 && !(flags & 2);
         const float* m = d->world;
         const bool plain = kx != 1 || ky != 1;  // x and y are the device's already
@@ -1010,10 +1017,29 @@ static u64 rounded(Dc& d, Rect r, i32 w, i32 h) {
     return 1;
 }
 
+// The same into an open path: from the right to the top, or the other way (SetArcDirection).
+static void path_rounded(Dc& d, const Rect& box, double w, double h) {
+    const double l = std::min(box.left, box.right), t = std::min(box.top, box.bottom), r = std::max(box.left, box.right) - 1, b = std::max(box.top, box.bottom) - 1;
+    if (r < l || b < t) return;
+    w = std::min(w, r - l), h = std::min(h, b - t);
+    const bool clock = d.kept[9] == 2 /*AD_CLOCKWISE*/;
+    std::vector<Dc::Path::At> v;
+    for (int i = 0; i < 4; ++i) {
+        const int q = clock ? 3 - i : i;
+        const Spot c{q == 0 || q == 3 ? r - w / 2 : l + w / 2, q < 2 ? t + h / 2 : b - h / 2};
+        auto p = path_arc(c, w / 2, h / 2, (clock ? q + 1 : q) * M_PI / 2, clock ? -M_PI / 2 : M_PI / 2, i ? 2 : 6);
+        const bool same = !v.empty() && std::hypot(p[0].x - v.back().x, p[0].y - v.back().y) < 1e-6;
+        v.insert(v.end(), p.begin() + same, p.end());
+    }
+    v.back().kind |= 1;
+    path_shape(d, v);
+}
+
 // NtGdiEllipse(hdc, l, t, r, b)
 NTSYS(NtGdiEllipse) {
     auto d = dc_of(c.arg(0));
     if (!d) return 0;
+    if (in_path(*d)) return path_rounded(*d, Rect{i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4))}, 1e9, 1e9), 1;
     return rounded(*d, Rect{i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4))}, -1, -1);
 }
 
@@ -1021,20 +1047,18 @@ NTSYS(NtGdiEllipse) {
 NTSYS(NtGdiRoundRect) {
     auto d = dc_of(c.arg(0));
     if (!d) return 0;
+    if (in_path(*d))
+        return path_rounded(*d, Rect{i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4))}, std::abs(double(i32(c.arg32(5)))),
+                            std::abs(double(i32(c.arg32(6))))), 1;
     return rounded(*d, Rect{i32(c.arg32(1)), i32(c.arg32(2)), i32(c.arg32(3)), i32(c.arg32(4))},
                    std::abs(i32(c.arg32(5))), std::abs(i32(c.arg32(6))));
 }
 
 // ---- curves: between the pixels, whose centres are at whole numbers
 
-struct Spot { double x, y; };
-
-static Spot operator+(Spot a, Spot b) { return {a.x + b.x, a.y + b.y}; }
-static Spot operator-(Spot a, Spot b) { return {a.x - b.x, a.y - b.y}; }
-
 // A piece of an ellipse around `c` that goes on from the angle `from` by `sweep`, against the clock. Windows makes straight pieces of it,
 // twice as many wherever it is four times as large, and counts in sixteenths of a pixel.
-static std::vector<Spot> arc(Spot c, double rx, double ry, double from, double sweep) {
+std::vector<Spot> arc(Spot c, double rx, double ry, double from, double sweep) {
     int pieces = 2;  // of a quarter
     for (double size = 13; pieces < 256 && 2 * std::max(rx, ry) + 1 >= size; size *= 4) pieces *= 2;
     const double step = M_PI / 2 / pieces, way = sweep < 0 ? -1 : 1;
@@ -1069,44 +1093,47 @@ static void thin_line(Dc& d, Spot a, Spot b, u32 px, const Rect& in) {
     }
 }
 
-static Rects spots_rects(Dc& d, std::vector<Spot> v) {
-    const Rect in = dc_bounds(d);
-    for (Spot& p : v) p = {std::clamp(p.x + 0.5, -1e9, 1e9), std::clamp(p.y + 0.25, -1e9, 1e9)};
-    const u32 n = static_cast<u32>(v.size());
-    return scan_polygons(v.data(), &n, 1, false, in.top, in.bottom);
+Rects polygon_rects(const std::vector<Figure>& f, bool winding, i32 from_y, i32 to_y, double down) {
+    std::vector<Spot> v;
+    std::vector<u32> counts;
+    for (const Figure& g : f) {
+        counts.push_back(static_cast<u32>(g.v.size()));
+        for (const Spot& p : g.v) v.push_back({std::clamp(p.x + 0.5, -1e9, 1e9), std::clamp(p.y + down, -1e9, 1e9)});
+    }
+    return scan_polygons(v.data(), counts.data(), static_cast<u32>(counts.size()), winding, from_y, to_y);
 }
 
-// Draws lines from one to the next with the pen, with round corners where it is a wide one.
-static void stroke(Dc& d, const std::vector<Spot>& v) {
+static Rects figure_rects(Dc& d, const std::vector<Figure>& f, bool winding, double down) {
+    const Rect in = dc_bounds(d);
+    return polygon_rects(f, winding, in.top, in.bottom, down);
+}
+Rects figure_rects(Dc& d, const std::vector<Figure>& f, bool winding) { return figure_rects(d, f, winding, 0.5); }
+
+void stroke(Dc& d, const std::vector<Figure>& figures) {
     bool null = false;
     const u32 px = pen_pixel(d, null);
     if (null || !d.surface) return;
-    const double h = pen_width(d) / 2.0;
-    const Rect in = dc_bounds(d);
-    for (size_t i = 0; i + 1 < v.size(); ++i) {
-        const Spot a = v[i], b = v[i + 1];
-        if (h < 1) {
-            thin_line(d, a, b, px, in);
-            continue;
-        }
-        const double len = std::hypot(b.x - a.x, b.y - a.y);
-        const Spot side = len ? Spot{(b.y - a.y) / len * h, (a.x - b.x) / len * h} : Spot{};
-        for (const Rect& r : spots_rects(d, {a + side, b + side, b - side, a - side})) fill(d, r, px);
-        for (const Spot& end : {a, b})
-            for (const Rect& r : spots_rects(d, arc(end, h, h, 0, 2 * M_PI))) fill(d, r, px);
+    if (pen_width(d) > 1) {
+        auto pen = gdi_get_as<Pen>(*gp<u64>(d.user + dca::hpen), GDI_PEN);
+        for (const Rect& r : figure_rects(d, widened(figures, pen_width(d) / 2.0, pen->ends, std::bit_cast<float>(d.miter)), true)) fill(d, r, px);
+        return;
     }
-    if (h >= 1 || v.empty()) return;
-    Spot low = v[0], high = v[0];
-    for (const Spot& p : v) low = {std::min(low.x, p.x), std::min(low.y, p.y)}, high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+    const Rect in = dc_bounds(d);
+    Spot low{1e9, 1e9}, high{-1e9, -1e9};
+    for (const Figure& f : figures)
+        for (size_t i = 0; i < f.v.size(); ++i) {
+            const Spot& p = f.v[i];
+            low = {std::min(low.x, p.x), std::min(low.y, p.y)}, high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+            if (i + 1 < f.v.size() || f.closed) thin_line(d, p, f.v[(i + 1) % f.v.size()], px, in);
+        }
     auto whole = [](double x) { return static_cast<i32>(std::clamp(std::floor(x), -1e9, 1e9)); };
     touched(d, intersect(Rect{whole(low.x), whole(low.y), whole(high.x) + 2, whole(high.y) + 2}, in));
 }
 
 static void fill_and_stroke(Dc& d, std::vector<Spot> v) {
-    v = on_surface(d, std::move(v));
-    for (const Rect& r : spots_rects(d, v)) fill_brush(d, r, *gp<u64>(d.user + dca::hbrush));
-    v.push_back(v[0]);
-    stroke(d, v);
+    const std::vector<Figure> f{{on_surface(d, std::move(v)), true}};
+    for (const Rect& r : figure_rects(d, f, false, 0.25)) fill_brush(d, r, *gp<u64>(d.user + dca::hbrush));
+    stroke(d, f);
 }
 
 // Where a curve goes in the box a program gives: one pixel less, without a pen another one, and with one of PS_INSIDEFRAME all of it inside.
@@ -1114,7 +1141,7 @@ static Rect curve_box(Dc& d, const Rect& r) {
     bool null = false;
     pen_pixel(d, null);
     auto pen = gdi_get_as<Pen>(*gp<u64>(d.user + dca::hpen), GDI_PEN);
-    const i32 less = null ? 2 : 1, in = pen && pen->style == 6 ? pen_width(d) / 2 : 0;
+    const i32 less = null && !in_path(d) ? 2 : 1, in = pen && pen->style == 6 ? pen_width(d) / 2 : 0;
     return Rect{std::min(r.left, r.right) + in, std::min(r.top, r.bottom) + in, std::max(r.left, r.right) - less - in,
                 std::max(r.top, r.bottom) - less - in};
 }
@@ -1124,7 +1151,7 @@ static void line_and_curve(Dc& d, std::vector<Spot> v) {
     i32* at = gp<i32>(d.user + dca::ptlCurrent);
     v.insert(v.begin(), Spot{double(at[0]), double(at[1])});
     at[0] = static_cast<i32>(std::floor(v.back().x)), at[1] = static_cast<i32>(std::floor(v.back().y));
-    stroke(d, on_surface(d, std::move(v)));
+    stroke(d, {{on_surface(d, std::move(v)), false}});
 }
 
 // NtGdiArcInternal(kind, hdc, l, t, r, b, x and y towards where it begins, and ends): 0 Arc, 1 ArcTo, 2 Chord, 3 Pie
@@ -1145,11 +1172,22 @@ NTSYS(NtGdiArcInternal) {
         while (sweep <= 1e-9) sweep += 2 * M_PI;
     }
     const Spot middle{(in.left + in.right) / 2.0, (in.top + in.bottom) / 2.0};
+    if (in_path(*d)) {
+        auto p = path_arc(middle, in.width() / 2.0, in.height() / 2.0, from, sweep, kind == 1 ? 2 : 6);
+        if (kind == 1) {
+            path_on(*d, p, static_cast<i32>(std::floor(p.back().x)), static_cast<i32>(std::floor(p.back().y)));
+            return 1;
+        }
+        if (kind == 3) p.push_back({middle.x, middle.y, 2});
+        if (kind >= 2) p.back().kind |= 1;
+        path_shape(*d, p);
+        return 1;
+    }
     auto v = arc(middle, in.width() / 2.0, in.height() / 2.0, from, sweep);
     if (kind == 3) v.push_back(middle);
     if (kind >= 2) fill_and_stroke(*d, std::move(v));
     else if (kind == 1) line_and_curve(*d, std::move(v));
-    else stroke(*d, on_surface(*d, std::move(v)));
+    else stroke(*d, {{on_surface(*d, std::move(v)), false}});
     return 1;
 }
 
@@ -1160,6 +1198,11 @@ NTSYS(NtGdiAngleArc) {
     if (!d || !std::isfinite(from) || !std::isfinite(sweep)) return 0;
     const Spot middle{double(static_cast<i32>(c.arg32(1))), double(static_cast<i32>(c.arg32(2)))};
     const double r = c.arg32(3);
+    if (in_path(*d)) {
+        auto p = path_arc(middle, r, r, from, sweep, 2);
+        path_on(*d, p, static_cast<i32>(std::floor(p.back().x)), static_cast<i32>(std::floor(p.back().y)));
+        return 1;
+    }
     auto v = arc(middle, r, r, from, std::clamp(sweep, -2 * M_PI, 2 * M_PI));
     if (std::abs(sweep) > 2 * M_PI) {  // round once, and on to where it ends
         const auto on = arc(middle, r, r, from, std::fmod(sweep, 2 * M_PI));
@@ -1254,6 +1297,12 @@ NTSYS(NtGdiRectangle) {
     if (!d) return 0;
     Rect r{static_cast<i32>(c.arg32(1)), static_cast<i32>(c.arg32(2)), static_cast<i32>(c.arg32(3)),
            static_cast<i32>(c.arg32(4))};
+    if (in_path(*d)) {
+        const double left = std::min(r.left, r.right), top = std::min(r.top, r.bottom), right = std::max(r.left, r.right) - 1, bottom = std::max(r.top, r.bottom) - 1;
+        const double first = d->kept[9] == 2 /*AD_CLOCKWISE*/ ? bottom : top, second = top + bottom - first;
+        if (right >= left && bottom >= top) path_shape(*d, {{right, first, 6}, {left, first, 2}, {left, second, 2}, {right, second, 3}});
+        return 1;
+    }
     r = on_surface(*d, r);
     bool pnull = false;
     u32 pen = pen_pixel(*d, pnull);
@@ -1283,6 +1332,7 @@ NTSYS(NtGdiLineTo) {
     auto d = dc_of(c.arg(0));
     if (!d) return 0;
     i32 x = static_cast<i32>(c.arg32(1)), y = static_cast<i32>(c.arg32(2));
+    if (in_path(*d)) return path_on(*d, {{double(x), double(y), 2}}, x, y), 1;
     i32 x0 = *gp<i32>(d->user + dca::ptlCurrent), y0 = *gp<i32>(d->user + dca::ptlCurrent + 4);
     bool null = false;
     u32 px = pen_pixel(*d, null);
@@ -1300,6 +1350,23 @@ NTSYS(NtGdiPolyPolyDraw) {
     if (!d) return 0;
     u64 pts = c.arg(1), counts = c.arg(2);
     u32 nc = c.arg32(3), type = c.arg32(4);
+    if (in_path(*d)) {
+        const Point* q = gp<Point>(pts);
+        for (u32 k = 0; k < nc; q += gp<u32>(counts)[k++]) {
+            const u32 n = gp<u32>(counts)[k];
+            if (!n) continue;
+            std::vector<Dc::Path::At> v;
+            for (u32 i = 0; i < n; ++i) v.push_back({double(q[i].x), double(q[i].y), static_cast<u8>(type == 3 || type == 5 ? 4 : 2)});
+            if (type == 4 || type == 5) {
+                path_on(*d, v, q[n - 1].x, q[n - 1].y);
+                continue;
+            }
+            v[0].kind = 6;
+            if (type == 1) v.back().kind |= 1;
+            path_shape(*d, v);
+        }
+        return 1;
+    }
     u64 p = pts;
     for (u32 k = 0; k < nc; ++k) {
         u32 n = gp<u32>(counts)[k];

@@ -1,0 +1,6 @@
+Windows.UI.Composition: client area 320x240
+identity: PASS
+scale and translate: PASS
+quarter turn: PASS
+identity again: PASS
+[exit 0]

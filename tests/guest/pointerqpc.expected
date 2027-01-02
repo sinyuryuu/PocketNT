@@ -1,0 +1,6 @@
+three genuine press/release pairs: 1
+sample QPC is in receipt-clock bounds: 1
+distinct events have ordered QPC values: 1
+repeat query preserves frame QPC: 1
+single-frame history has identical QPC: 1
+[exit 0]

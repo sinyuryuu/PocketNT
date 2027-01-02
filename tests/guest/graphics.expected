@@ -35,6 +35,7 @@ Windows.UI.Composition: client area 320x240
   a border: ff0000 ffffff ffffff ffffff ffffff ffffff ff0000, above ff0000
   clipped: ffffff ffffff 000000 000000 000000 000000 ffffff, above ffffff
   a quarter: ffffff ff00ff
+  scaled nine-grid: expected texture, expected border
   another middle: 0000ff 0000ff 00ff00 ffff00 00ff00 ff0000 ff0000, above 00ff00
   at the start: 8080ff 8080ff 8080ff 8080ff 8080ff ffffff ffffff, above 8080ff
   told of the trackers: 490,490 times 1 as asked; 0,490 times 1, now at 0,490
@@ -82,6 +83,7 @@ Windows.UI.Composition: client area 320x240
   a border: ff0000 ffffff ffffff ffffff ffffff ffffff ff0000, above ff0000
   clipped: ffffff ffffff 000000 000000 000000 000000 ffffff, above ffffff
   a quarter: ffffff ff00ff
+  scaled nine-grid: expected texture, expected border
   another middle: 0000ff 0000ff 00ff00 ffff00 00ff00 ff0000 ff0000, above 00ff00
   at the start: 8080ff 8080ff 8080ff 8080ff 8080ff ffffff ffffff, above 8080ff
   told of the trackers: 490,490 times 1 as asked; 0,490 times 1, now at 0,490

@@ -25,6 +25,7 @@ constexpr u64 crBrush = 0xc0;  // DC_BRUSH colour
 constexpr u64 crPen = 0xc8;    // DC_PEN colour
 constexpr u64 iGraphicsMode = 0xd0;
 constexpr u64 jROP2 = 0xd4;    // u8
+constexpr u64 jFillMode = 0xd6;  // u8
 constexpr u64 jStretchBltMode = 0xd7;  // u8
 constexpr u64 ptlCurrent = 0xd8;
 constexpr u64 lBkMode = 0xe0;
@@ -72,6 +73,31 @@ inline i32 pixel_x(const Dc& d, i32 x) { return d.mirrored() ? d.axis() - 1 - x 
 Rects polygon_rects(const std::vector<Point>& v);
 Rects polygon_rects(const Point* p, const u32* counts, u32 n, bool winding);
 std::vector<Point> ellipse_points(const Rect& r, i32 round_w, i32 round_h);
+
+// Between the pixels, whose centres are at whole numbers.
+struct Spot { double x, y; };
+struct Figure {
+    std::vector<Spot> v;
+    bool closed = false;
+};
+// A piece of an ellipse as straight lines, with angles against the clock.
+std::vector<Spot> arc(Spot c, double rx, double ry, double from, double sweep);
+// The pixels inside of figures, which end where they began; `down` is from where between two lines of pixels one is taken.
+Rects polygon_rects(const std::vector<Figure>& f, bool winding, i32 from_y, i32 to_y, double down);
+Rects figure_rects(Dc& d, const std::vector<Figure>& f, bool winding);  // where the DC may draw
+void stroke(Dc& d, const std::vector<Figure>& f);                       // with the DC's pen
+
+// Paths (path.cpp). A shape of the program's goes into the open one; or what goes on from the current position, which is x, y then.
+bool in_path(const Dc& d);
+void path_shape(Dc& d, const std::vector<Dc::Path::At>& v);
+void path_on(Dc& d, const std::vector<Dc::Path::At>& v, i32 x, i32 y);
+std::vector<Dc::Path::At> path_arc(Spot c, double rx, double ry, double from, double sweep, u8 first);
+// Text that begins at `pen` on the line `base`, both from `o` on and turned by `m`.
+void path_text(Dc& d, FontInstance& f, Spot o, const float m[4], i32 pen, i32 base, i32 width, bool opaque, const char16_t* s, u32 n, const i32* dx,
+               const i32* dy, bool glyphs);
+std::vector<Figure> widened(const std::vector<Figure>& figures, double h, u32 style, double miter);
+std::string native_outline(const Contours& contours, bool bezier);  // as GetGlyphOutline gives it
+void select_clip(Dc& d, const Rects& r, u32 mode);  // RGN_*
 
 u64 new_region(Rects r);
 u64 shape_handle(u64 hwnd);  // stands for the region of that window, as it is when somebody asks

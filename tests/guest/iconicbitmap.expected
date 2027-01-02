@@ -1,0 +1,25 @@
+neither: thumbnail 80070057, preview 80070057, over 00000000
+always the program's: 00000000, always the program's: thumbnail 80070057, preview 80070057, over 00000000
+  not any more: thumbnail 80070057
+has one: 00000000, has one: thumbnail 00000000, preview 00000000, over 00000000
+  not any more: thumbnail 80070057
+both: 00000000, both: 00000000, both: thumbnail 00000000, preview 00000000, over 00000000
+  not any more: thumbnail 80070057
+thumbnail before it is asked for: 80070057
+always the program's: 00000000
+has one: 00000000
+thumbnail: 00000000
+thumbnail with a frame: 00000000
+nothing in it: 00000000
+too large: 80070057
+24 bits: 80070057
+no bitmap: 80070057
+no window: 80070057
+preview: 00000000
+preview at a place: 00000000
+preview, no bitmap: 80070057
+old ones are over: 00000000
+old ones of no window: 80070057
+a window that is gone: 80070057
+old ones of one that is gone: 80070057
+[exit 0]

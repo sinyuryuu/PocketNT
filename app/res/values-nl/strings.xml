@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Schaal: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Vloeiend beeld bij zoomen</string>
     <string name="display_finger_draws">Eén vinger tekent en sleept, twee scrollen</string>
+    <string name="display_touches">Touchscreen voor programma\'s: ze krijgen elke vinger zelf (start het programma opnieuw)</string>
     <string name="display_smooth_zoom_about">Op ware grootte (1:1) is het beeld altijd scherp. Zet dit uit om ook ingezoomd scherpe pixels te zien, zonder vervaging.</string>
     <string name="display_stretch">Beeld uitrekken over het hele scherm</string>
     <string name="display_stretch_about">Voor spellen met een lage resolutie zoals 640 x 480, die anders zwart aan de zijkanten laten. Vormen worden breder.</string>

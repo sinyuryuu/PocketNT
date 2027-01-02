@@ -609,7 +609,7 @@ void cpu_exception(ucontext_t* uc, Fault& f) {
         if (rec.ExceptionCode == st::BREAKPOINT) rec.ExceptionCode = 0x4000001F;  // STATUS_WX86_BREAKPOINT
         if (rec.ExceptionCode == 0x80000004) rec.ExceptionCode = 0x4000001E;      // STATUS_WX86_SINGLE_STEP
     }
-    if (g_verbose >= 1) {
+    if (log_again(pc)) {
         logf("[exception] %08x at pc=%llx (%s %llx), trap %d error %x", rec.ExceptionCode, (unsigned long long)pc, f.execute ? "execute" : f.write ? "write" : "read",
              (unsigned long long)f.at, trap_number(uc), trap_error(uc));
         if (g_verbose >= 2) dump_state(uc, f.sig == SIGSEGV ? f.at : 0);

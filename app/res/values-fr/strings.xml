@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Échelle : %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Lisser l\'image lors du zoom</string>
     <string name="display_finger_draws">Un doigt dessine et fait glisser, deux font défiler</string>
+    <string name="display_touches">Écran tactile pour les programmes : ils reçoivent chaque doigt eux-mêmes (relancez le programme)</string>
     <string name="display_smooth_zoom_about">En taille réelle (1:1), l\'image est toujours nette. Désactivez cette option pour voir des pixels nets, sans lissage, même en zoomant.</string>
     <string name="display_stretch">Étirer l\'image sur tout l\'écran</string>
     <string name="display_stretch_about">Pour les jeux en petite résolution comme 640 x 480, qui laissent sinon du noir sur les côtés. Les formes s\'élargissent.</string>

@@ -622,6 +622,16 @@ final class Link {
         pointer(x, y, 0);
     }
 
+    /** The fingers on the screen (PanelView.onTouches). */
+    void touches(String line) {
+        send(line);
+    }
+
+    /** Whether Windows has a touch screen. */
+    void touchScreen(boolean on) {
+        send("U " + (on ? 1 : 0));
+    }
+
     void wheel(int delta) {
         send("w " + delta);
     }

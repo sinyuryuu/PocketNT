@@ -212,18 +212,23 @@ static i32 caption_buttons(Painter& p, Window* w, i32 x1, i32 y0, i32 height, bo
     const u32 faint = w->dark ? 0x5A5A5A : 0xC0C0C0;
     if (!(style & WS_SYSMENU)) return x1;
     i32 bx = x1, bw = (style & WS_MINIMIZE) || (ex & WS_EX_TOOLWINDOW) ? dp(28) : dp(46);
-    auto button = [&](u32 hit, int kind, u32 px) {
+    auto button = [&](u32 hit, int kind, u32 px, bool enabled_btn = true) {
         bx -= bw;
         if (w->pressed == hit) {
-            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : w->dark ? 0x454545 : 0xE0E0E0);
+            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xB22719 : w->dark ? 0x4A4A4A : 0xD6D6D6);
             if (hit == 20) px = 0xFFFFFF;
+        } else if (enabled_btn && w->hovered == hit) {
+            p.fill(Rect{bx, y0, bx + bw, y0 + height}, hit == 20 ? 0xC42B1C : w->dark ? 0x353535 : 0xE5E5E5);
+            px = (hit == 20 || w->dark) ? 0xFFFFFF : 0x000000;
         }
         caption_glyph(p, Rect{bx, y0, bx + bw, y0 + height}, kind, px, optical_center);
     };
-    button(20, 0, ink);
+    button(20, 0, ink, true);
     if (style & (WS_MAXIMIZEBOX | WS_MINIMIZEBOX)) {
-        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, (style & WS_MAXIMIZEBOX) ? ink : faint);
-        button(8, 3, (style & WS_MINIMIZEBOX) ? ink : faint);
+        const bool can_max = (style & WS_MAXIMIZEBOX) != 0 || (style & WS_MINIMIZE) != 0;
+        const bool can_min = (style & WS_MINIMIZEBOX) != 0;
+        button(9, (style & (WS_MAXIMIZE | WS_MINIMIZE)) ? 2 : 1, can_max ? ink : faint, can_max);
+        button(8, 3, can_min ? ink : faint, can_min);
     }
     return bx;
 }
@@ -464,10 +469,10 @@ NTSYS(NtUserUpdateWindow) {
     return 1;
 }
 
-void lay_over(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) {
+static void lay_over_rect(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) {
     const Rect at = w->client(), r = intersect(r0, at);
     if (r.empty() || !w->visible()) return;
-    if (w->over)
+    if (w->over && r.left < at.left + w->over_w)
         for (i32 y = r.top; y < std::min(r.bottom, at.top + w->over_h); ++y) {
             const u32* from = w->over + size_t(y - at.top) * w->over_w + (r.left - at.left);
             over_row(to + size_t(y - top) * pitch + (r.left - left), from, std::min(r.right, at.left + w->over_w) - r.left);
@@ -475,6 +480,15 @@ void lay_over(Window* w, const Rect& r0, u32* to, i32 pitch, i32 left, i32 top) 
     std::vector<Window*> kids;
     for (Window* k = w->first_child(); k; k = k->next()) kids.push_back(k);
     for (size_t i = kids.size(); i-- > 0;) lay_over(kids[i], r, to, pitch, left, top);
+}
+
+// Clip the whole subtree, including child visuals, to the window's visible pieces.
+void lay_over(Window* w, const Rect& r, u32* to, i32 pitch, i32 left, i32 top) {
+    if (!w->has_shape) return lay_over_rect(w, r, to, pitch, left, top);
+    for (const Rect& piece : window_extent(w)) {
+        const Rect part = intersect(r, piece);
+        if (!part.empty()) lay_over_rect(w, part, to, pitch, left, top);
+    }
 }
 
 // The program of w, which may be another one, paints all of it again, and the windows in it; this waits for that, however long it takes.

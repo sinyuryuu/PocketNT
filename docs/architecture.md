@@ -49,10 +49,13 @@ second while something is drawn, 64 times when nothing happens.
 **Shared images.** Sections in Windows' files are not aligned to pages, so the files cannot be mapped as they
 are. For everything in `C:\Windows` and `C:\Program Files`, `image.cpp` keeps a copy next to the root
 (`rootfs.images`) that can be: laid out as in memory, and relocated to an address of its own, the same in every
-process. The pages of a DLL are then in memory once, and the phone can drop them and read them again. On the
+process. The pages of a DLL are then in memory once, and the phone can drop them and read them again.
+Libraries of .NET for any processor have a 32-bit header and hardly a page that depends on the address: they are shared, too, and mapped below 4 GB. On the
 Pixel the desktop's 13 processes take about 255 MB this way and 620 MB without. A copy is made when an image is first
-used, and again when its file has changed. This also covers installed programs under the user's `AppData`; daily cleanup removes stale entries and trims
-the cache to 1 GiB. Verbose logs report the time spent mapping each image. Android does not
+used, and again when its file has changed. This also covers installed programs under the user's `AppData`. A copy goes when
+its file is deleted; the cleanup, once a day and after every 256 MB of new copies, removes other stale ones and trims the cache to 1 GiB, but
+leaves what was used within the hour and, in an overlay, what is in the layer below. When an image was last used is the time of an empty file in `rootfs.images/used`: the image itself is only read, so roots that are
+overlays of one installed root share its images and do not each get a copy. Verbose logs report the time spent mapping each image. Android does not
 let an app run pages of a file that were written to, so code that a program patches becomes memory of its own
 (`vm.cpp`).
 
@@ -127,8 +130,8 @@ service and back takes 0.7 to 1.7 ms on the Pixel.
 `NtAlpcQueryInformation` says came. So the count has to include every message, also the answers that a
 thread was waiting for, or a server frees a connection that another thread still works on.
 
-**Files that others have open.** Share modes, and the rules about deleting or replacing a file that
-is mapped or runs, hold between all processes. Each open file has locks on bytes far behind any
+**Files that others have open.** Share modes, and the rules about deleting, replacing or shortening a
+file that is mapped or runs, hold between all processes. Each open file has locks on bytes far behind any
 real end of the file, one for each kind of access it uses or denies. The host's kernel keeps them
 and drops them when a process dies, however it ends.
 
@@ -318,7 +321,11 @@ program that the session's host starts when there is something to hear, mixes th
 stream and fills the rings of those that record. A program's event for a stream is set as its buffers run
 down, so nothing goes through system calls while it plays.
 
-Each device has its own sessions, and who asks to hear of one is told of its volume and when it starts or stops; the sessions of other processes are not seen.
+Windows' audio services do not run, as they need a sound card's driver. But some programs ask the service manager for them first, and the sound
+settings (`mmsys.cpl`) go no further without. So `Audiosrv` and `AudioEndpointBuilder` are `pntaudio.dll` too (`driver/audio/service.cpp`): they say
+that they run, and do nothing. They share the process of `NSI`, which always runs.
+
+Each device has its own sessions, and who asks to hear of one is told of its volume and when it starts or stops. The list of sessions has those of other programs that play, too, with their volume and mute, which is what Windows' volume mixer shows; those that record are not told of.
 Windows' canceller of echoes (`mfwmaaec.dll`, the one that records by itself) works on top of this.
 
 ## Graphics

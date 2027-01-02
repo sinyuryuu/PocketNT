@@ -201,6 +201,7 @@ enum Callback : u32 {
     CB_ClientWinEventProc = 88,
     CB_ClientThreadSetup = 84,
     CB_ClientWaitMessageExMPH = 89,
+    CB_fnTOUCH = 112,  // WM_TOUCH: as fnDWORD, but it makes a handle of its own of lParam
 };
 
 // System metrics and colours (sysparams.cpp).

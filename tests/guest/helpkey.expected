@@ -1,0 +1,50 @@
+no help numbers
+  grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 0
+    child gets WM_HELP the size 1 type 1 id 66 of grandchild, context 0
+      popup gets WM_HELP the size 1 type 1 id 66 of grandchild, context 0
+        owner gets WM_HELP the size 1 type 1 id 66 of grandchild, context 0
+  answer 0
+set: 1
+the owner has one
+  grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 99
+    child gets WM_HELP the size 1 type 1 id 66 of grandchild, context 99
+      popup gets WM_HELP the size 1 type 1 id 66 of grandchild, context 99
+        owner gets WM_HELP the size 1 type 1 id 66 of grandchild, context 99
+  answer 0
+the popup has one
+  grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 88
+    child gets WM_HELP the size 1 type 1 id 66 of grandchild, context 88
+      popup gets WM_HELP the size 1 type 1 id 66 of grandchild, context 88
+        owner gets WM_HELP the size 1 type 1 id 66 of grandchild, context 88
+  answer 0
+the window itself has one
+  grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+    child gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+      popup gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+        owner gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+  answer 0
+numbers: 99 88 0 77
+no window: 0, error 1400; 0, error 1400
+for a popup
+  popup gets WM_HELP the size 1 type 1 id 0 of popup, context 88
+    owner gets WM_HELP the size 1 type 1 id 0 of popup, context 88
+  answer 0
+answered by the window
+  grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+  answer 0
+WM_HELP that somebody sent
+  popup gets WM_HELP the size 1 type 1 id 7 of child, context 8
+    owner gets WM_HELP the size 1 type 1 id 7 of child, context 8
+  answer 0
+F1 is pressed
+  grandchild gets WM_KEYDOWN 70
+  grandchild gets WM_KEYF1 0
+    grandchild gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+      child gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+        popup gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+          owner gets WM_HELP the size 1 type 1 id 66 of grandchild, context 77
+  grandchild gets WM_KEYUP 70
+F2 is pressed
+  grandchild gets WM_KEYDOWN 71
+  grandchild gets WM_KEYUP 71
+[exit 0]

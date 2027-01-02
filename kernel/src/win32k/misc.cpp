@@ -812,6 +812,19 @@ NTSYS(NtUserGetControlColor) {
     return send_message(c, p, c.arg32(3), c.arg(2), w->hwnd);
 }
 
+// NtUserSetWindowContextHelpId(hwnd, id), and the other way: what the window's own help is, for WM_HELP
+NTSYS(NtUserSetWindowContextHelpId) {
+    Window* w = window(c.arg(0));
+    if (!w) return set_last_error(c, 1400), 0;  // ERROR_INVALID_WINDOW_HANDLE
+    w->help_id = c.arg32(1);
+    return 1;
+}
+NTSYS(NtUserGetWindowContextHelpId) {
+    Window* w = window(c.arg(0));
+    if (!w) return set_last_error(c, 1400), 0;
+    return w->help_id;
+}
+
 // NtUserGetComboBoxInfo(hwnd, COMBOBOXINFO*): the combo box answers for itself
 NTSYS(NtUserGetComboBoxInfo) {
     Window* w = window(c.arg(0));
@@ -1052,15 +1065,7 @@ NTSYS(NtUserGetActiveProcessesDpis) {  // (count of what follows, *u32): one
 }
 NTSYS(NtUserThreadMessageQueueAttached) { return 0; }
 
-// GetPointerDevices({count} in and out, devices): no touch screen or pen, as with GetSystemMetrics. Some games take the count without looking at the answer.
-NTSYS(NtUserGetPointerDevices) {
-    u32* n = gp<u32>(c.arg(0));
-    if (!n) return set_last_error(c, 87), 0;  // ERROR_INVALID_PARAMETER
-    *n = 0;
-    return 1;
-}
 NTSYS(NtUserRegisterTouchHitTestingWindow) { return 1; }
-NTSYS(NtUserModifyWindowTouchCapability) { return 1; }        // RegisterTouchWindow: a finger is a mouse here
 NTSYS(NtUserSetProcessLaunchForegroundPolicy) { return 1; }  // any program may bring its window to the front
 // Direct Manipulation asks for a window's touches before the program sees them. It gets none: a finger that scrolls comes as the
 // mouse's wheel here, which programs understand anyway. But those that use it (Zed) want it to start.
@@ -1071,13 +1076,14 @@ NTSYS(NtUserSetGestureConfig) { return 1; }
 NTSYS(NtUserPhysicalToLogicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserLogicalToPhysicalDpiPointForWindow) { return window(c.arg(0)) != nullptr; }
 NTSYS(NtUserCompositionInputSinkLuidFromPoint) { return 0; }  // there are none
-// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 26 one for a dark caption. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
+// NtUserSetWindowCompositionAttribute(hwnd, {as below}): 3 is a BOOL for no motion, 9 one for DWMWA_HAS_ICONIC_BITMAP, 26 one for a dark caption. dwmapi's DWMWA_USE_IMMERSIVE_DARK_MODE comes here too.
 NTSYS(NtUserSetWindowCompositionAttribute) {
     Window* w = window(c.arg(0));
     if (!w || !c.arg(1)) return 0;
     const u32 what = *gp<u32>(c.arg(1));
     const u64 data = *gp<u64>(c.arg(1) + 8), size = *gp<u32>(c.arg(1) + 0x10);
     PN_TRACE("[win32k] window %llx: composition attribute %u", static_cast<unsigned long long>(w->hwnd), what);
+    if (what == 9 && data && size >= 4) w->gives_picture = *gp<u32>(data) != 0;
     if (what == 3 && data && size >= 4) w->still = *gp<u32>(data) != 0;
     if (what == 26 && data && size >= 4 && w->dark != (*gp<u32>(data) != 0)) {
         w->dark = !w->dark;
@@ -1125,7 +1131,17 @@ NTSYS(NtUserCreateActivationObject) {
     if (c.arg(2)) *gp<u64>(c.arg(2)) = process | next++;
     return 1;
 }
-NTSYS(NtUserEnableMouseInPointerForWindow) { return 1; }
+NTSYS(NtUserEnableMouseInPointerForWindow) {
+    auto fail = [&](u32 error) -> u64 { set_last_error(c, error); return 0; };
+    Window* w = window(c.arg(0));
+    if (!w || w->hwnd != c.arg(0) || w->dead || w->destroying) return fail(1400);
+    if (w->pid != current_pid()) return fail(5);
+    if (c.arg32(1) > 1) return fail(87);
+    auto policy = c.arg32(1) ? Window::PointerEnabled : Window::PointerDisabled;
+    if (w->pointer_policy != Window::PointerUnset && w->pointer_policy != policy) return fail(5);
+    w->pointer_policy = policy;
+    return 1;
+}
 
 // Anchor and size are already in the guest's screen coordinates, including its DPI.
 NTSYS(NtUserCalculatePopupWindowPosition) {

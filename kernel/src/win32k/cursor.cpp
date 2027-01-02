@@ -2,7 +2,10 @@
 // hands over belong to it, so their pixels are copied into the session.
 #include <algorithm>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 
+#include "../fs.hpp"
 #include "../log.hpp"
 #include "../syscall.hpp"
 #include "draw.hpp"
@@ -120,7 +123,7 @@ u32 cursor_shape(u64 h) {
 u64 system_cursor(u32 id) {
     for (auto& [h, ci] : cursors().all)
         if (ci.shared && !ci.pid && !ci.icon && ci.res_id == id && ci.res_name.empty() && (ci.module.empty() || ci.module == u"USER32")) return h;
-    // Nothing draws it here, so it needs no picture.
+    // The display draws it: it has no picture until somebody asks.
     CurIcon* made = new_curicon(0, false);
     if (!made) return 0;
     CurIcon& ci = *made;
@@ -128,6 +131,107 @@ u64 system_cursor(u32 id) {
     ci.res_id = id;
     ci.shared = true;
     return ci.h;
+}
+
+namespace {
+// Windows' own pointers have no picture at first, as the display draws them. It is in the file that Windows has it from, in several sizes.
+const char16_t* pointer_file(u32 id) {
+    switch (id) {
+        case 32512: return u"aero_arrow.cur";
+        case 32513: return u"beam_r.cur";
+        case 32514: return u"aero_busy.ani";
+        case 32515: return u"cross_r.cur";
+        case 32516: return u"aero_up.cur";
+        case 32631: return u"aero_pen.cur";
+        case 32642: return u"aero_nwse.cur";
+        case 32643: return u"aero_nesw.cur";
+        case 32644: return u"aero_ew.cur";
+        case 32645: return u"aero_ns.cur";
+        case 32646: return u"aero_move.cur";
+        case 32648: return u"aero_unavail.cur";
+        case 32649: return u"aero_link.cur";
+        case 32650: return u"aero_working.ani";
+        case 32651: return u"aero_helpsel.cur";
+    }
+    return nullptr;
+}
+
+// Gives one of Windows' own its picture, when somebody wants to have it.
+void bring_picture(CurIcon& ci) {
+    Frame& f = ci.frame;
+    const char16_t* name = !f.cx && !ci.icon && (ci.module.empty() || ci.module == u"USER32") ? pointer_file(ci.res_id) : nullptr;
+    if (!name) return;
+    const u32 size = u32(dp(32));
+    ResolvedPath rp;
+    if (!nt_success(resolve_nt_path(std::u16string(u"\\??\\C:\\Windows\\Cursors\\") + name, rp)) || !rp.exists) return;
+    std::ifstream in(rp.host, std::ios::binary);
+    const std::vector<u8> all{std::istreambuf_iterator<char>(in), {}};
+    size_t base = 0;
+    // An animation is a RIFF file, and has such files one after the other: the first is taken.
+    if (all.size() > 12 && !std::memcmp(all.data(), "RIFF", 4)) {
+        static constexpr char kIcon[] = {'i', 'c', 'o', 'n'};
+        const auto at = std::search(all.begin() + 12, all.end(), kIcon, kIcon + 4);
+        if (all.end() - at < 8) return;
+        base = size_t(at - all.begin()) + 8;
+    }
+    auto get16 = [&](size_t at) { return at + 2 <= all.size() ? u32(all[at] | all[at + 1] << 8) : 0; };
+    auto get32 = [&](size_t at) { return get16(at) | get16(at + 2) << 16; };
+    // {0, 2, count} and for each {width, height, colours, 0, hot spot x, y, size, offset}; a width of 0 is 256
+    if (get16(base + 2) != 2) return;
+    size_t best = 0;
+    u32 off_by = ~0u;
+    for (u32 i = 0; i < get16(base + 4); ++i) {
+        const size_t e = base + 6 + i * 16;
+        if (e + 16 > all.size()) return;
+        const size_t bitmap = base + get32(e + 12);
+        const u32 w = all[e] ? all[e] : 256, off = w > size ? w - size : size - w;
+        // A BITMAPINFOHEADER: with 32 bits, or with one as the text pointer has it
+        if (get32(bitmap) == 40 && (get16(bitmap + 14) == 32 || get16(bitmap + 14) == 1) && off < off_by) off_by = off, best = e;
+    }
+    if (!best) return;
+    const size_t bitmap = base + get32(best + 12);
+    const u32 w = get32(bitmap + 4), h = get32(bitmap + 8) / 2;  // with the mask below it
+    const bool colour = get16(bitmap + 14) == 32;
+    const size_t line = (w + 31) / 32 * 4, bits = bitmap + 48;  // of one with a bit for each pixel: behind its two colours
+    if (!w || !h || w > 256 || h > 256 || (colour ? bitmap + 40 + size_t(w) * h * 4 : bits + line * h * 2) > all.size()) return;
+    ci.hot_x = i32(get16(best + 4)), ci.hot_y = i32(get16(best + 6));
+    f.cx = i32(w), f.cy = i32(h);
+    f.has_color = f.has_alpha = colour;
+    f.color.assign(size_t(w) * h, 0);
+    f.mask.assign(size_t(w) * h, 0);
+    if (!colour) {
+        auto bit = [&](size_t at, u32 x) { return all[at + x / 8] >> (7 - x % 8) & 1; };
+        for (u32 y = 0; y < h; ++y)
+            for (u32 x = 0; x < w; ++x) f.mask[size_t(h - 1 - y) * w + x] = u8(bit(bits + line * (h + y), x) | bit(bits + line * y, x) << 1);
+        return;
+    }
+    for (u32 y = 0; y < h; ++y) std::memcpy(&f.color[size_t(h - 1 - y) * w], all.data() + bitmap + 40 + size_t(y) * w * 4, w * 4);
+    for (size_t i = 0; i < f.color.size(); ++i) f.mask[i] = f.color[i] >> 24 ? 0 : 1;
+}
+}  // namespace
+
+bool pointer_shape_of(u64 h, PointerShape& p) {
+    CurIcon* ci = h ? find(h) : nullptr;
+    if (!ci) return false;
+    bring_picture(*ci);
+    const Frame& f = ci->frame;
+    if (!f.cx || !f.cy) return false;
+    const u32 w = u32(f.cx), rows = u32(f.cy);
+    if (f.has_color) {
+        p = {2, w, rows, w * 4, ci->hot_x, ci->hot_y, {}};
+        p.bits.resize(size_t(w) * rows * 4);
+        u32* out = reinterpret_cast<u32*>(p.bits.data());
+        for (size_t i = 0; i < size_t(w) * rows; ++i) out[i] = f.has_alpha ? f.color[i] : f.mask[i] & 1 ? 0 : f.color[i] | 0xFF000000u;
+        return true;
+    }
+    const u32 pitch = (w + 31) / 32 * 4;
+    p = {1, w, rows * 2, pitch, ci->hot_x, ci->hot_y, {}};
+    p.bits.resize(size_t(pitch) * rows * 2);
+    for (u32 y = 0; y < rows; ++y)
+        for (u32 x = 0; x < w; ++x)
+            for (u32 half = 0; half < 2; ++half)
+                if (f.mask[size_t(y) * w + x] >> half & 1) p.bits[size_t(y + half * rows) * pitch + x / 8] |= u8(0x80 >> (x % 8));
+    return true;
 }
 
 u32 pointer_shape() {
@@ -176,6 +280,7 @@ i32 icon_pixels(u64 h, std::vector<u32>& out) {
 
 bool draw_icon(Dc& d, u64 h, i32 x, i32 y, i32 cx, i32 cy, u32 flags, bool flip) {
     CurIcon* ci = find(h);
+    if (ci) bring_picture(*ci);
     if (!ci || ci->frame.color.empty() || !d.surface) return false;
     const Frame& f = ci->frame;
     if (!cx) cx = f.cx;
@@ -249,7 +354,7 @@ NTSYS(NtUserFindExistingCursorIcon) {
             (!cx || !ci.frame.cx || ci.frame.cx == cx))
             return h;
     if (!icon && id >= 32512 && id <= 32672 && !(id >= 32652 && id <= 32662) && (mod.empty() || mod == u"USER32")) {
-        // A system cursor: nothing draws it here, so it needs no picture. Those for scrolling with the middle button, 32652 to 32662, are
+        // A system cursor: the display draws it, and bring_picture is for who asks. Those for scrolling with the middle button, 32652 to 32662, are
         // not drawn here: user32 has them, and loads them itself when none is found.
         CurIcon* made = new_curicon(0, false);
         if (!made) return 0;
@@ -344,6 +449,7 @@ NTSYS(NtUserGetIconInfo) {
         set_last_error(c, 1402);  // ERROR_INVALID_CURSOR_HANDLE
         return 0;
     }
+    bring_picture(*ci);
     const Frame& f = ci->frame;
     if (u64 p = c.arg(1)) {
         auto mask = std::make_shared<Bitmap>();
@@ -396,6 +502,7 @@ NTSYS(NtUserGetIconInfo) {
 NTSYS(NtUserGetIconSize) {
     CurIcon* ci = find(c.arg(0));
     if (!ci) return 0;
+    bring_picture(*ci);
     if (c.arg(2)) *gp<i32>(c.arg(2)) = ci->frame.cx ? ci->frame.cx : 32;
     if (c.arg(3)) *gp<i32>(c.arg(3)) = 2 * (ci->frame.cy ? ci->frame.cy : 32);  // the mask's height: both halves
     return 1;

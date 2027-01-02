@@ -1,0 +1,9 @@
+this program: flags 0x0D, DEP 3, permanent
+the system: DEP policy 2
+32-bit: flags 0x0D, DEP 3, permanent
+32-bit: a handler outside the images is refused
+32-bit, turned on: error 5; turned off: error 5
+32-bit without NX_COMPAT: flags 0x32, DEP 0
+32-bit without NX_COMPAT: a handler outside the images runs
+32-bit without NX_COMPAT, turned on: flags 0x3D, DEP 3, permanent; turned off: error 5
+[exit 0]

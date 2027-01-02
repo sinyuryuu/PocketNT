@@ -123,6 +123,7 @@
     <string name="display_scale_custom_value">Scala: %1$d%% (%2$d DPI)</string>
     <string name="display_smooth_zoom">Immagine uniforme con lo zoom</string>
     <string name="display_finger_draws">Un dito disegna e trascina, due scorrono</string>
+    <string name="display_touches">Touchscreen per i programmi: ricevono ogni dito direttamente (riavviare il programma)</string>
     <string name="display_smooth_zoom_about">A dimensioni reali (1:1) l\'immagine è sempre nitida. Disattiva questa opzione per vedere pixel nitidi, senza sfocatura, anche quando ingrandisci.</string>
     <string name="display_stretch">Estendi l\'immagine a tutto lo schermo</string>
     <string name="display_stretch_about">Per i giochi a bassa risoluzione come 640 x 480, che altrimenti lasciano nero ai lati. Le forme appaiono più larghe.</string>

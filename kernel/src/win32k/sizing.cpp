@@ -16,10 +16,17 @@ static u64 send_rect(Call& c, Window* w, u32 msg, u64 wp, Rect& r) {
 
 static bool same(const Rect& a, const Rect& b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
 
+static bool snap_bar_visible() {
+    for (Window* k = desktop()->first_child(); k; k = k->next())
+        if (k->visible() && !k->destroying && k->cls && str(k->cls->name) == u"PntSnapBar") return true;
+    return false;
+}
+
 // A window that is let go with the pointer at the left or the right edge of the screen gets that half of it, and at the top all of it.
 // before: where it was when the drag began.
 static void snap(Call& c, Window* w, i32 x, i32 y, const Rect& before, const MinMaxInfo& mm) {
     if (!w->top_level() || w->view_w) return;
+    if (snap_bar_visible()) return;  // shell's Snap Layouts bar owns the drop when visible
     const Rect work = work_area();
     const i32 near = dp(8);  // a finger does not get to the last pixel
     if (y < work.top + near) {
@@ -71,6 +78,7 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
     send_message(c, w, 0x231 /*WM_ENTERSIZEMOVE*/, 0, 0);
     bool moved = false, cancelled = false, dropped = false;
     i32 drop_x = 0, drop_y = 0;
+    u64 last_resize_ms = 0;
     // A window of that size, where the pointer has its caption at the same part of the width.
     auto held = [&](const Rect& size, i32 y) {
         const i32 x = sx - static_cast<i32>(i64(sx - start.left) * size.width() / std::max(1, start.width()));
@@ -78,9 +86,25 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
     };
     while (window(h) && q.capture == h) {
         Msg m;
-        if (!next_message(c, q, 0, 0, 0, true, m)) {
+        // The program may have taken the end of the drag out of the queue itself, from a timer: Chrome and Edge look there for messages.
+        const bool taken = !keyboard && !(q.keys[1] & 0x80);
+        if (taken) m = {}, m.message = 0x202, cursor_pos(m.x, m.y);
+        else if (!next_message(c, q, 0, 0, 0, true, m)) {
             wait_for_message(q);
             continue;
+        }
+        // Coalesce consecutive queued WM_MOUSEMOVE events so dragging/resizing always tracks the latest pointer position.
+        if (!keyboard && m.message == 0x200) {
+            while (!q.posted.empty() && q.posted.front().message == 0x200) {
+                m = q.posted.front();
+                q.posted.pop_front();
+            }
+            if (q.posted.empty()) {
+                i32 lx, ly;
+                cursor_pos(lx, ly);
+                m.x = lx;
+                m.y = ly;
+            }
         }
         bool done = false;
         if (m.message == 0x100 || m.message == 0x104) {
@@ -141,6 +165,10 @@ void move_size_loop(Call& c, Window* w, u32 hit, bool keyboard) {
                 if (bottom) r.bottom = std::clamp(r.bottom + dy, r.top + mm.min_track[1], r.top + mm.max_track[1]);
             }
             if (r.left != now.left || r.top != now.top || r.right != now.right || r.bottom != now.bottom) {
+                // Frame-pace live edge resizing (~60Hz) so heavy Win32 apps (e.g. Explorer) don't stutter with back-to-back synchronous repaints.
+                const u64 tnow = now_ms();
+                if (!move && !done && tnow - last_resize_ms < 16) continue;
+                last_resize_ms = tnow;
                 static const u8 edge[] = {1, 2, 3, 4, 5, 6, 7, 8};  // WMSZ_* for HTLEFT..HTBOTTOMRIGHT
                 send_rect(c, w, move ? 0x216 /*WM_MOVING*/ : 0x214 /*WM_SIZING*/, move ? 9 : edge[(hit - 10) & 7], r);
                 if (w->dead) return;

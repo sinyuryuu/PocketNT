@@ -1,0 +1,4 @@
+shared reset: 1
+independent windows: 1
+layout signals remaining handle: 1
+[exit 0]
