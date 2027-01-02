@@ -614,8 +614,12 @@ NTSYS(NtUserMessageCall) {
     }
     if (hwnd == 0xFFFF || hwnd == 0xFFFFFFFF) {  // HWND_BROADCAST
         if (type == 0x29E) return 0;
+        if ((type == 0x2B7 || type == 0x2B8) && needs_its_sender(msg) && msg != 0x1A && msg != 0x1B) {  // as below, but for changes of settings
+            set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
+            return 0;
+        }
         std::vector<u64> all;
-        for (Window* k = desktop()->first_child(); k; k = k->next())
+        for (Window* k = means_its_own(msg) ? nullptr : desktop()->first_child(); k; k = k->next())
             if (!k->server_proc) all.push_back(k->hwnd);
         for (u64 h : all) {
             Window* k = window(h);

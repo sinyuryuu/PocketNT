@@ -342,6 +342,7 @@ Msg message_now(u64 hwnd, u32 msg, u64 wp = 0, u64 lp = 0);
 void post_message(Window* w, u32 msg, u64 wp, u64 lp);
 void post_thread_message(u32 tid, u32 msg, u64 wp, u64 lp);
 bool needs_its_sender(u32 msg);  // is not to be posted
+bool means_its_own(u32 msg);  // to each window, and is not to be broadcast
 // Answers the messages other threads sent to this one; true if there was one of a program's.
 bool receive_sent(Call& c, Queue& q);
 // Takes the next message (as PeekMessage does); with wait, only returns with one.
