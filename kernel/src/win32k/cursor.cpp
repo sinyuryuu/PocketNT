@@ -26,12 +26,14 @@ struct CurIcon {
     u32 res_id = 0;
     sstring res_name;
     bool icon = false, shared = false;
+    bool chosen = false;  // one of Windows' own, with another picture than it has from the start
     i32 hot_x = 0, hot_y = 0;
     Frame frame;
 };
 
 struct Cursors {
     smap<u64, CurIcon> all;  // by handle
+    u32 version = 0;         // how often the pictures of Windows' own have changed
 };
 Cursors& cursors() { return shared_state<Cursors>(SLOT_CURSORS); }
 
@@ -96,6 +98,22 @@ void take_bitmaps(Frame& f, u64 hmask, u64 hcolor) {
         }
 }
 
+bool load_picture(CurIcon& ci) {
+    CursorPicture p;
+    if (!load_system_cursor(ci.res_id, p)) return false;
+    ci.hot_x = p.x, ci.hot_y = p.y;
+    ci.chosen = p.chosen;
+    Frame& f = ci.frame;
+    f.cx = p.w, f.cy = p.h;
+    f.has_color = p.color, f.has_alpha = p.alpha;
+    f.color.assign(p.bgra.begin(), p.bgra.end());
+    f.mask.assign(p.mask.begin(), p.mask.end());
+    return true;
+}
+
+// Those of Windows' own that somebody has asked for; they stay, whoever asked.
+bool is_windows_own(const CurIcon& ci) { return ci.shared && !ci.pid && !ci.icon && ci.res_name.empty() && ci.module == u"USER32" && is_system_cursor(ci.res_id); }
+
 }  // namespace
 
 void cursors_gone(u32 pid) {
@@ -118,16 +136,25 @@ u32 cursor_shape(u64 h) {
 }
 
 u64 system_cursor(u32 id) {
+    if (!is_system_cursor(id)) return 0;
     for (auto& [h, ci] : cursors().all)
-        if (ci.shared && !ci.pid && !ci.icon && ci.res_id == id && ci.res_name.empty() && (ci.module.empty() || ci.module == u"USER32")) return h;
-    // Nothing draws it here, so it needs no picture.
+        if (ci.res_id == id && is_windows_own(ci)) return h;
     CurIcon* made = new_curicon(0, false);
     if (!made) return 0;
     CurIcon& ci = *made;
     ci.module = u"USER32";
     ci.res_id = id;
     ci.shared = true;
+    if (!load_picture(ci)) PN_INFO("[win32k] no picture for cursor %u", id);
     return ci.h;
+}
+
+u32 pointer_version() { return cursors().version; }
+
+void reload_system_cursors() {
+    for (auto& [h, ci] : cursors().all)
+        if (is_windows_own(ci)) load_picture(ci);
+    ++cursors().version;
 }
 
 u32 pointer_shape() {
@@ -135,6 +162,8 @@ u32 pointer_shape() {
     Window* w = window(in.capture);
     if (!w) w = window(in.over);
     if (const Queue* q = w && w->tid ? find_queue(w->tid) : nullptr; q && q->cursor_count < 0) return 0;
+    // The app draws Windows' own itself, unless the person or a program has put another in the place of one.
+    if (const CurIcon* ci = find(in.cursor); ci && ci->chosen) return 1;
     return cursor_shape(in.cursor);
 }
 
@@ -244,21 +273,14 @@ NTSYS(NtUserFindExistingCursorIcon) {
     bool icon = want && *gp<u32>(want + 8) == 3;
     i32 cx = want ? *gp<i32>(want + 12) : 0;
     if (!id && name.empty()) return 0;
+    // One of Windows' own is there once, in its one size, whatever size is asked for. Of the other numbers, user32 has those for scrolling with
+    // the middle button and some more itself, and loads them when none is found; the rest do not exist.
+    if (!icon && is_system_cursor(id) && (mod.empty() || mod == u"USER32")) return system_cursor(id);
     for (auto& [h, ci] : cursors().all)
         if (ci.shared && (!ci.pid || ci.pid == current_pid()) && ci.icon == icon && ci.module == mod && ci.res_id == id && ci.res_name == name &&
             (!cx || !ci.frame.cx || ci.frame.cx == cx))
             return h;
-    if (!icon && id >= 32512 && id <= 32672 && !(id >= 32652 && id <= 32662) && (mod.empty() || mod == u"USER32")) {
-        // A system cursor: nothing draws it here, so it needs no picture. Those for scrolling with the middle button, 32652 to 32662, are
-        // not drawn here: user32 has them, and loads them itself when none is found.
-        CurIcon* made = new_curicon(0, false);
-        if (!made) return 0;
-        CurIcon& ci = *made;
-        ci.module = mod;
-        ci.res_id = id;
-        ci.shared = true;
-        return ci.h;
-    }
+    PN_TRACE("[win32k] no cursor or icon %u of '%s', %u wide, yet: %x %x %x", id, narrow(str(mod)).c_str(), cx, want ? gp<u32>(want)[0] : 0, want ? gp<u32>(want)[1] : 0, want ? gp<u32>(want)[2] : 0);
     // IDI_APPLICATION, _ERROR, _QUESTION, _WARNING, _INFORMATION, _WINLOGO, _SHIELD: Windows loads them when
     // the session starts, here they are when the first program asks.
     if (icon && id >= 32512 && id <= 32518 && mod == u"USER32") {
@@ -317,6 +339,15 @@ static u64 set_icon_data(Call& c) {
     ci->hot_y = *gp<i16>(p + 0x1e);
     if (ci->shared && !ci->res_id && ci->res_name.empty()) ci->shared = false;
     take_bitmaps(ci->frame, *gp<u64>(p + 0x20), *gp<u64>(p + 0x28));
+    // One that moves has no bitmaps but a list: how many pictures it has (0x60) and steps (0x64), and a block (0x68) with the cursors that were
+    // made of the pictures, at 0x70 from its start which of them comes when, and at 0x78 for how long. It is shown as in its first step.
+    if (const u64 block = flags & 0x8 ? *gp<u64>(p + 0x68) : 0; block && *gp<u32>(p + 0x64)) {
+        const u32 first = *gp<u32>(block + *gp<u32>(p + 0x70));
+        if (const CurIcon* one = first < *gp<u32>(p + 0x60) ? find(*gp<u64>(block + 8ull * first)) : nullptr) {
+            ci->frame = one->frame;
+            ci->hot_x = one->hot_x, ci->hot_y = one->hot_y;
+        }
+    }
     // They are the icon's from now on, user32 does not delete them.
     for (u64 at : {0x20, 0x28, 0x30})
         if (const u64 h = *gp<u64>(p + at); gdi_get_as<Bitmap>(h, GDI_BITMAP)) gdi_delete(h);
@@ -417,6 +448,31 @@ NTSYS(NtUserDestroyCursor) {
     handle_free(ci->h);
     heap_free(ci->obj);
     cursors().all.erase(ci->h);
+    return 1;
+}
+
+// NtUserSetSystemCursor(h, id): the picture of one of Windows' own becomes that of h, which is gone then.
+NTSYS(NtUserSetSystemCursor) {
+    const u32 id = c.arg32(1);
+    CurIcon* from = find(c.arg(0));
+    if (!from) {
+        set_last_error(c, 1402);  // ERROR_INVALID_CURSOR_HANDLE
+        return 0;
+    }
+    CurIcon* to = find(system_cursor(id));
+    if (!to) return 0;
+    from = find(c.arg(0));
+    if (from == to) return 1;
+    to->frame = from->frame;
+    to->hot_x = from->hot_x, to->hot_y = from->hot_y;
+    to->chosen = true;
+    ++cursors().version;
+    if (!from->shared) {
+        const u64 h = from->h;
+        handle_free(h);
+        heap_free(from->obj);
+        cursors().all.erase(h);
+    }
     return 1;
 }
 
