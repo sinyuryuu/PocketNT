@@ -524,6 +524,7 @@ struct Input {
     i32 click_x = 0, click_y = 0;
     u64 cursor = 0;
     u64 over = 0;        // the window the pointer was last on
+    bool over_sink = false;  // and that is the one of an input sink, which has no place of its own
     SinkPlace sink;          // and the input sink, if there is one
     u32 sink_flags = 0;      // POINTER_MESSAGE_FLAG_* as that last heard of them
     bool sink_held = false;  // a button went down there, and it has the mouse until none is down
@@ -576,7 +577,7 @@ void input_line(const std::string& line);
 void leave_sink(Msg* next = nullptr);  // the same for an input sink. One of the thread that gets the next message is called before that, others find it in their queue
 void leave_pointed(Window* now);  // and for a window that hears of the mouse as of a pointer, when the next one is of another thread
 void pointer_unhandled(Call& c);  // DefWindowProc: what was heard of a pointer comes as a message of the mouse, too
-void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
+void check_leave(i32 x, i32 y, Window* now, bool sink = false);  // the pointer is on `now`: tells the window it was on, if that asked
 void look_under_mouse();
 
 // ---- window events (events.cpp) -----------------------------------------------------------

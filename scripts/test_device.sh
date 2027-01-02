@@ -317,6 +317,7 @@ if command -v zig >/dev/null; then
     guest badcommands -ldcomp
     guest sinkhandles -ldcomp -luser32
     guest inputsinks -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
+    guest restingpointers -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
     guest compositorclock
     guest folders -lshell32 -lole32 -luuid
     guest displayfields -luser32

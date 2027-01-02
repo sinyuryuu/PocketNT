@@ -894,10 +894,10 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     if (in.sink_held && window(in.sink.hwnd)) {
         m.sink = in.sink;
     } else if (!input_sink_at(w, m.x, m.y, m.sink) || !window(m.sink.hwnd)) {
-        if (!wheel) leave_sink();
+        if (!wheel && !m.still) leave_sink();
         return false;
     }
-    if (!wheel && !in.sink_held) {
+    if (!wheel && !m.still && !in.sink_held) {
         leave_sink(&m);
         if (held && m.message != 0x200) {
             in.sink = m.sink, in.sink_held = true;
@@ -909,9 +909,9 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     if (!to) return true;
     Queue& o = queue_of(to->tid);
     if (!wheel) {
-        check_leave(m.x, m.y, to);
+        check_leave(m.x, m.y, to, true);
         if (in.sink.hwnd != to->hwnd && o.cursor) in.cursor = o.cursor;
-        in.sink = m.sink;
+        if (!m.still) in.sink = m.sink;
         if (!held) in.sink_held = false;
         if (m.message == 0x200) touch_does(to, 1, m.x, m.y);
     }
@@ -920,7 +920,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     m.keys = m.wParam & 0xFFFF;
     m.lParam = wheel ? u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16)
                      : u64(u32(client_x(to, m.x)) & 0xFFFF) | (u64(u32(m.y - to->client().top) & 0xFFFF) << 16);
-    if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && !o.input.back().told && o.input.back().sink.hwnd == to->hwnd) m.left = o.input.back().left, o.input.back() = m;
+    if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && !o.input.back().told && o.input.back().sink.hwnd == to->hwnd && (o.input.back().still || !m.still)) m.left = o.input.back().left, o.input.back() = m;
     else o.input.push_back(m);
     o.notify(m.message == 0x200 ? 0x2 : 0x4);
     return true;
@@ -983,7 +983,7 @@ bool resolve_mouse(Call& c, Queue& q, Msg& m) {
             if (!behind) return false;
             w = behind;
         }
-        if (m.still) check_leave(m.x, m.y, w);
+        if (m.still || input_state().over_sink) check_leave(m.x, m.y, w);
         // The frame is drawn here, not by the program: its buttons are where they are seen, whichever part of the caption the window
         // says it is. Windows' theme says narrower ones than are drawn. Where the client area covers the frame, the program decides.
         const Rect& cr = w->client();

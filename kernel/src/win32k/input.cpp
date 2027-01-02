@@ -688,7 +688,7 @@ void character(u32 ch) {
 
 }  // namespace
 
-void check_leave(i32 x, i32 y, Window* now) {
+void check_leave(i32 x, i32 y, Window* now, bool sink) {
     Input& in = input_state();
     u64 h = now ? now->hwnd : 0;
     if (Window* old = window(in.over)) {
@@ -696,7 +696,7 @@ void check_leave(i32 x, i32 y, Window* now) {
         Window* t = window(q.track_hwnd);
         if (t && (q.track_flags & 2)) {
             Rect cl = t->client();
-            bool inside = h == t->hwnd && ((q.track_flags & 0x10) || (x >= cl.left && x < cl.right && y >= cl.top && y < cl.bottom));
+            bool inside = h == t->hwnd && (sink || (q.track_flags & 0x10) || (x >= cl.left && x < cl.right && y >= cl.top && y < cl.bottom));
             if (!inside) {
                 bool nc = q.track_flags & 0x10;
                 q.track_flags = 0;
@@ -706,6 +706,7 @@ void check_leave(i32 x, i32 y, Window* now) {
         }
     }
     in.over = h;
+    in.over_sink = sink;
 }
 
 void leave_sink(Msg* next) {
@@ -717,7 +718,6 @@ void leave_sink(Msg* next) {
     in.sink = {}, in.sink_held = false;
 }
 
-// The window at the mouse gets a WM_MOUSEMOVE though the user has not moved it.
 void leave_pointed(Window* now) {
     Input& in = input_state();
     Window* w = window(in.pointed);
@@ -725,9 +725,11 @@ void leave_pointed(Window* now) {
     post_message(w, 0x24A, u64(in.pointed_flags & 0x2002) << 16 | 1, 0);  // no button is down; who let it go may have been a loop of ours
     in.pointed = 0;
 }
+// The window at the mouse gets a WM_MOUSEMOVE though the user has not moved it, also one that hears of the mouse as of a pointer, or that of
+// an input sink. No pointer has left another for that: this is told when the mouse moves.
 static void tell_of_mouse(Window* w) {
     const Input& in = input_state();
-    if (!in.buttons) leave_pointed(w);
+    if (Window* held = in.capture || in.sink_held ? nullptr : window(in.pointed_held)) w = held;
     if (!w || !w->tid) return check_leave(in.x, in.y, w);
     Queue& q = queue_of(w->tid);
     if (!q.input.empty() && q.input.back().still) q.input.pop_back();  // one is enough, for a thread that takes none for a while
@@ -780,7 +782,11 @@ void pointer(i32 x, i32 y, u32 buttons, const i32* moved = nullptr) {
     Window* w = cap ? cap : over;
     if (Window* s = !cap ? window(in.sink_held ? in.sink.hwnd : in.pointed_held) : nullptr) w = s;
     if (!cap && !(old | buttons)) leave_pointed(over);
-    if (!cap) check_leave(in.x, in.y, over), in.under = in.over;
+    if (!cap) {
+        // Whether it is still at the sink is known after the hit test. Who has it while a button is down hears of that when it is let go.
+        if (!over || !over->tid || (!in.over_sink && !window(in.pointed_held))) check_leave(in.x, in.y, over);
+        in.under = over ? over->hwnd : 0;
+    }
     if (over && over->server_proc) {  // a menu follows the finger
         in.touch_x = in.x;
         in.touch_y = in.y;
