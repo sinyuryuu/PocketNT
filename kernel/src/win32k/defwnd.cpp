@@ -564,6 +564,45 @@ struct MessageText {
         return r;
     }
 };
+
+// A character in wParam, for a window of the other kind. One of two bytes comes to an ANSI window as two WM_CHARs: first is that before.
+struct MessageCharacter {
+    u64 wp;
+    u32 first = 0;
+
+    MessageCharacter(u32 msg, u64 wp0, bool from_ansi, bool wants_ansi) : wp(wp0) {
+        if (from_ansi == wants_ansi) return;
+        switch (msg) {
+        case 0x102: case 0xCC:  // WM_CHAR, EM_SETPASSWORDCHAR: user32 has made one character of an ANSI program's bytes
+            if (from_ansi) return;
+            break;
+        case 0x2F: case 0x103: case 0x106: case 0x107: case 0x10F: case 0x120: case 0x286:
+            break;  // WM_CHARTOITEM, WM_DEADCHAR, WM_SYSCHAR, WM_SYSDEADCHAR, WM_IME_COMPOSITION, WM_MENUCHAR, WM_IME_CHAR
+        default: return;
+        }
+        const u32 low = wp & 0xFF, high = wp >> 8 & 0xFF;
+        const u64 rest = msg == 0x2F || msg == 0x120 ? wp & ~0xFFFFull : 0;  // these two have something else beside it
+        if (from_ansi) {
+            std::string s;
+            if (msg == 0x10F || msg == 0x286) {  // the lead byte is the high one
+                if (high) s += static_cast<char>(high);
+                s += static_cast<char>(low);
+            } else {
+                s += static_cast<char>(low);
+                if (high) s += static_cast<char>(high);
+            }
+            const std::u16string u = cp_to_utf16(g_config.acp, s);
+            wp = rest | (u.empty() ? 0 : u[0]);
+            return;
+        }
+        const std::string s = cp_from_utf16(g_config.acp, std::u16string(1, static_cast<char16_t>(wp)));
+        if (s.empty()) return;
+        const u32 lead = static_cast<u8>(s[0]);
+        if (s.size() == 1) wp = rest | lead;
+        else if (msg == 0x102 || msg == 0xCC) first = lead, wp = static_cast<u8>(s[1]);
+        else wp = (wp & ~0xFFFFull) | lead << 8 | static_cast<u8>(s[1]);
+    }
+};
 }  // namespace
 
 // NtUserGetTitleBarInfo(hwnd, TITLEBARINFO* {cb, RECT, state[6]}): states of the bar itself, nothing,
@@ -639,6 +678,9 @@ NTSYS(NtUserMessageCall) {
         u64 proc = result_info;
         bool proc_ansi = ansi;
         if (!unwrap_proc(proc, proc_ansi)) return 0;
+        const MessageCharacter character(msg, wp, ansi, proc_ansi);
+        wp = character.wp;
+        if (character.first) call_client_proc(c, w, proc, proc_ansi, msg, character.first, lp);
         MessageText text(c, w, msg, wp, lp, ansi, proc_ansi);
         return text.finish(call_client_proc(c, w, proc, proc_ansi, msg, wp, text.lp), msg, wp,
                            [&](u32 m, u64 a, u64 b) { return call_client_proc(c, w, proc, proc_ansi, m, a, b); });
@@ -646,6 +688,14 @@ NTSYS(NtUserMessageCall) {
     bool sends = type == 0x2B1 || type == 0x2B2 || type == 0x2B3 || type == 0x2B7 || type == 0x2B8;
     MessageText text(c, w, sends ? msg : 0, wp, lp, ansi, (w->f<u8>(wnd::state + 2) & 8) != 0);
     lp = text.lp;
+    const MessageCharacter character(sends && !w->server_proc ? msg : 0, wp, ansi, (w->f<u8>(wnd::state + 2) & 8) != 0);
+    wp = character.wp;
+    if (character.first) {
+        if ((type == 0x2B7 || type == 0x2B8) && w->tid != w32(c).tid) send_notify(w, msg, character.first, lp);
+        else send_message(c, w, msg, character.first, lp, timeout);
+        w = window(hwnd);
+        if (!w) return 0;
+    }
     switch (type) {
     case 0x29E:  // FNID_DEFWINDOWPROC
         return def_window_proc(c, w, msg, wp, lp, ansi);
