@@ -85,6 +85,7 @@ all after it belongs to the program.
   Mac's disk, and 15 within `C:`. Install games and large programs there. Programs start in `C:\Users\user`, not in the terminal's folder;
   `--cwd 'Z:\Users\me\build'` starts them elsewhere. macOS may ask whether your terminal may use a folder such as Documents.
   Of the attributes of Windows, files on `Z:` keep only read-only.
+  A character that no name in Windows can have, such as `:` or `?`, is another one there that looks like a box; the file keeps its name on the Mac.
 - **Exit codes.** macOS has 8 bits for them, Windows 32. The lowest 8 are passed on; if those are 0 and the code is not, it becomes 1. So success and
   failure are never confused.
 - **Ctrl+C** goes to every program at the terminal, as in Windows. A program that does not handle it ends with code 58, the lowest 8 bits of Windows'

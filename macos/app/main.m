@@ -118,8 +118,22 @@ static void failed(const char* text) {
     else [_later addObject:program];
 }
 
-// What Windows calls a file of the Mac
-static NSString* on_z(NSString* path) { return [@"Z:" stringByAppendingString:[path stringByReplacingOccurrencesOfString:@"/" withString:@"\\"]]; }
+// What Windows calls a file of the Mac: what no name there can have is the character 0xF000 above it, and letters are one with their marks
+// (shown_name in kernel/src/fs.cpp).
+static NSString* on_z(NSString* path) {
+    NSMutableArray<NSString*>* names = [NSMutableArray array];
+    for (NSString* n in [path componentsSeparatedByString:@"/"]) {
+        NSMutableString* s = [n.precomposedStringWithCanonicalMapping mutableCopy];
+        for (NSUInteger i = 0; i < s.length; i++) {
+            const unichar c = [s characterAtIndex:i];
+            const bool last = i + 1 == s.length;
+            if (c < 32 || (c < 128 && strchr("\"*:<>?\\|", c)) || (last && (c == ' ' || c == '.')))
+                [s replaceCharactersInRange:NSMakeRange(i, 1) withString:[NSString stringWithFormat:@"%C", (unichar)(c + 0xF000)]];
+        }
+        [names addObject:s];
+    }
+    return [@"Z:" stringByAppendingString:[names componentsJoinedByString:@"\\"]];
+}
 
 - (void)application:(NSApplication*)a openURLs:(NSArray<NSURL*>*)urls {
     for (NSURL* u in urls)
