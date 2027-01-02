@@ -321,6 +321,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `hiddendc` | The DC of a hidden window: nothing is drawn there, it takes no longer for a large window, and a program that keeps it draws once the window shows |
 | `doublebyte` | Characters of two bytes (Chinese, Japanese, Korean) in ANSI programs: `SM_DBCSENABLED`, `CharNextA`, `WM_CHAR`, and typing in a program as of Delphi |
 | `messages` | Messages between threads and processes, timeouts, programs that hang; work for a `DispatcherQueue` |
+| `across` | Messages with pointers to the windows of another program: structures, texts and numbers, both ways; needs Windows in Traditional Chinese |
 | `carried` | The structures that messages carry, to windows, hooks and back to the sender, in 32-bit programs as well; `GetComboBoxInfo` |
 | `helpkey` | F1 is also `WM_KEYF1`, and that is `WM_HELP` for the window and those around it, with their help numbers |
 | `messagepos` | Where the pointer was at a message, also at those of timers and for painting: `GetMessagePos`, by which tips find their place |

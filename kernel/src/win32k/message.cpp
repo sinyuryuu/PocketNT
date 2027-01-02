@@ -462,39 +462,98 @@ bool receive_sent(Call& c, Queue& q) {
 
 namespace {
 
-// Pointers in the messages of another process mean nothing here: the data goes through
-// shared memory. `back` is what to copy to the sender's buffer afterwards.
+// What a message points at, when Windows brings that to windows of other programs: it does for those below WM_USER.
+struct Pointed {
+    enum Kind { None, Data, Text, Buffer, Numbers, Copy, Frame } kind = None;
+    u32 in = 0, back = 0;  // Data: how many bytes go there, and back
+};
+Pointed pointed_at(const Window* w, u32 msg, u64 wp) {
+    const u32 style = w->style();
+    // Lists that hold numbers of the program and not text
+    const bool list = msg >= 0x180 && msg <= 0x1B7, combo = msg >= 0x140 && msg <= 0x163;
+    const bool numbers = (style & 0x30) && ((list && !(style & 0x40)) || (combo && !(style & 0x200)));
+    const u32 count = static_cast<u32>(std::min<u64>(wp, 0x40000)) * 4;
+    switch (msg) {
+    case 0x0C: case 0x1A: case 0xC2:                              // WM_SETTEXT, WM_SETTINGCHANGE, EM_REPLACESEL
+        return {Pointed::Text};
+    case 0x143: case 0x14A: case 0x14C: case 0x14D: case 0x158:   // CB_ADDSTRING ...
+    case 0x180: case 0x181: case 0x18C: case 0x18F: case 0x1A2:   // LB_ADDSTRING ...
+        return {numbers ? Pointed::None : Pointed::Text};
+    case 0x145: case 0x18D: case 0x196: return {Pointed::Text};   // CB_DIR, LB_DIR, LB_ADDFILE
+    case 0x0D: case 0xC4: case 0x148: case 0x189:                 // WM_GETTEXT, EM_GETLINE, CB_GETLBTEXT, LB_GETTEXT
+        if (numbers) return {Pointed::Data, 0, 8};
+        return {Pointed::Buffer};
+    case 0xB0: case 0x140: return {Pointed::Numbers};             // EM_GETSEL, CB_GETEDITSEL: wParam points, too
+    case 0x4A: return {Pointed::Copy};                            // WM_COPYDATA
+    case 0x83:                                                    // WM_NCCALCSIZE
+        if (wp) return {Pointed::Frame, 0x38, 0x30};
+        return {Pointed::Data, 0x10, 0x10};
+    case 0x49: return {Pointed::Data, static_cast<u32>(wp), 0};   // WM_COPYGLOBALDATA
+    case 0x24: case 0x46: return {Pointed::Data, 0x28, 0x28};     // WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING
+    case 0x47: case 0x53: return {Pointed::Data, 0x28, 0};        // WM_WINDOWPOSCHANGED, WM_HELP
+    case 0x7C: return {Pointed::Data, 8, 8};                      // WM_STYLECHANGING, WM_STYLECHANGED
+    case 0x7D: return {Pointed::Data, 8, 0};
+    case 0x87: return {Pointed::Data, 0x30, 0};                   // WM_GETDLGCODE
+    case 0x213: return {Pointed::Data, 0x18, 0x18};               // WM_NEXTMENU
+    case 0x214: case 0x216:                                       // WM_SIZING, WM_MOVING
+    case 0xB3: case 0xB4: case 0x198:                             // EM_SETRECT, EM_SETRECTNP, LB_GETITEMRECT
+        return {Pointed::Data, 0x10, 0x10};
+    case 0xB2: case 0x152: return {Pointed::Data, 0, 0x10};       // EM_GETRECT, CB_GETDROPPEDCONTROLRECT
+    case 0x2B: return {Pointed::Data, 0x40, 0};                   // WM_DRAWITEM, WM_MEASUREITEM, WM_DELETEITEM, WM_COMPAREITEM
+    case 0x2C: return {Pointed::Data, 0x20, 0x20};
+    case 0x2D: return {Pointed::Data, 0x20, 0};
+    case 0x39: return {Pointed::Data, 0x38, 0};
+    case 0xE9: case 0xEA: return {Pointed::Data, 0x1C, 0x1C};     // SBM_SETSCROLLINFO, SBM_GETSCROLLINFO
+    case 0xEB: return {Pointed::Data, 0x3C, 0x3C};                // SBM_GETSCROLLBARINFO
+    case 0x164: return {Pointed::Data, 0x40, 0x40};               // CB_GETCOMBOBOXINFO
+    case 0x229: return {Pointed::Data, 0, 4};                     // WM_MDIGETACTIVE
+    case 0xCB: case 0x192: return {Pointed::Data, count, 0};      // EM_SETTABSTOPS, LB_SETTABSTOPS
+    case 0x191: return {Pointed::Data, 0, count};                 // LB_GETSELITEMS
+    }
+    return {};
+}
+
+// Pointers in the messages of another process mean nothing here: the data goes through shared memory. Text is in the characters
+// of the window; `ask` sends the window a message.
 struct Marshal {
-    u64 lp, shm = 0, out = 0;
-    u32 back = 0;
-    bool text_out = false;
-    Marshal(u32 msg, u64 wp, u64 lp0, bool ansi) : lp(lp0) {
-        if (!lp || in_session(lp)) return;
-        auto text = [&] {
-            std::u16string s = ansi ? cp_to_utf16(g_config.acp, std::string(gp<char>(lp))) : std::u16string(gp<char16_t>(lp));
-            shm = heap_alloc((s.size() + 1) * 2);
-            std::memcpy(gp<void>(shm), s.data(), s.size() * 2);
-        };
-        switch (msg) {
-        case 0x0C:                                    // WM_SETTEXT
-        case 0x1A:                                    // WM_SETTINGCHANGE
-        case 0xC2:                                    // EM_REPLACESEL
-        case 0x143: case 0x14A: case 0x14C: case 0x14D: case 0x158:  // CB_ADDSTRING ...
-        case 0x180: case 0x181: case 0x18C: case 0x18F: case 0x1A2:  // LB_ADDSTRING ...
-            text();
+    u64 wp, lp, shm = 0;
+    u64 out = 0, out_wp = 0;  // the sender's
+    u32 msg, unit;
+    Pointed what;
+
+    template <class Ask>
+    Marshal(const Window* w, u32 m, u64 wp0, u64 lp0, Ask ask) : wp(wp0), lp(lp0), msg(m), unit(w->f<u8>(wnd::state + 2) & 8 ? 1 : 2) {
+        if (!in_session(lp)) what = pointed_at(w, msg, wp);
+        if (what.kind == Pointed::Numbers && (lp || wp)) {
+            shm = heap_alloc(0x10);
+            if (wp) out_wp = wp, *gp<u32>(shm) = *gp<u32>(wp), wp = shm;
+            if (lp) out = lp, *gp<u32>(shm + 8) = *gp<u32>(lp), lp = shm + 8;
+            return;
+        }
+        if (!lp) return;
+        switch (what.kind) {
+        case Pointed::None: case Pointed::Numbers: return;
+        case Pointed::Text: {
+            const u64 n = unit == 1 ? std::strlen(gp<char>(lp)) + 1 : (std::char_traits<char16_t>::length(gp<char16_t>(lp)) + 1) * 2;
+            shm = heap_alloc(n);
+            std::memcpy(gp<void>(shm), gp<void>(lp), n);
             break;
-        case 0x49:                                    // WM_COPYGLOBALDATA
-            shm = heap_alloc(wp = std::min<u64>(wp, 16 << 20));
-            std::memcpy(gp<void>(shm), gp<void>(lp), wp);
+        }
+        case Pointed::Buffer: {
+            // How many characters there is room for: that is said, or it is as long as the text.
+            u64 room = msg == 0x0D ? wp : msg == 0xC4 ? *gp<u16>(lp) : 0;
+            if (msg == 0x148 || msg == 0x189) room = static_cast<u64>(std::max<i32>(0, static_cast<i32>(ask(msg + 1, wp)))) + 1;
+            room = std::min<u64>(room, 0x100000);
+            if (msg == 0x0D) wp = room;
+            what.back = static_cast<u32>(room) * unit;
+            shm = heap_alloc(what.back + 2);
+            std::memset(gp<void>(shm), 0, what.back + 2);
+            if (msg == 0xC4) *gp<u16>(shm) = static_cast<u16>(room);
             break;
-        case 0x0D:                                    // WM_GETTEXT
-            back = static_cast<u32>(std::min<u64>(wp, 0x10000) * 2);
-            text_out = true;
-            shm = heap_alloc(back + 2);
-            break;
-        case 0x4A: {                                  // WM_COPYDATA {dwData, cbData, lpData}
-            u32 n = *gp<u32>(lp + 8);
-            u64 data = *gp<u64>(lp + 16);
+        }
+        case Pointed::Copy: {  // {dwData, cbData, lpData}
+            const u32 n = *gp<u32>(lp + 8);
+            const u64 data = *gp<u64>(lp + 16);
             shm = heap_alloc(0x20 + u64(n));
             *gp<u64>(shm) = *gp<u64>(lp);
             *gp<u32>(shm + 8) = n;
@@ -502,34 +561,33 @@ struct Marshal {
             if (data && n) std::memcpy(gp<void>(shm + 0x20), gp<void>(data), n);
             break;
         }
-        case 0xE9: case 0xEA:                         // SBM_SETSCROLLINFO, SBM_GETSCROLLINFO
-            back = 0x1C;
+        case Pointed::Frame: case Pointed::Data:
+            shm = heap_alloc(std::max(what.in, what.back) + 0x28);
+            std::memset(gp<void>(shm), 0, what.back);
+            std::memcpy(gp<void>(shm), gp<void>(lp), what.in);
+            if (const u64 at = what.kind == Pointed::Frame ? *gp<u64>(lp + 0x30) : 0) {  // NCCALCSIZE_PARAMS {RECT[3], WINDOWPOS*}
+                std::memcpy(gp<void>(shm + 0x38), gp<void>(at), 0x28);
+                *gp<u64>(shm + 0x30) = shm + 0x38;
+            }
             break;
-        case 0x24: back = 0x28; break;                // WM_GETMINMAXINFO
-        case 0x46: case 0x47: back = 0x28; break;     // WM_WINDOWPOSCHANGING
-        case 0x214: case 0x216: back = 0x10; break;   // WM_SIZING, WM_MOVING
-        default: return;
-        }
-        if (!shm) {
-            shm = heap_alloc(back);
-            std::memcpy(gp<void>(shm), gp<void>(lp), back);
         }
         out = lp;
         lp = shm;
     }
     ~Marshal() { heap_free(shm); }
-    void finish(u64 result, bool ansi) {
-        if (!shm || !back) return;
-        if (!text_out) {
-            std::memcpy(gp<void>(out), gp<void>(shm), back);
-        } else if (ansi) {
-            std::string s = cp_from_utf16(g_config.acp, std::u16string(gp<char16_t>(shm)));
-            size_t n = std::min<size_t>(s.size(), back / 2 - 1);
-            std::memcpy(gp<void>(out), s.data(), n);
-            gp<char>(out)[n] = 0;
-        } else {
-            std::memcpy(gp<void>(out), gp<void>(shm), std::min<u64>((result + 1) * 2, back));
+    void finish(u64 result) {
+        if (!shm) return;
+        if (what.kind == Pointed::Numbers) {
+            if (out_wp) *gp<u32>(out_wp) = *gp<u32>(shm);
+            if (out) *gp<u32>(out) = *gp<u32>(shm + 8);
+            return;
         }
+        const i32 r = static_cast<i32>(result);
+        u64 n = what.back;
+        if (what.kind == Pointed::Buffer) n = r < 0 ? 0 : std::min<u64>((u64(r) + (msg == 0xC4 ? 0 : 1)) * unit, n);  // EM_GETLINE does not end it
+        else if (msg == 0x191) n = r < 0 ? 0 : std::min<u64>(u64(r) * 4, n);
+        else if (msg == 0x148 || msg == 0x189) n = r < 0 ? 0 : g_wow ? 4 : 8;  // a number of the program's
+        if (n) std::memcpy(gp<void>(out), gp<void>(shm), n);
     }
     Marshal(const Marshal&) = delete;
 };
@@ -640,12 +698,17 @@ u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms, bo
     if (!to) return 0;
     Queue& q = queue_of(me);
     bool foreign = w->pid != current_pid();
-    Marshal m(msg, wp, foreign ? lp : 0, false);
+    std::optional<Marshal> there;
+    if (foreign) {
+        there.emplace(w, msg, wp, lp, [&](u32 m, u64 a) { return send_message(c, w, m, a, 0, timeout_ms, nullptr, unless_hung); });
+        to = find_queue(receiver);
+        if (!to || w->dead) return 0;
+    }
     auto* s = shm_new<Sent>();
     s->hwnd = w->hwnd;
     s->msg = msg;
-    s->wp = wp;
-    s->lp = foreign ? m.lp : lp;
+    s->wp = there ? there->wp : wp;
+    s->lp = there ? there->lp : lp;
     s->from = me;
     to->sent.push_back(s);
     to->notify(QS_SENDMESSAGE);
@@ -658,7 +721,7 @@ u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms, bo
         if (t >= end || (to && hung(*to))) {
             s->orphan = true;
             // The receiver may still read the data: leave it to it.
-            m.shm = 0;
+            if (there) there->shm = 0;
             return 0;
         }
         u32 seen = q.ev.seq.load();
@@ -668,7 +731,7 @@ u64 send_message(Call& c, Window* w, u32 msg, u64 wp, u64 lp, u32 timeout_ms, bo
     }
     u64 r = s->result;
     shm_delete(s);
-    if (foreign) m.finish(r, false);
+    if (there) there->finish(r);
     if (ok) *ok = true;
     return r;
 }
@@ -686,7 +749,7 @@ static bool carry(Window* w, u32 msg, u64 wp, u64& lp, u64& text) {
         lp = text;
         return true;
     }
-    if (msg != 0x1A) return in_session(lp) || w->pid == current_pid() || !Marshal(msg, wp, lp, false).shm;
+    if (msg != 0x1A) return in_session(lp) || w->pid == current_pid() || pointed_at(w, msg, wp).kind == Pointed::None;
     if (!AddressSpace::get().readable(lp, 2)) return false;
     const bool ansi = w->f<u8>(wnd::state + 2) & 8;  // the text is already what the window wants
     const u64 size = ansi ? std::strlen(gp<char>(lp)) + 1 : (std::char_traits<char16_t>::length(gp<char16_t>(lp)) + 1) * 2;
@@ -1349,10 +1412,25 @@ NTSYS(NtUserMsgWaitForMultipleObjectsEx) {
 // NtUserWaitForInputIdle(hprocess, ms, ...): 0, it is idle
 NTSYS(NtUserWaitForInputIdle) { return 0; }
 
-// A message with a pointer that means nothing in the window's process.
-static bool points(Window* w, u32 msg, u64 lp) {
-    return lp && !in_session(lp) && w->pid != current_pid() && (msg == 0x0C || msg == 0x0D || msg == 0x1A || msg == 0x4A);
+// Messages that only work while their sender waits, as what they point at is the sender's. Windows refuses to post them, to any
+// window and with any parameters (ERROR_MESSAGE_SYNC_ONLY).
+bool needs_its_sender(u32 msg) {
+    static constexpr u16 kRanges[][2] = {
+        {0x01, 0x01}, {0x0C, 0x0E}, {0x14, 0x14}, {0x1A, 0x1B}, {0x24, 0x24}, {0x27, 0x27}, {0x2B, 0x2D}, {0x31, 0x31}, {0x38, 0x39}, {0x46, 0x47},
+        {0x49, 0x4A}, {0x53, 0x53}, {0x59, 0x5A}, {0x70, 0x70}, {0x7C, 0x7D}, {0x81, 0x81}, {0x83, 0x83}, {0x85, 0x85}, {0x87, 0x87}, {0x8B, 0x8C},
+        {0x90, 0x95}, {0xB0, 0xB0}, {0xB2, 0xB4}, {0xC2, 0xC2}, {0xC4, 0xC4}, {0xCB, 0xCB}, {0xE3, 0xE3}, {0xE9, 0xEB}, {0x108, 0x108},
+        {0x10A, 0x10A}, {0x110, 0x110}, {0x11A, 0x11A}, {0x11C, 0x11C}, {0x124, 0x124}, {0x132, 0x138}, {0x140, 0x140}, {0x143, 0x143},
+        {0x148, 0x14A}, {0x14C, 0x14D}, {0x152, 0x152}, {0x158, 0x158}, {0x164, 0x164}, {0x180, 0x181}, {0x189, 0x18A}, {0x18C, 0x18C},
+        {0x18F, 0x18F}, {0x191, 0x192}, {0x196, 0x196}, {0x198, 0x198}, {0x1A2, 0x1A2}, {0x1AA, 0x1AD}, {0x1B2, 0x1B2}, {0x1EB, 0x1EB},
+        {0x210, 0x210}, {0x213, 0x214}, {0x216, 0x216}, {0x220, 0x220}, {0x229, 0x22B}, {0x22D, 0x22F}, {0x24D, 0x24D}, {0x281, 0x281},
+        {0x283, 0x283}, {0x288, 0x288}, {0x2E0, 0x2E5}, {0x2FA, 0x2FA}, {0x309, 0x309}, {0x30B, 0x30C}, {0x314, 0x314}, {0x33F, 0x33F},
+    };
+    for (auto& r : kRanges)
+        if (msg <= r[1]) return msg >= r[0];
+    return false;
 }
+// A message with a pointer that means nothing in the window's process.
+static bool points(Window* w, u32 msg, u64 lp) { return lp && !in_session(lp) && w->pid != current_pid() && needs_its_sender(msg); }
 
 static void post_to_all(u32 msg, u64 wp, u64 lp) {
     for (Window* w = desktop()->first_child(); w; w = w->next())
@@ -1371,6 +1449,10 @@ NTSYS(NtUserPostMessage) {
         post_to_all(c.arg32(1), c.arg(2), c.arg(3));
         return 1;
     }
+    if (needs_its_sender(c.arg32(1))) {
+        set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
+        return 0;
+    }
     if (!h) {
         post_thread_message(w32(c).tid, c.arg32(1), c.arg(2), c.arg(3));
         return 1;
@@ -1378,10 +1460,6 @@ NTSYS(NtUserPostMessage) {
     Window* w = window(h);
     if (!w) {
         set_last_error(c, 1400);
-        return 0;
-    }
-    if (points(w, c.arg32(1), c.arg(3))) {
-        set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
         return 0;
     }
     post_message(w, c.arg32(1), c.arg(2), c.arg(3));
@@ -1404,6 +1482,10 @@ NTSYS(NtUserScheduleDispatchNotification) {
 
 // NtUserPostThreadMessage(tid, msg, wParam, lParam)
 NTSYS(NtUserPostThreadMessage) {
+    if (needs_its_sender(c.arg32(1))) {
+        set_last_error(c, 1159);  // ERROR_MESSAGE_SYNC_ONLY
+        return 0;
+    }
     if (!find_queue(c.arg32(0))) {
         set_last_error(c, 1444);  // ERROR_INVALID_THREAD_ID
         return 0;
