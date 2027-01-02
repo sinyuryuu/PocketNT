@@ -531,6 +531,7 @@ struct Arena {
     u64 size;
     bool cached;
     bool sync_cache;  // exported memory that needs explicit CPU cache maintenance
+    u64 mapped;       // of these bytes here, if not by Vulkan
 };
 std::mutex g_arena_mu;
 Arena g_arenas[1024];
@@ -701,6 +702,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     if (way == Host) {
         if (a.cached) return fail("the processor's cache is not looked at");
         a.map = static_cast<u8*>(given_at);
+        a.mapped = given_size;
         return fd;
     }
     void* m = nullptr;
@@ -718,6 +720,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     if (!m) {
         if (theirs) AHardwareBuffer_release(theirs);  // Vulkan has its own hold on it
         a.map = static_cast<u8*>(other);
+        a.mapped = q.size;
         return fd;
     }
     // Is it the same memory? The file of some drivers has something of their own at the start.
@@ -740,7 +743,7 @@ int share_memory(const ArenaRequest& q, Way way, Arena& a, const char*& why) {
     return fd;
 }
 
-int make_arena(const ArenaRequest& q) {
+int make_arena(const ArenaRequest& q, u32* number = nullptr) {
     static u32 way = kWays;  // the first that works is the one from then on; only one thread comes here
     if (q.size < 4) return -1;
     Arena a;
@@ -769,17 +772,30 @@ int make_arena(const ArenaRequest& q) {
     }
     if (fd < 0) return -1;
     std::lock_guard lk(g_arena_mu);
-    u32 n = g_arena_count;
-    if (n >= std::size(g_arenas) - 1) {  // the arena stays: this is the end of what a program can have
+    u32 n = 1;  // number 0 is none
+    while (n <= g_arena_count && g_arenas[n].buffer) ++n;
+    if (n >= std::size(g_arenas)) {  // the arena stays: this is the end of what a program can have
         close(fd);
         return -1;
     }
     // On an Adreno 610, the program's mapping and the GPU can see stale data in either direction even though Vulkan
     // reports HOST_COHERENT: seen with the drivers 0x8026705d and 0x80267068 (#382), so no driver of it is trusted.
     a.sync_cache |= way == Exported && g_props.vendorID == 0x5143 && g_props.deviceID >> 16 == 0x0601;
-    g_arenas[n + 1] = a;  // number 0 is none
-    g_arena_count = n + 1;
+    g_arenas[n] = a;
+    g_arena_count = std::max(g_arena_count.load(), n);
+    if (number) *number = n;
     return fd;
+}
+
+// Nothing that the GPU still has to do needs it: the program's driver has waited for that.
+void free_arena(u32 n) {
+    std::lock_guard lk(g_arena_mu);
+    if (!n || n >= std::size(g_arenas) || !g_arenas[n].buffer) return;
+    Arena& a = g_arenas[n];
+    vkDestroyBuffer(g_dev, a.buffer, nullptr);
+    vkFreeMemory(g_dev, a.memory, nullptr);
+    if (a.mapped) munmap(a.map, a.mapped);
+    a = {};
 }
 
 struct DirectSlot {
@@ -832,9 +848,10 @@ void socket_thread() {
         } else {
             g_files.push_back(r.file);
             g_file = r.file;
-            const int fd = make_arena({r.kind, 0, r.size});
+            u32 number = 0;
+            const int fd = make_arena({r.kind, 0, r.size}, &number);
             if (fd >= 0) close(fd);
-            g_header->answer = fd < 0 ? 0 : g_arena_count.load();
+            g_header->answer = number;
             __atomic_fetch_add(&g_header->answers, 1, __ATOMIC_SEQ_CST);
             wake(nullptr);
         }
@@ -942,8 +959,8 @@ void socket_thread() {
             continue;
         }
 #endif
-        int fd = make_arena(q);
-        u32 number = fd < 0 ? 0 : g_arena_count.load();
+        u32 number = 0;
+        int fd = make_arena(q, &number);
         msghdr m{};
         iovec io{&number, sizeof number};
         m.msg_iov = &io;
@@ -3894,7 +3911,7 @@ void direct_present(const DirectPresentCmd& c) {
         std::lock_guard lk(g_direct_mu);
         if (const auto& s = g_direct.slots[f.slot % kDirectSlots]; g_direct.id && g_direct.id == f.swap_id && s.w == f.width && s.h == f.height && s.layout == VK_IMAGE_LAYOUT_GENERAL) from = s.image;
     }
-    if (from) {
+    if (from && g_arenas[f.at.arena].buffer) {
         outside();
         const u64 bytes = u64(f.pitch) * f.height;
         VkImageMemoryBarrier b{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
@@ -4064,6 +4081,18 @@ void run(const Command* c) {
         present(as<PresentCmd>(c));
         break;
     case Op::DirectPresent: direct_present(as<DirectPresentCmd>(c)); break;
+    case Op::FreeArena: {
+        const u32 n = as<ObjectCmd>(c).id;
+        for (auto& v : g_views.at) {
+            if (!v || v->texels.empty() || v->texels_at.arena != n) continue;
+            for (VkBufferView t : v->texels)
+                if (t) vkDestroyBufferView(g_dev, t, nullptr);
+            v->texels.clear();
+        }
+        free_arena(n);
+        touch_all();  // the next buffer may have the same handle
+        break;
+    }
 
     case Op::CreateImage: create_image(as<ImageCmd>(c)); break;
     case Op::DestroyImage: {
@@ -4676,10 +4705,9 @@ bool draws_right() {
     constexpr u32 kSide = 64, kTop = 8, kBgra = 87, kFloat2 = 16, kRgba = 28;
     u32 arena[2];
     for (u32 kind : {u32(Upload), u32(Readback)}) {
-        int fd = make_arena({kind, 0, 4 * kArenaTail});
+        int fd = make_arena({kind, 0, 4 * kArenaTail}, &arena[kind]);
         if (fd < 0) return false;
         close(fd);
-        arena[kind] = g_arena_count;
     }
     u8* in = g_arenas[arena[Upload]].map;
     auto send = [](auto c, Op op, const void* more = nullptr, u32 bytes = 0) {

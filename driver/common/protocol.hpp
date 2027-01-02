@@ -85,13 +85,13 @@ enum Features : u8 { Sampled = 1, Target = 2, Blendable = 4, Depth = 8, Vertex =
 // D3DKMTEscape on the GPU adapter: driver-private data for the kernel.
 struct Escape {
     static constexpr u32 kMagic = 0x47544E50;  // "PNTG"
-    enum : u32 { Connect = 1, AddArena, Wake, Wait, Known, Shown, Crossing };
+    enum : u32 { Connect = 1, AddArena, Wake, Wait, Known, Shown, Crossing, FreeArena };
     u32 magic, op;
     u32 a, b;   // AddArena: kind, and out its number. Wait: the submission, milliseconds. Known: a shared allocation, and out
                 // whether a device or a handle still holds it. Shown: waits up to a microseconds (~0: as long as it takes) until the
                 // kernel has read every frame presented, and out for how many microseconds the last one has been in its window
-                // Crossing: the kernel's handle of an allocation
-    u64 p;      // Connect: out the ring's address. AddArena: size, and out its address. Crossing: out the Exchange's, or 0
+                // Crossing: the kernel's handle of an allocation. FreeArena: kind
+    u64 p;      // Connect: out the ring's address. AddArena: size, and out its address. FreeArena: that address. Crossing: out the Exchange's, or 0
 };
 
 // The kernel to the Vulkan process, on their socket; the answer comes with the arena's descriptor.
@@ -123,7 +123,7 @@ enum class Op : u32 {
     VertexBuffers, IndexBuffer, Topology, Layout, Shader, Constants, Textures, Samplers, Targets, ComputeUavs, Viewports, Scissors, Blend,
     DepthState, Raster, StreamTargets,
     ClearTarget, ClearDepth, ClearUav, ClearRects, Draw, DrawIndexed, DrawIndirect, Dispatch, DispatchIndirect, DrawAuto, BeginQuery, EndQuery, Predicate,
-    CreateQuery, DestroyQuery, CopyCount, DirectPresent,
+    CreateQuery, DestroyQuery, CopyCount, DirectPresent, FreeArena,
 };
 
 struct Command {

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <map>
 #include <mutex>
 #include <vector>
 
@@ -41,6 +42,7 @@ std::mutex g_mu;
 int g_sock = -1;
 Header* g_header = nullptr;
 u64 g_ring_at = 0;
+std::map<u64, u64> g_arenas;  // where each is, and its size
 
 // Where the Vulkan process is outside of the machine that this Linux is in: the folder whose files are memory of both.
 const char* remote() {
@@ -196,8 +198,24 @@ NTSTATUS add_arena(Escape& e) {
     PN_INFO("[gpu] arena %u: %llu MB at %llx", number, static_cast<unsigned long long>(q.size >> 20), static_cast<unsigned long long>(base));
     const bool upload = q.kind == Upload;
     gpu_stats_add_memory(current_pid(), upload ? q.size : 0, upload ? 0 : q.size, q.size);
+    g_arenas[base] = q.size;
     e.b = number;
     e.p = base;
+    return st::SUCCESS;
+}
+
+// The program is done with an arena, and tells the Vulkan process through the ring. Files shared with a Mac stay.
+NTSTATUS free_arena(Escape& e) {
+    std::lock_guard lk(g_mu);
+    if (remote()) return st::NOT_SUPPORTED;
+    const auto arena = g_arenas.find(e.p);
+    if (arena == g_arenas.end()) return st::INVALID_PARAMETER;
+    const u64 size = arena->second;
+    if (NTSTATUS s = AddressSpace::get().unmap_view(e.p); !nt_success(s)) return s;
+    g_arenas.erase(arena);
+    PN_INFO("[gpu] the %llu MB at %llx are given back", static_cast<unsigned long long>(size >> 20), static_cast<unsigned long long>(e.p));
+    const bool upload = e.a == Upload;
+    gpu_stats_sub_memory(current_pid(), upload ? size : 0, upload ? 0 : size, size);
     return st::SUCCESS;
 }
 
@@ -425,6 +443,7 @@ NTSTATUS gpu_escape(Escape& e) {
     if (!g_header) return st::INVALID_PARAMETER;
     switch (e.op) {
     case Escape::AddArena: return add_arena(e);
+    case Escape::FreeArena: return free_arena(e);
     case Escape::Known: e.b = dxgk::shared_known(e.a); return st::SUCCESS;
     case Escape::Crossing: e.p = dxgk::crossing_of(e.a); return st::SUCCESS;
     case Escape::Shown: e.b = frames_shown(e.a); return st::SUCCESS;
