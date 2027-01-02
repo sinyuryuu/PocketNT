@@ -428,14 +428,19 @@ MessageWait::~MessageWait() {
 
 NTSTATUS MessageWait::poll(Call& c, bool alertable) {
     std::unique_lock lk(wait_mutex());
-    if (auto end = look(c, lk, waiter, alertable)) return *end;
+    if (auto end = look(c, lk, waiter, alertable)) {
+        if (lk.owns_lock()) waiter.leave();
+        return *end;
+    }
     if (!waiter.listed) waiter.join();
     return waiter.taken ? waiter.result : st::TIMEOUT;
 }
 
 NTSTATUS MessageWait::end(NTSTATUS other) {
     std::lock_guard lk(wait_mutex());
-    return waiter.give_up() ? waiter.result : other;
+    if (waiter.give_up()) return waiter.result;
+    waiter.leave();  // now, and not when this goes: what is signaled in between would come here, and nobody would hear of it
+    return other;
 }
 
 bool resolve_wait_objects(const u64* hs, u32 n, std::vector<std::shared_ptr<Object>>& out) {
