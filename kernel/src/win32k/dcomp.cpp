@@ -79,7 +79,7 @@ namespace vis { enum : u32 {
     OffsetX = 1, OffsetY = 2, Transform = 4, Effect = 6, Clip = 7, Interpolation = 8, Border = 9, Mode = 10,
     Content = 11, Matrix = 12, ClipRect = 13, OpacityMode = 14, Opacity = 26,
     FromBehind = 20,  // 0: it is seen, 1: it is not, -1: as the parent
-    Visible = 38, Root = 52,
+    Unhit = 37 /* the mouse goes to what is behind it */, Visible = 38, Root = 52,
     // Vectors of Windows.UI.Composition. The shares are of the parent's size, and the others come on top of them.
     Offset = 28, Size = 29, OffsetShare = 30, SizeShare = 31 }; }
 // The anchor is a share of the visual's size; the scale and the angle are around the centre.
@@ -1080,6 +1080,7 @@ struct Canvas {
     std::vector<Under> under;  // what is below each group that is being put together
     std::vector<Rect> parts;              // and the part that is drawn, for those with a filter
     bool smooth = true, soft = false;  // the modes of the visual whose pictures are collected
+    bool unhit = false;  // the mouse goes to what is behind it
     bool only_front = false;  // and whether one that is seen from behind is not
     std::shared_ptr<const Cut> cut;  // that the visual is in whose pictures are collected
     Sinks sinks;
@@ -2102,7 +2103,9 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
     if (const i32 i = static_cast<i32>(v.whole(vis::Border, -1)); i == 0 || i == 1) cv.soft = !i;
     if (const i32 i = static_cast<i32>(v.whole(vis::FromBehind, -1)); i == 0 || i == 1) cv.only_front = i;
     const i32 sink = cv.sink;
-    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft, cv.sink = sink, cv.only_front = only_front; };
+    const bool unhit = cv.unhit;
+    cv.unhit |= v.whole(vis::Unhit, 0) != 0;
+    auto leave = [&] { cv.cut = outer, cv.smooth = smooth, cv.soft = soft, cv.sink = sink, cv.unhit = unhit, cv.only_front = only_front; };
     float radii[8]{};
     if (Box b; v.vector(vis::ClipRect, b)) {
         cut(cv, b, radii, m, clip);
@@ -2145,7 +2148,7 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
         if (auto b = v.ref(sprite::Brush); b && !in.empty()) paint(cv, *b, w, h, m, in, own, v.whole(vis::Mode, 0) == kInvert);
     }
     if (auto r = v.ref(vis::Content); r && seen) surface(cv, *r, kAll, kAll, m, clip, own);
-    if (!cv.sinks.all.empty())  // what was there before the first sink is behind them all
+    if (!cv.sinks.all.empty() && !cv.unhit)  // what was there before the first sink is behind them all
         for (size_t i = first; i < cv.all.size(); ++i) cv.sinks.places.push_back({cv.all[i].at, cv.all[i].cut, cv.sink});
     if (auto s = v.place ? as<Shared>(v.object) : nullptr; s && s->root) visual(cv, *s->root, space, w, h, clip, depth + 1, each);
     for (auto& k : v.children)
@@ -2157,7 +2160,7 @@ void visual(Canvas& cv, const Resource& v, const Space& parent, float w, float h
         auto f = filter_of(cv, *e, m, group);
         const Rect at = f ? intersect(f->at, pixels(cv, shown)) : Rect{};
         cv.sinks.places.resize(first_place);
-        if (!at.empty() && !cv.sinks.all.empty()) cv.sinks.places.push_back({at, within_this, cv.sink});
+        if (!at.empty() && !cv.sinks.all.empty() && !cv.unhit) cv.sinks.places.push_back({at, within_this, cv.sink});
         if (at.empty()) {
             cv.all.resize(first);
         } else {

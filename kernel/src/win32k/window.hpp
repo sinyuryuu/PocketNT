@@ -255,6 +255,7 @@ struct Msg {
     bool raw = false;  // a mouse event whose window part (hit test) is still to be asked
     bool still = false;  // not the user has moved the mouse, but the windows under it (look_under_mouse) or a program (mouse_put)
     SinkPlace sink = {};  // the mouse over what an input sink takes
+    u64 left = 0;         // and the one of the same thread that it was over before, which is to hear of that first
 };
 
 struct Timer {
@@ -567,7 +568,7 @@ void raw_pad_came(int i, bool there);
 void raw_gone(u32 pid);
 // One line of input from outside (host.cpp): see the format there.
 void input_line(const std::string& line);
-void leave_sink(u64 now = 0);  // the same for an input sink
+void leave_sink(Msg* next = nullptr);  // the same for an input sink. One of the thread that gets the next message is called before that, others find it in their queue
 void pointer_unhandled(Window* w);  // DefWindowProc: what an input sink has heard becomes a message of the mouse
 void check_leave(i32 x, i32 y, Window* now);  // the pointer is on `now`: tells the window it was on, if that asked
 void look_under_mouse();

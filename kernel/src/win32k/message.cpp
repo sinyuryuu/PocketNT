@@ -878,7 +878,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
         return false;
     }
     if (!wheel && !in.sink_held) {
-        leave_sink(m.sink.hwnd);
+        leave_sink(&m);
         if (held && m.message != 0x200) {
             in.sink = m.sink, in.sink_held = true;
             Window* t = w->top();
@@ -899,7 +899,7 @@ bool give_to_sink(Call& c, Queue& q, Msg m, Window* w) {
     m.hwnd = to->hwnd;
     m.lParam = wheel ? u64(u32(m.x) & 0xFFFF) | (u64(u32(m.y) & 0xFFFF) << 16)
                      : u64(u32(client_x(to, m.x)) & 0xFFFF) | (u64(u32(m.y - to->client().top) & 0xFFFF) << 16);
-    if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && o.input.back().sink.hwnd == to->hwnd) o.input.back() = m;
+    if (m.message == 0x200 && !o.input.empty() && o.input.back().message == 0x200 && o.input.back().sink.hwnd == to->hwnd) m.left = o.input.back().left, o.input.back() = m;
     else o.input.push_back(m);
     o.notify(m.message == 0x200 ? 0x2 : 0x4);
     return true;
@@ -1123,6 +1123,7 @@ bool take_input(Call& c, Queue& q, u64 hwnd, u32 lo, u32 hi, bool remove, Msg& m
         // Promote only on delivery to the application. Internal tracking loops
         // (move/size, caption buttons, menus) need WM_LBUTTONUP to drop capture.
         if (delivered.message != whole.message) {
+            if (Window* was = remove ? window(m.left) : nullptr) send_message(c, was, 0x24A /*WM_POINTERLEAVE*/, (pointer_flags(pointer_message) & 0xFFFF) << 16 | 1, 0);
             if (remove) {
                 ++pointer_frame, pointer_counter = performance_counter();
                 if (pointer_id(pointer_message) == 0x247 || pointer_id(m) == 0x246) pointer_promoted = false;

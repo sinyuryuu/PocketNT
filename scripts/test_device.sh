@@ -314,6 +314,7 @@ if command -v zig >/dev/null; then
     guest sharedtree -ld3d11 -ldxgi -ldxguid -ldcomp -lgdi32 -luser32
     guest badcommands -ldcomp
     guest sinkhandles -ldcomp -luser32
+    guest inputsinks -ld3d11 -ldxgi -ldcomp -lgdi32 -luser32
     guest compositorclock
     guest folders -lshell32 -lole32 -luuid
     guest displayfields -luser32

@@ -707,10 +707,12 @@ void check_leave(i32 x, i32 y, Window* now) {
     in.over = h;
 }
 
-void leave_sink(u64 now) {
+void leave_sink(Msg* next) {
     Input& in = input_state();
-    if (!in.sink.hwnd || in.sink.hwnd == now) return;
-    if (Window* w = window(in.sink.hwnd)) post_message(w, 0x24A /*WM_POINTERLEAVE*/, u64(in.sink_flags) << 16 | 1, 0);
+    Window *w = window(in.sink.hwnd), *to = next ? window(next->sink.hwnd) : nullptr;
+    if (!in.sink.hwnd || (to && to == w)) return;
+    if (w && to && to->tid == w->tid) next->left = w->hwnd;
+    else if (w) post_message(w, 0x24A /*WM_POINTERLEAVE*/, u64(in.sink_flags) << 16 | 1, 0);
     in.sink = {}, in.sink_held = false;
 }
 
