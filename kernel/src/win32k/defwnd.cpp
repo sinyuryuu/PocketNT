@@ -20,7 +20,7 @@ namespace {
 
 constexpr u32 kServerMsgs[] = {
     0x0002, 0x0006, 0x000b, 0x000c, 0x000f, 0x0010, 0x0011, 0x0013, 0x0014, 0x0018, 0x0020, 0x0021,
-    0x0024, 0x0046, 0x0050, 0x0051, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
+    0x0024, 0x0046, 0x004d, 0x0050, 0x0051, 0x007f, 0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0088, 0x00a1, 0x00a2,
     0x00a3, 0x00a5, 0x0100, 0x0104, 0x0105, 0x0106, 0x0112, 0x001f, 0x007b, 0x0205, 0x020a, 0x020e, 0x0313,
     0x0317,
 };
@@ -254,6 +254,16 @@ u64 def_window_proc(Call& c, Window* w, u32 msg, u64 wp, u64 lp, bool ansi) {
         const bool edge = mouse && hit >= 10 && hit <= 17 && edges_can_move(k->style());
         input_state().cursor = system_cursor(edge ? kEdges[hit - 10] : 32512);
         return edge;
+    }
+    case 0x4D: {  // WM_KEYF1: help about this window, which user32 passes on to those around it
+        struct Help { u32 size, type; i32 id; u32 pad; u64 item, context; i32 x, y; };  // HELPINFO
+        const u64 at = heap_alloc(sizeof(Help));
+        Help& help = *gp<Help>(at);
+        help = {sizeof(Help), 1 /*HELPINFO_WINDOW*/, w->child() ? static_cast<i32>(w->f<u64>(wnd::id)) : 0, 0, w->hwnd, 0, input_state().x, input_state().y};
+        for (Window* k = w; k && !help.context; k = k->child() ? k->parent() : k->owner()) help.context = k->help_id;
+        send_message(c, w, 0x53 /*WM_HELP*/, 0, at);
+        heap_free(at);
+        return 0;
     }
     case 0x7b:  // WM_CONTEXTMENU
         if (w->child()) return forward(c, w, msg, wp, lp);
