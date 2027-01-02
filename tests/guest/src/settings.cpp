@@ -97,6 +97,30 @@ int main() {
         else printf("%d, the registry says %d\n", v, registry(s));
     }
 
+    // The switches of the user interface: each is a bit of one value in the registry. Without it they are as for a new person, where all below are on
+    // but the shadow of the mouse pointer.
+    BYTE mask[8] = {0x9e, 0x1e, 0x07, 0x80, 0x12};
+    DWORD size = sizeof mask;
+    RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"UserPreferencesMask", RRF_RT_REG_BINARY, nullptr, mask, &size);
+    const struct { UINT action; const char* name; } switches[] = {
+        {SPI_GETACTIVEWINDOWTRACKING, "active window tracking"}, {SPI_GETMENUANIMATION, "menu animation"}, {SPI_GETCOMBOBOXANIMATION, "combo box animation"},
+        {SPI_GETLISTBOXSMOOTHSCROLLING, "smooth scrolling of lists"}, {SPI_GETGRADIENTCAPTIONS, "gradient captions"}, {SPI_GETKEYBOARDCUES, "keyboard cues"},
+        {SPI_GETACTIVEWNDTRKZORDER, "tracking to the top"}, {SPI_GETHOTTRACKING, "hot tracking"}, {SPI_GETMENUFADE, "menus fade"},
+        {SPI_GETSELECTIONFADE, "selections fade"}, {SPI_GETTOOLTIPANIMATION, "tooltip animation"}, {SPI_GETTOOLTIPFADE, "tooltips fade"},
+        {SPI_GETCURSORSHADOW, "pointer shadow"}, {SPI_GETMOUSESONAR, "sonar"}, {SPI_GETMOUSECLICKLOCK, "click lock"}, {SPI_GETMOUSEVANISH, "pointer vanishes"},
+        {SPI_GETFLATMENU, "flat menus"}, {SPI_GETDROPSHADOW, "drop shadows"}, {SPI_GETUIEFFECTS, "effects"}, {SPI_GETDISABLEOVERLAPPEDCONTENT, "no overlapped content"},
+        {SPI_GETCLIENTAREAANIMATION, "animation in windows"}, {0x1048, "ClearType"}, {0x104a, "speech recognition"}, {0x104c, "caret browsing"},
+    };
+    for (const auto& s : switches) {
+        BOOL ok;
+        DWORD error;
+        const int n = ask(s.action, 0, 0, ok, error);
+        int v;
+        memcpy(&v, g_out, sizeof v);
+        const UINT bit = (s.action - 0x1000) / 2;
+        printf("%s: %d, %d bytes, %s\n", s.name, ok, n, v == (mask[bit / 8] >> (bit % 8) & 1) ? "as the registry says" : "not as the registry says");
+    }
+
     const struct { UINT action, size; const char* name; } structures[] = {
         {SPI_GETMINIMIZEDMETRICS, sizeof(MINIMIZEDMETRICS), "minimized metrics"}, {SPI_GETFILTERKEYS, sizeof(FILTERKEYS), "filter keys"},
         {SPI_GETTOGGLEKEYS, sizeof(TOGGLEKEYS), "toggle keys"}, {SPI_GETMOUSEKEYS, sizeof(MOUSEKEYS), "mouse keys"},
